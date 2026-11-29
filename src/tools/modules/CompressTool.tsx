@@ -144,7 +144,7 @@ export default function CompressTool({
               targetBytes: mode === 'target' ? (targetBytes ?? undefined) : undefined,
               preset: corePreset,
               downsampleImages: optionsState['downsample'] ?? true,
-              stripMetadata: optionsState['strip-meta'] ?? true,
+              stripMetadata: optionsState['strip-meta'] ?? false,
             },
           },
           { signal }
@@ -158,7 +158,7 @@ export default function CompressTool({
           targetBytes: targetBytes ?? undefined,
           corePreset,
           downsampleImages: optionsState['downsample'] ?? true,
-          stripMetadata: optionsState['strip-meta'] ?? true,
+          stripMetadata: optionsState['strip-meta'] ?? false,
         },
         {
           updateMessage: processing?.updateMessage,

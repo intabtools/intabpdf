@@ -9,6 +9,8 @@ import {
   PDFNumber,
   PDFObject,
   PDFRawStream,
+  PDFRef,
+  PDFStream,
 } from 'pdf-lib';
 import {
   recompressJpegBytes,
@@ -183,6 +185,177 @@ interface PassSettings {
   stripMetadata: boolean;
 }
 
+function collectDirectChildRefs(obj: PDFObject | undefined, out: Set<PDFRef>): void {
+  if (!obj) return;
+  if (obj instanceof PDFRef) {
+    out.add(obj);
+    return;
+  }
+  if (obj instanceof PDFArray) {
+    for (const item of obj.asArray()) {
+      collectDirectChildRefs(item, out);
+    }
+    return;
+  }
+  if (obj instanceof PDFDict) {
+    for (const value of obj.values()) {
+      collectDirectChildRefs(value, out);
+    }
+    return;
+  }
+  if (obj instanceof PDFStream) {
+    collectDirectChildRefs(obj.dict, out);
+  }
+}
+
+function collectReachableRefs(doc: PDFDocument): Set<PDFRef> {
+  const reachable = new Set<PDFRef>();
+  const queue: PDFRef[] = [];
+
+  const enqueue = (ref: PDFRef) => {
+    if (!reachable.has(ref)) {
+      reachable.add(ref);
+      queue.push(ref);
+    }
+  };
+
+  const { Root, Encrypt, Info } = doc.context.trailerInfo;
+  if (Root instanceof PDFRef) enqueue(Root);
+  if (Encrypt instanceof PDFRef) enqueue(Encrypt);
+  if (Info instanceof PDFRef) enqueue(Info);
+
+  const directChildren = new Set<PDFRef>();
+  while (queue.length > 0) {
+    const ref = queue.pop()!;
+    const obj = doc.context.lookup(ref);
+    if (!obj) continue;
+    directChildren.clear();
+    collectDirectChildRefs(obj, directChildren);
+    for (const childRef of directChildren) {
+      enqueue(childRef);
+    }
+  }
+
+  return reachable;
+}
+
+function isMetadataStreamObject(doc: PDFDocument, value: PDFObject | undefined): boolean {
+  const resolved = value instanceof PDFRef ? doc.context.lookup(value) : value;
+  if (!resolved) return false;
+  if (resolved instanceof PDFStream) {
+    return true;
+  }
+  if (resolved instanceof PDFDict) {
+    const typeObj = resolved.get(PDFName.of('Type'));
+    return typeObj instanceof PDFName && typeObj.asString() === '/Metadata';
+  }
+  return false;
+}
+
+/**
+ * Strips identifying PDF metadata (/Info, /Metadata XMP streams, /PieceInfo, and page /Thumb)
+ * and deletes any candidate indirect objects that are no longer reachable from the live document.
+ */
+function stripDocumentMetadata(doc: PDFDocument): void {
+  const candidateRefs = new Set<PDFRef>();
+  const recordIfRef = (obj: PDFObject | undefined) => {
+    if (obj instanceof PDFRef) {
+      candidateRefs.add(obj);
+    } else {
+      collectDirectChildRefs(obj, candidateRefs);
+    }
+  };
+
+  // 1. Remove trailer /Info dictionary (Title, Author, Subject, Keywords, Creator, Producer, dates, custom keys)
+  const infoEntry = doc.context.trailerInfo.Info;
+  if (infoEntry) {
+    recordIfRef(infoEntry);
+    delete doc.context.trailerInfo.Info;
+  }
+
+  // 2. Remove Catalog /Metadata (XMP) and /PieceInfo
+  const rootRef = doc.context.trailerInfo.Root;
+  if (rootRef) {
+    const catalog = doc.context.lookup(rootRef);
+    if (catalog instanceof PDFDict) {
+      for (const keyName of ['Metadata', 'PieceInfo'] as const) {
+        const key = PDFName.of(keyName);
+        const val = catalog.get(key);
+        if (val) {
+          recordIfRef(val);
+          catalog.delete(key);
+        }
+      }
+    }
+  }
+
+  // 3. Remove page-level /Thumb, /PieceInfo, and /Metadata
+  for (const page of doc.getPages()) {
+    for (const keyName of ['Thumb', 'PieceInfo', 'Metadata'] as const) {
+      const key = PDFName.of(keyName);
+      const val = page.node.get(key);
+      if (val) {
+        recordIfRef(val);
+        page.node.delete(key);
+      }
+    }
+  }
+
+  // 4. Remove /Metadata streams and /PieceInfo dicts from other objects (e.g. XObjects, Fonts, StructTreeRoot)
+  for (const [ref, obj] of doc.context.enumerateIndirectObjects()) {
+    if (candidateRefs.has(ref)) continue;
+    const dict = obj instanceof PDFDict ? obj : obj instanceof PDFStream ? obj.dict : undefined;
+    if (!dict) continue;
+
+    const typeObj = dict.get(PDFName.of('Type'));
+    if (obj instanceof PDFStream && typeObj instanceof PDFName && typeObj.asString() === '/Metadata') {
+      candidateRefs.add(ref);
+      continue;
+    }
+
+    const metaVal = dict.get(PDFName.of('Metadata'));
+    if (metaVal && isMetadataStreamObject(doc, metaVal)) {
+      recordIfRef(metaVal);
+      dict.delete(PDFName.of('Metadata'));
+    }
+
+    const pieceVal = dict.get(PDFName.of('PieceInfo'));
+    if (pieceVal) {
+      const resolvedPiece = pieceVal instanceof PDFRef ? doc.context.lookup(pieceVal) : pieceVal;
+      if (resolvedPiece instanceof PDFDict) {
+        recordIfRef(pieceVal);
+        dict.delete(PDFName.of('PieceInfo'));
+      }
+    }
+  }
+
+  if (candidateRefs.size === 0) return;
+
+  // Only prune candidate indirect objects (and their exclusively owned children) that are unreachable from live roots.
+  const reachable = collectReachableRefs(doc);
+  const deletionQueue = Array.from(candidateRefs);
+  const processed = new Set<PDFRef>();
+
+  while (deletionQueue.length > 0) {
+    const ref = deletionQueue.pop()!;
+    if (processed.has(ref)) continue;
+    processed.add(ref);
+    if (reachable.has(ref)) continue;
+
+    const obj = doc.context.lookup(ref);
+    if (obj) {
+      const children = new Set<PDFRef>();
+      collectDirectChildRefs(obj, children);
+      for (const childRef of children) {
+        if (!reachable.has(childRef) && !processed.has(childRef)) {
+          deletionQueue.push(childRef);
+        }
+      }
+    }
+    doc.context.delete(ref);
+  }
+}
+
 /**
  * Runs a single compression pass on a PDF buffer with given settings.
  */
@@ -195,7 +368,10 @@ async function runCompressionPass(
     throw signal.reason || new DOMException('Operation was aborted.', 'AbortError');
   }
 
-  const doc = await PDFDocument.load(buffer, { ignoreEncryption: false });
+  const doc = await PDFDocument.load(buffer, {
+    ignoreEncryption: false,
+    updateMetadata: !settings.stripMetadata,
+  });
 
   // Process embedded raster images: both DCTDecode (JPEG) and FlateDecode (uncompressed/zlib bitmaps)
   const objects = doc.context.enumerateIndirectObjects();
@@ -322,24 +498,9 @@ async function runCompressionPass(
     }
   }
 
-  // 3. Strip redundant metadata if enabled (strictly preserves /Annots, links, and page structures)
+  // 3. Strip identifying metadata if enabled (strictly preserves /Annots, links, and page structures)
   if (settings.stripMetadata) {
-    try {
-      const rootRef = doc.context.trailerInfo.Root;
-      if (rootRef) {
-        const catalog = doc.context.lookup(rootRef);
-        if (catalog instanceof PDFDict) {
-          catalog.delete(PDFName.of('Metadata'));
-          catalog.delete(PDFName.of('PieceInfo'));
-        }
-      }
-      for (const page of doc.getPages()) {
-        page.node.delete(PDFName.of('Thumb'));
-        page.node.delete(PDFName.of('PieceInfo'));
-      }
-    } catch {
-      // Non-critical cleanup failure, safely ignore
-    }
+    stripDocumentMetadata(doc);
   }
 
   if (signal?.aborted) {
@@ -376,7 +537,10 @@ export async function compressPdf(
 
   // Pre-validate encryption and corrupt structure upfront
   try {
-    const testDoc = await PDFDocument.load(buffer, { ignoreEncryption: false });
+    const testDoc = await PDFDocument.load(buffer, {
+      ignoreEncryption: false,
+      updateMetadata: false,
+    });
     if (testDoc.getPageCount() === 0) {
       throw new Error('PDF has 0 pages');
     }
@@ -396,6 +560,7 @@ export async function compressPdf(
 
   const targetBytes = options?.targetBytes;
   const analysis = await analyzePdfDocument(buffer);
+  const shouldStripMeta = options?.stripMetadata ?? false;
 
   // -------------------------------------------------------------
   // STRATEGY A: Target File Size Adaptive Bounded Compression
@@ -408,15 +573,18 @@ export async function compressPdf(
         {
           quality: 0.85,
           maxDimension: undefined,
-          stripMetadata: options?.stripMetadata ?? false,
+          stripMetadata: shouldStripMeta,
         },
         signal
       );
+      if (shouldStripMeta) {
+        return lightResult;
+      }
       return lightResult.byteLength < buffer.byteLength ? lightResult : buffer;
     }
 
     const shouldDownsample = options?.downsampleImages !== false;
-    const shouldStrip = options?.stripMetadata !== false;
+    const shouldStrip = shouldStripMeta;
 
     // Check if document has compressible raster images
     const hasCompressibleImages = analysis.jpegCount > 0 || analysis.flateCount > 0;
@@ -516,8 +684,8 @@ export async function compressPdf(
       });
     }
 
-    let bestOutput: Uint8Array = buffer;
-    let bestSize = buffer.byteLength;
+    let bestOutput: Uint8Array | null = shouldStrip ? null : buffer;
+    let bestSize = shouldStrip ? Infinity : buffer.byteLength;
     let consecutiveNoImprovementCount = 0;
 
     for (let i = 0; i < stages.length; i++) {
@@ -531,7 +699,7 @@ export async function compressPdf(
       const passResult = await runCompressionPass(buffer, stage, signal);
 
       if (passResult.byteLength < bestSize) {
-        const improvement = bestSize - passResult.byteLength;
+        const improvement = bestSize === Infinity ? Infinity : bestSize - passResult.byteLength;
         bestOutput = passResult;
         bestSize = passResult.byteLength;
         consecutiveNoImprovementCount = 0;
@@ -553,12 +721,22 @@ export async function compressPdf(
       }
     }
 
+    if (!bestOutput) {
+      return buffer;
+    }
+
     // Integrity safety: verify PDF structure before returning
     try {
       if (bestOutput !== buffer) {
-        await PDFDocument.load(bestOutput, { ignoreEncryption: true });
+        await PDFDocument.load(bestOutput, {
+          ignoreEncryption: true,
+          updateMetadata: false,
+        });
       }
-    } catch {
+    } catch (err) {
+      if (shouldStrip) {
+        throw err;
+      }
       return buffer;
     }
 
@@ -571,8 +749,6 @@ export async function compressPdf(
   const preset: CompressionPreset = options?.preset || 'recommended';
   const shouldDownsample =
     options?.downsampleImages ?? (preset !== 'light' && preset !== 'high-quality');
-  const shouldStripMeta =
-    options?.stripMetadata ?? (preset !== 'light' && preset !== 'high-quality');
 
   let quality: number;
   let maxDim: number | undefined;
@@ -606,5 +782,8 @@ export async function compressPdf(
     signal
   );
 
+  if (shouldStripMeta) {
+    return result;
+  }
   return result.byteLength < buffer.byteLength ? result : buffer;
 }

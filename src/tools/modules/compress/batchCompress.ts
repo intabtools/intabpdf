@@ -63,7 +63,7 @@ export async function executeBatchCompression(
             targetBytes: options.mode === 'target' ? (options.targetBytes ?? undefined) : undefined,
             preset: options.corePreset,
             downsampleImages: options.downsampleImages ?? true,
-            stripMetadata: options.stripMetadata ?? true,
+            stripMetadata: options.stripMetadata ?? false,
           },
         },
         { signal: callbacks?.signal }
