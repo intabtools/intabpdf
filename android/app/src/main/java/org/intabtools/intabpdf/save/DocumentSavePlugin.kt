@@ -33,17 +33,13 @@ class DocumentSavePlugin : Plugin() {
     override fun load() {
         super.load()
         val appContext = context.applicationContext
-        val stagingDir = File(appContext.cacheDir, "saf_save_staging")
-        val recoveryDir = File(appContext.filesDir, "saf_recovery_backups")
-        repository = SafSaveRepository(
-            storage = SharedPrefsSafDestinationStorage(appContext),
-            gateway = AndroidSafTreeGateway(appContext),
-            stagingDir = stagingDir,
-            recoveryBackupDir = recoveryDir,
-        )
+        repository = SafSaveRepository.createDefault(appContext)
         ioExecutor.execute {
             val report = repository.cleanupStaleStagingFiles()
             for (diag in report.diagnosticErrors) {
+                Log.w(TAG, diag)
+            }
+            for (diag in repository.getDiagnosticMessages()) {
                 Log.w(TAG, diag)
             }
         }

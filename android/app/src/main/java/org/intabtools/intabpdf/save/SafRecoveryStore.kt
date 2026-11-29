@@ -59,6 +59,11 @@ class SafRecoveryStore(private val recoveryDir: File) : RecoveryBackupIndexStore
     }
 
     @Synchronized
+    internal fun replaceAllRecords(records: List<RecoveryBackupRecord>) {
+        writeRecordsAtomically(records)
+    }
+
+    @Synchronized
     override fun getDiagnostics(): List<String> = diagnostics.toList()
 
     fun resolveDataFileForRecord(record: RecoveryBackupRecord): File? =
