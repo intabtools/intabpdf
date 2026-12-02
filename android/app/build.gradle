@@ -1,3 +1,6 @@
+import com.android.build.api.variant.FilterConfiguration
+import com.android.build.api.variant.VariantOutputConfiguration
+
 apply plugin: 'com.android.application'
 apply plugin: 'org.jetbrains.kotlin.android'
 apply plugin: 'org.jetbrains.kotlin.plugin.compose'
@@ -40,9 +43,6 @@ android {
     }
     buildTypes {
         debug {
-            ndk {
-                abiFilters 'arm64-v8a', 'armeabi-v7a', 'x86', 'x86_64'
-            }
         }
         release {
             if (hasReleaseSigning) {
@@ -51,9 +51,19 @@ android {
             minifyEnabled true
             shrinkResources true
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
-            ndk {
-                abiFilters 'arm64-v8a', 'armeabi-v7a'
-            }
+        }
+    }
+    splits {
+        abi {
+            enable true
+            reset()
+            include 'armeabi-v7a', 'arm64-v8a'
+            universalApk true
+        }
+    }
+    packaging {
+        jniLibs {
+            excludes += ['lib/x86/**', 'lib/x86_64/**']
         }
     }
     compileOptions {
@@ -65,6 +75,33 @@ android {
     }
     buildFeatures {
         compose true
+    }
+}
+
+def baseVersionCode = android.defaultConfig.versionCode
+def abiVersionSuffixes = [
+    'armeabi-v7a': 1,
+    'arm64-v8a'  : 2,
+]
+
+androidComponents {
+    onVariants(androidComponents.selector().all()) { variant ->
+        variant.outputs.each { output ->
+            def suffix = null
+            if (output.outputType == VariantOutputConfiguration.OutputType.UNIVERSAL) {
+                suffix = 0
+            } else if (output.outputType == VariantOutputConfiguration.OutputType.ONE_OF_MANY) {
+                def abiFilter = output.filters.find {
+                    it.filterType == FilterConfiguration.FilterType.ABI
+                }
+                if (abiFilter != null) {
+                    suffix = abiVersionSuffixes[abiFilter.identifier]
+                }
+            }
+            if (suffix != null) {
+                output.versionCode.set(baseVersionCode * 10 + suffix)
+            }
+        }
     }
 }
 
