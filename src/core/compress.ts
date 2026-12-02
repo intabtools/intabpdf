@@ -49,47 +49,47 @@ export interface CompressionStats {
 }
 
 /**
- * Checks whether a PDF stream filter contains DCTDecode (JPEG compression).
+ * Checks whether a PDF stream filter is a plain single-stage DCTDecode filter.
  */
-function isDctDecodeFilter(filter: PDFObject | undefined): boolean {
+function isPlainDctDecodeFilter(
+  filter: PDFObject | undefined,
+  lookup: (obj: PDFObject) => PDFObject | undefined
+): boolean {
   if (!filter) return false;
-  if (filter instanceof PDFName) {
-    const s = filter.asString();
-    return s === '/DCTDecode' || s === 'DCTDecode';
+  const resolved = filter instanceof PDFRef ? lookup(filter) : filter;
+  if (resolved instanceof PDFName) {
+    const s = resolved.asString().replace(/^\//, '');
+    return s === 'DCTDecode';
   }
-  if (filter instanceof PDFArray) {
-    return filter.asArray().some((item) => {
-      if (item instanceof PDFName) {
-        const s = item.asString();
-        return s === '/DCTDecode' || s === 'DCTDecode';
-      }
-      return false;
-    });
+  if (resolved instanceof PDFArray) {
+    const items = resolved.asArray();
+    if (items.length !== 1) return false;
+    const only = items[0] instanceof PDFRef ? lookup(items[0]) : items[0];
+    return only instanceof PDFName && only.asString().replace(/^\//, '') === 'DCTDecode';
   }
-  const str = filter.toString();
-  return str === '/DCTDecode' || str.includes('DCTDecode');
+  return false;
 }
 
 /**
- * Checks whether a PDF stream filter contains FlateDecode (deflate compression).
+ * Checks whether a PDF stream filter is FlateDecode (single-stage) or uncompressed.
  */
-function isFlateDecodeFilter(filter: PDFObject | undefined): boolean {
-  if (!filter) return false;
-  if (filter instanceof PDFName) {
-    const s = filter.asString();
-    return s === '/FlateDecode' || s === 'FlateDecode';
+function isPlainFlateOrUnfiltered(
+  filter: PDFObject | undefined,
+  lookup: (obj: PDFObject) => PDFObject | undefined
+): boolean {
+  if (!filter) return true;
+  const resolved = filter instanceof PDFRef ? lookup(filter) : filter;
+  if (resolved instanceof PDFName) {
+    return resolved.asString().replace(/^\//, '') === 'FlateDecode';
   }
-  if (filter instanceof PDFArray) {
-    return filter.asArray().some((item) => {
-      if (item instanceof PDFName) {
-        const s = item.asString();
-        return s === '/FlateDecode' || s === 'FlateDecode';
-      }
-      return false;
-    });
+  if (resolved instanceof PDFArray) {
+    const items = resolved.asArray();
+    if (items.length === 0) return true;
+    if (items.length !== 1) return false;
+    const only = items[0] instanceof PDFRef ? lookup(items[0]) : items[0];
+    return only instanceof PDFName && only.asString().replace(/^\//, '') === 'FlateDecode';
   }
-  const str = filter.toString();
-  return str === '/FlateDecode' || str.includes('FlateDecode');
+  return false;
 }
 
 /**
@@ -111,39 +111,144 @@ interface ColorSpaceInfo {
 }
 
 /**
- * Validates and extracts color components from a PDF ColorSpace object.
- * Safely rejects unsupported or complex color spaces (e.g. Indexed palettes, Separation, Pattern)
- * to avoid image distortion or stream corruption.
+ * Strictly validates and classifies a PDF ColorSpace object without substring guessing.
+ * Explicitly rejects /DeviceN, /ICCBased, /Indexed, /Separation, /Pattern, /Lab,
+ * and unrecognized color spaces.
  */
-function parseColorSpaceInfo(cs: PDFObject | undefined): ColorSpaceInfo {
+function resolveColorSpaceInfo(
+  cs: PDFObject | undefined,
+  lookup: (obj: PDFObject) => PDFObject | undefined
+): ColorSpaceInfo {
   if (!cs) return { isSupported: true, colors: 3 }; // Default DeviceRGB
-  if (cs instanceof PDFName) {
-    const s = cs.asString().toLowerCase();
-    if (s === '/devicergb' || s === 'devicergb') return { isSupported: true, colors: 3 };
-    if (s === '/devicegray' || s === 'devicegray') return { isSupported: true, colors: 1 };
-    if (s === '/devicecmyk' || s === 'devicecmyk') return { isSupported: true, colors: 4, isCmyk: true };
+  const resolved = cs instanceof PDFRef ? lookup(cs) : cs;
+  if (!resolved) return { isSupported: false, colors: 0 };
+
+  if (resolved instanceof PDFName) {
+    const name = resolved.asString().replace(/^\//, '');
+    if (name === 'DeviceRGB') return { isSupported: true, colors: 3 };
+    if (name === 'DeviceGray') return { isSupported: true, colors: 1 };
+    if (name === 'DeviceCMYK') return { isSupported: true, colors: 4, isCmyk: true };
     return { isSupported: false, colors: 0 };
   }
-  if (cs instanceof PDFArray) {
-    const first = cs.asArray()[0];
-    if (first instanceof PDFName) {
-      const s = first.asString().toLowerCase();
-      // Indexed, Separation, Pattern, Lab, etc. are NOT direct continuous-tone arrays
-      if (s.includes('indexed') || s.includes('separation') || s.includes('pattern') || s.includes('lab')) {
-        return { isSupported: false, colors: 0 };
-      }
-      if (s.includes('calgray')) return { isSupported: true, colors: 1 };
-      if (s.includes('calrgb')) return { isSupported: true, colors: 3 };
+
+  if (resolved instanceof PDFArray) {
+    const items = resolved.asArray();
+    if (items.length === 0) return { isSupported: false, colors: 0 };
+    const first = items[0] instanceof PDFRef ? lookup(items[0]) : items[0];
+    if (!(first instanceof PDFName)) return { isSupported: false, colors: 0 };
+    const family = first.asString().replace(/^\//, '');
+    if (family === 'DeviceRGB' || family === 'CalRGB') return { isSupported: true, colors: 3 };
+    if (family === 'DeviceGray' || family === 'CalGray') return { isSupported: true, colors: 1 };
+    if (family === 'DeviceCMYK') return { isSupported: true, colors: 4, isCmyk: true };
+    return { isSupported: false, colors: 0 };
+  }
+
+  return { isSupported: false, colors: 0 };
+}
+
+/**
+ * Checks whether a DCTDecode JPEG ColorSpace is strictly DeviceRGB (or omitted default).
+ */
+function isPlainDeviceRgbColorSpace(
+  cs: PDFObject | undefined,
+  lookup: (obj: PDFObject) => PDFObject | undefined
+): boolean {
+  if (!cs) return true; // Default DeviceRGB when not an ImageMask
+  const resolved = cs instanceof PDFRef ? lookup(cs) : cs;
+  if (resolved instanceof PDFName) {
+    return resolved.asString().replace(/^\//, '') === 'DeviceRGB';
+  }
+  if (resolved instanceof PDFArray) {
+    const items = resolved.asArray();
+    if (items.length !== 1) return false;
+    const only = items[0] instanceof PDFRef ? lookup(items[0]) : items[0];
+    return only instanceof PDFName && only.asString().replace(/^\//, '') === 'DeviceRGB';
+  }
+  return false;
+}
+
+/**
+ * Parses and validates an explicit image /Decode array for 8-bit Device/Cal color spaces.
+ * Returns undefined if absent, a validated numeric array if safe, or null if invalid/unsupported.
+ */
+function parseValidDecodeArray(
+  decodeObj: PDFObject | undefined,
+  expectedComponents: number,
+  lookup: (obj: PDFObject) => PDFObject | undefined
+): number[] | null | undefined {
+  if (!decodeObj) return undefined;
+  const resolved = decodeObj instanceof PDFRef ? lookup(decodeObj) : decodeObj;
+  if (!(resolved instanceof PDFArray)) return null;
+  const items = resolved.asArray();
+  if (items.length !== expectedComponents * 2) return null;
+
+  const values: number[] = [];
+  for (let i = 0; i < items.length; i += 2) {
+    const minObj = items[i] instanceof PDFRef ? lookup(items[i]) : items[i];
+    const maxObj = items[i + 1] instanceof PDFRef ? lookup(items[i + 1]) : items[i + 1];
+    if (!(minObj instanceof PDFNumber) || !(maxObj instanceof PDFNumber)) return null;
+    const dMin = minObj.asNumber();
+    const dMax = maxObj.asNumber();
+    if (!Number.isFinite(dMin) || !Number.isFinite(dMax)) return null;
+    if (dMin < 0 || dMin > 1 || dMax < 0 || dMax > 1) return null;
+    values.push(dMin, dMax);
+  }
+  return values;
+}
+
+/**
+ * Applies a validated PDF /Decode mapping linearly onto 8-bit interleaved pixel bytes.
+ */
+function applyDecodeArrayTo8BitPixels(
+  pixels: Uint8Array,
+  colors: number,
+  decode: number[]
+): Uint8Array {
+  let isIdentity = true;
+  for (let c = 0; c < colors; c++) {
+    if (decode[c * 2] !== 0 || decode[c * 2 + 1] !== 1) {
+      isIdentity = false;
+      break;
     }
   }
-  const str = cs.toString().toLowerCase();
-  if (str.includes('indexed') || str.includes('separation') || str.includes('pattern') || str.includes('lab')) {
-    return { isSupported: false, colors: 0 };
+  if (isIdentity) return pixels;
+
+  const decoded = new Uint8Array(pixels.length);
+  for (let i = 0; i < pixels.length; i += colors) {
+    for (let c = 0; c < colors; c++) {
+      const dMin = decode[c * 2];
+      const dMax = decode[c * 2 + 1];
+      const sample = pixels[i + c] / 255;
+      const mapped = dMin + sample * (dMax - dMin);
+      decoded[i + c] = Math.max(0, Math.min(255, Math.round(mapped * 255)));
+    }
   }
-  if (str.includes('gray')) return { isSupported: true, colors: 1 };
-  if (str.includes('cmyk')) return { isSupported: true, colors: 4, isCmyk: true };
-  if (str.includes('rgb')) return { isSupported: true, colors: 3 };
-  return { isSupported: false, colors: 0 };
+  return decoded;
+}
+
+function collectReferencedMaskRefs(doc: PDFDocument): Set<PDFRef> {
+  const maskRefs = new Set<PDFRef>();
+  for (const [, obj] of doc.context.enumerateIndirectObjects()) {
+    const dict = obj instanceof PDFDict ? obj : obj instanceof PDFStream ? obj.dict : undefined;
+    if (!dict) continue;
+    for (const keyName of ['SMask', 'Mask'] as const) {
+      const val = dict.get(PDFName.of(keyName));
+      if (val instanceof PDFRef) {
+        maskRefs.add(val);
+      }
+    }
+  }
+  return maskRefs;
+}
+
+function hasTruthyImageMaskFlag(
+  dict: PDFDict,
+  lookup: (obj: PDFObject) => PDFObject | undefined
+): boolean {
+  const raw = dict.get(PDFName.of('ImageMask'));
+  if (!raw) return false;
+  const resolved = raw instanceof PDFRef ? lookup(raw) : raw;
+  return resolved?.toString() === 'true';
 }
 
 /**
@@ -374,6 +479,8 @@ async function runCompressionPass(
   });
 
   // Process embedded raster images: both DCTDecode (JPEG) and FlateDecode (uncompressed/zlib bitmaps)
+  const lookupObj = (value: PDFObject) => doc.context.lookup(value);
+  const protectedMaskRefs = collectReferencedMaskRefs(doc);
   const objects = doc.context.enumerateIndirectObjects();
   for (const [ref, obj] of objects) {
     if (signal?.aborted) {
@@ -386,21 +493,42 @@ async function runCompressionPass(
     }
 
     if (!(obj instanceof PDFRawStream) || !obj.dict) continue;
+    if (protectedMaskRefs.has(ref)) continue; // Preserve referenced SMask / Mask streams intact
 
     const subtype = obj.dict.get(PDFName.of('Subtype'));
     if (!isImageSubtype(subtype)) continue;
+    if (hasTruthyImageMaskFlag(obj.dict, lookupObj)) continue;
 
     const filter = obj.dict.get(PDFName.of('Filter'));
     const existingBytes = obj.getContents();
     if (!existingBytes || existingBytes.byteLength === 0) continue;
 
-    const hasSMask = obj.dict.has(PDFName.of('SMask'));
-    // If image has a soft mask, avoid downscaling to keep aspect and mask alignment 100% matched
-    const effectiveMaxDim = hasSMask ? undefined : settings.maxDimension;
+    const rawSMask = obj.dict.get(PDFName.of('SMask'));
+    const rawMask = obj.dict.get(PDFName.of('Mask'));
+    const hasSMask = rawSMask !== undefined;
+    const hasMask = rawMask !== undefined;
+    // Avoid downscaling whenever soft or hard masks exist so alignment stays exact
+    const effectiveMaxDim = hasSMask || hasMask ? undefined : settings.maxDimension;
 
-    // 1. Process DCTDecode images (JPEG)
-    if (isDctDecodeFilter(filter)) {
-      if (existingBytes.length >= 4 && existingBytes[0] === 0xff && existingBytes[1] === 0xd8) {
+    const resolvedSMask = rawSMask instanceof PDFRef ? lookupObj(rawSMask) : rawSMask;
+    const smaskHasMatte =
+      (resolvedSMask instanceof PDFDict && resolvedSMask.has(PDFName.of('Matte'))) ||
+      (resolvedSMask instanceof PDFStream && resolvedSMask.dict.has(PDFName.of('Matte')));
+    const resolvedMask = rawMask instanceof PDFRef ? lookupObj(rawMask) : rawMask;
+    const hasColorKeyMask = resolvedMask instanceof PDFArray;
+
+    // 1. Process plain single-stage DeviceRGB DCTDecode images (JPEG)
+    if (isPlainDctDecodeFilter(filter, lookupObj)) {
+      const csObj = obj.dict.get(PDFName.of('ColorSpace'));
+      if (
+        !hasSMask &&
+        !hasMask &&
+        !obj.dict.has(PDFName.of('Decode')) &&
+        isPlainDeviceRgbColorSpace(csObj, lookupObj) &&
+        existingBytes.length >= 4 &&
+        existingBytes[0] === 0xff &&
+        existingBytes[1] === 0xd8
+      ) {
         try {
           const recompressed = await recompressJpegBytes(
             existingBytes,
@@ -408,6 +536,9 @@ async function runCompressionPass(
             effectiveMaxDim
           );
           if (recompressed && recompressed.bytes.byteLength < existingBytes.byteLength) {
+            obj.dict.set(PDFName.of('Filter'), PDFName.of('DCTDecode'));
+            obj.dict.set(PDFName.of('ColorSpace'), PDFName.of('DeviceRGB'));
+            obj.dict.set(PDFName.of('BitsPerComponent'), PDFNumber.of(8));
             obj.dict.set(PDFName.of('Width'), PDFNumber.of(recompressed.width));
             obj.dict.set(PDFName.of('Height'), PDFNumber.of(recompressed.height));
             const newStream = PDFRawStream.of(obj.dict, recompressed.bytes);
@@ -420,8 +551,12 @@ async function runCompressionPass(
       continue;
     }
 
-    // 2. Process FlateDecode continuous-tone images (converts bloated raw RGB/Gray scans into JPEG)
-    if (isFlateDecodeFilter(filter) || !filter) {
+    // 2. Process FlateDecode continuous-tone images (converts bloated raw bitmaps into RGB JPEG)
+    if (isPlainFlateOrUnfiltered(filter, lookupObj)) {
+      if (hasColorKeyMask || smaskHasMatte) {
+        continue; // Preserve original stream when color-key masking or SMask /Matte pre-blending applies
+      }
+
       const bpcObj = obj.dict.get(PDFName.of('BitsPerComponent'));
       const bitsPerComponent = bpcObj instanceof PDFNumber ? bpcObj.asNumber() : 8;
 
@@ -434,9 +569,18 @@ async function runCompressionPass(
 
         if (width > 0 && height > 0) {
           const csObj = obj.dict.get(PDFName.of('ColorSpace'));
-          const csInfo = parseColorSpaceInfo(csObj);
+          const csInfo = resolveColorSpaceInfo(csObj, lookupObj);
           if (!csInfo.isSupported) {
-            continue; // Safely preserve original stream (e.g. Indexed palette or Separation)
+            continue; // Safely preserve original stream (e.g. Indexed, DeviceN, ICCBased, Separation)
+          }
+
+          const decodeArray = parseValidDecodeArray(
+            obj.dict.get(PDFName.of('Decode')),
+            csInfo.colors,
+            lookupObj
+          );
+          if (decodeArray === null) {
+            continue; // Skip invalid or mismatched /Decode arrays
           }
 
           try {
@@ -466,6 +610,10 @@ async function runCompressionPass(
               continue; // Buffer dimension mismatch, safely keep original stream
             }
 
+            if (decodeArray) {
+              rawPixels = applyDecodeArrayTo8BitPixels(rawPixels, csInfo.colors, decodeArray);
+            }
+
             const recompressed = await recompressRasterPixels(
               rawPixels,
               width,
@@ -480,12 +628,10 @@ async function runCompressionPass(
             if (recompressed && recompressed.bytes.byteLength < existingBytes.byteLength) {
               obj.dict.set(PDFName.of('Filter'), PDFName.of('DCTDecode'));
               obj.dict.delete(PDFName.of('DecodeParms'));
+              obj.dict.delete(PDFName.of('Decode'));
               obj.dict.set(PDFName.of('Width'), PDFNumber.of(recompressed.width));
               obj.dict.set(PDFName.of('Height'), PDFNumber.of(recompressed.height));
-              obj.dict.set(
-                PDFName.of('ColorSpace'),
-                csInfo.colors === 1 ? PDFName.of('DeviceGray') : PDFName.of('DeviceRGB')
-              );
+              obj.dict.set(PDFName.of('ColorSpace'), PDFName.of('DeviceRGB'));
               obj.dict.set(PDFName.of('BitsPerComponent'), PDFNumber.of(8));
               const newStream = PDFRawStream.of(obj.dict, recompressed.bytes);
               doc.context.assign(ref, newStream);
