@@ -77,7 +77,6 @@
   "build": {
     "appId": "org.intabtools.intabpdf",
     "productName": "InTab PDF",
-    "artifactName": "${name}-${version}.${ext}",
     "compression": "maximum",
     "electronLanguages": [
       "en-US"
@@ -94,6 +93,7 @@
       "package.json"
     ],
     "win": {
+      "artifactName": "${name}-${version}-windows-x64-portable.${ext}",
       "target": [
         "nsis",
         "zip"
@@ -108,7 +108,11 @@
         }
       ]
     },
+    "nsis": {
+      "artifactName": "${name}-${version}-windows-x64-setup.${ext}"
+    },
     "linux": {
+      "artifactName": "${name}-${version}-linux-x64.${ext}",
       "target": [
         "AppImage",
         "deb",
