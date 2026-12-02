@@ -1,45 +1,28 @@
-# InTabPDF API & Type Reference
+# API & type reference
 
-This document provides a comprehensive technical reference for the public interfaces, types, worker message protocols, and configuration schemas in InTabPDF.
+Technical reference for InTabPDF's TypeScript contracts, worker protocol, and platform bridges.
 
----
-
-## 1. Application Configuration (`src/config/screens.ts`)
-
-Centralizes enabled screens, initial destinations per platform, and fallback resolution.
+## 1. Screen configuration (`src/config/screens.ts`)
 
 ```typescript
+export type ScreenId = 'home' | 'viewer' | 'about' | 'tool';
+
 export interface ScreenDestinationConfig {
-  /** Map of enabled route paths to boolean flags */
-  enabledScreens: Record<string, boolean>;
-  /** Initial route destination path per platform type */
-  initialDestinations: {
-    web: string;
-    electron: string;
-    android: string;
-  };
-  /** Default visibility state of the application shell chrome */
-  defaultShellVisibility: boolean;
+  enabledScreens: Record<ScreenId, boolean>;
+  initialDestinations: Record<PlatformType, string>;
+  defaultShellVisibility: Record<PlatformType, boolean>;
 }
 
 export function resolveDestination(targetPath: string, platform: PlatformType): string;
 ```
 
-### Destination Fallback Rules
-- If `targetPath` matches an enabled screen (`'/'`, `'/viewer'`, `'/about'`, or `'/tool/:toolId'`), `resolveDestination` returns `targetPath`.
-- If `targetPath` is disabled or unrecognized, `resolveDestination` falls back to `screenConfig.initialDestinations[platform]` (`'/'`).
+- Routes unrecognized or disabled paths (such as `/viewer` on `web`) back to `APP_CONFIG.initialDestinations[platform]` (`'/'`).
 
----
+## 2. Tool registry (`src/tools/types.ts`, `src/tools/registry.ts`)
 
-## 2. Tool Registry (`src/tools/types.ts`, `src/tools/registry.ts`)
-
-### `ToolAvailability`
 ```typescript
 export type ToolAvailability = 'available' | 'coming-soon';
-```
 
-### `ToolDefinition`
-```typescript
 export interface ToolDefinition {
   id: string;
   name: string;
@@ -53,20 +36,15 @@ export interface ToolDefinition {
   multipleFiles: boolean;
   options: ToolOption[];
   availability: ToolAvailability;
-  /** Lazy loader returning the tool module component */
   component?: () => Promise<{ default: ComponentType<ToolComponentProps> }>;
 }
-```
 
-### `ToolComponentProps`
-```typescript
 export interface ToolComponentProps {
   tool: ToolDefinition;
   stagedFiles: StagedFile[];
   onFilesChange?: (files: StagedFile[]) => void;
   optionsState: Record<string, boolean>;
   onOptionsChange: (options: Record<string, boolean>) => void;
-  /** Executes the async PDF runner via pdfProcessingService */
   onExecute: (runner: (signal: AbortSignal) => Promise<Uint8Array>) => Promise<void>;
   isProcessing: boolean;
   extraState?: Record<string, unknown>;
@@ -78,24 +56,10 @@ export interface ToolComponentProps {
 }
 ```
 
-### Registry Utility Functions
-- `getToolById(id: string): ToolDefinition | undefined`: Retrieves tool metadata by ID.
-- `isToolImplemented(id: string): boolean`: Returns `true` if `availability === 'available'`.
-- `getAvailableTools(): ToolDefinition[]`: Filters tools where `availability === 'available'`.
-- `getComingSoonTools(): ToolDefinition[]`: Filters tools where `availability === 'coming-soon'`.
-- `getToolComponent(tool: ToolDefinition): LazyExoticComponent<ComponentType<ToolComponentProps>> | null`: Resolves and caches the dynamic `React.lazy` component wrapper for an available tool.
-- `validateRegistry(): { valid: boolean; errors: string[] }`: Asserts that all tool IDs are unique, validly categorized, and have non-empty metadata.
+Helpers in `src/tools/registry.ts`: `getToolById`, `getToolsByCategory`, `getAvailableTools`, `getComingSoonTools`, `isToolImplemented`, `getToolComponent`, `validateRegistry`.
 
----
+## 3. PDF worker service (`src/core/worker/service.ts`)
 
-## 3. PDF Worker Processing Service (`src/core/worker/service.ts`)
-
-Dispatches compute-intensive PDF operations to a dedicated Web Worker with zero-copy transferable buffers and automatic fallback.
-
-> [!NOTE]
-> The service defensively isolates buffers before assigning them to transferable lists. The caller's original `Uint8Array` is never neutered or detached, guaranteeing safe retry or fallback.
-
-### Types & Payloads
 ```typescript
 export type PdfOperation =
   | 'merge'
@@ -110,59 +74,17 @@ export type PdfOperation =
   | 'protect'
   | 'unlock';
 
-export interface OperationPayloads {
-  merge: { buffers: Uint8Array[]; options?: MergeOptions };
-  rotate: { buffer: Uint8Array; options?: RotateOptions };
-  'remove-pages': { buffer: Uint8Array; pageIndices: number[] };
-  split: { buffer: Uint8Array; ranges: PageRange[]; splitOptions?: SplitOptions };
-  'images-to-pdf': { images: InputImage[]; options?: ImagesToPdfOptions };
-  compress: { buffer: Uint8Array; options?: CompressOptions };
-  'text-to-pdf': { text: string; options?: TextToPdfOptions };
-  reorder: { buffer: Uint8Array; pageOrder: number[]; options?: ReorderOptions };
-  sign: { buffer: Uint8Array; signatureBytes: Uint8Array; options?: SignOptions };
-  protect: { buffer: Uint8Array; options: ProtectPdfOptions };
-  unlock: { buffer: Uint8Array; options: UnlockPdfOptions };
-}
-
 export interface ExecuteOptions {
   timeoutMs?: number;
   signal?: AbortSignal;
 }
 ```
 
-### `pdfProcessingService` Singleton
-```typescript
-class PdfProcessingService {
-  /** Returns default timeout (60s, 120s, or 180s depending on operation) */
-  public getDefaultTimeout(op: PdfOperation): number;
+- `pdfProcessingService.execute(operation, payload, optionsOrTimeout)` defensively slices input `ArrayBuffer`s before transfer, falls back to the main thread if Web Workers are unsupported or fail to spawn 3 times, and rejects with `TimeoutError` / `AbortError` when timed out (`60s` / `120s` / `180s` defaults) or aborted.
+- `pdfProcessingService.terminateWorker()` terminates only the currently active dispatched worker.
+- Multi-file batch jobs (`executeBatchOperation` in `src/tools/batchOperation.ts`) and `PdfToImagesTool` report per-item progress via `ProcessingContext.updateMessage`.
 
-  /**
-   * Executes a PDF operation asynchronously.
-   * Transfers ArrayBuffers for zero-copy memory dispatch.
-   * Falls back to main-thread processing if Worker is unsupported or fails.
-   * Rejects if aborted via signal or if operation exceeds timeoutMs.
-   */
-  public execute<T extends PdfOperation>(
-    operation: T,
-    payload: OperationPayloads[T],
-    optionsOrTimeout?: ExecuteOptions | number
-  ): Promise<Uint8Array>;
-
-  /** Detaches and terminates the active dispatched worker thread without independently rejecting pending or queued requests */
-  public terminateWorker(): void;
-}
-
-export const pdfProcessingService: PdfProcessingService;
-```
-
-> [!IMPORTANT]
-> **Cancellation & Progress:** Passing `signal` in `ExecuteOptions` cancels queued requests, active Web Worker tasks (immediately terminating the dispatched worker and settling with `AbortError`), and cooperative main-thread fallbacks. Calling `terminateWorker()` directly only terminates the active dispatched worker thread. `pdfProcessingService` does not emit per-step progress percentages; `PdfToImagesTool` and multi-file batch operations (`executeBatchOperation`) report per-page and per-file progress via `ProcessingContext.updateMessage`.
-
----
-
-## 4. Shell Context (`src/components/shellContextDef.ts`, `src/hooks/useShell.ts`)
-
-Controls shell presentation mode and distraction-free layout visibility.
+## 4. Shell context (`src/components/shellContextDef.ts`, `src/hooks/useShell.ts`)
 
 ```typescript
 export type ShellMode = 'web' | 'app';
@@ -173,15 +95,11 @@ export interface ShellContextType {
   showAppLayout: boolean;
   setShowAppLayout: (show: boolean | ((prev: boolean) => boolean)) => void;
 }
-
-export function useShell(): ShellContextType;
 ```
 
----
+## 5. Platform adapters & native bridges (`src/platform/`)
 
-## 5. Platform Adapters (`src/platform/types.ts`, `src/platform/electron.ts`)
-
-Standard interface across Web, Electron desktop, and Capacitor Android.
+Key interfaces in [`src/platform/types.ts`](../src/platform/types.ts):
 
 ```typescript
 export type SaveOutcomeStatus =
@@ -213,12 +131,11 @@ export interface PlatformAdapter {
 }
 ```
 
-### Desktop & Mobile Bridge Extensions (`window.intab`, `window.NativeIntent`, Capacitor Plugins)
+Desktop & Android global bridges:
 
 ```typescript
 declare global {
   interface Window {
-    /** Electron preload IPC bridge */
     intab?: {
       hasPendingPdf?(): boolean;
       clearPendingPdf?(): void;
@@ -226,56 +143,28 @@ declare global {
       onOpenPdfError?(callback: (errorData: { name: string; error: string }) => void): () => void;
       onOpenPdfStart?(callback: (startData: { name: string }) => void): () => void;
       openExternalUrl?(url: string): void;
+      openPdfExternalUrl?(url: string): Promise<boolean>;
       copyText?(text: string): Promise<boolean>;
       setViewerCopyAllowed?(allowed: boolean): void;
       onContextSelectAll?(callback: () => void): () => void;
     };
-    /** Android Capacitor native intent bridge */
     NativeIntent?: {
       hasPendingPdf?(): boolean;
       getPendingPdf?(): string;
       clearPendingPdf?(): void;
+      notifyInitialUiReady?(): void;
+      setPdfSelectionActive?(active: boolean): void;
       resolveNativePdf?(uri: string): string;
     };
   }
 }
 ```
 
-Native Android Capacitor plugins registered in `MainActivity.java`:
-- `DocumentSave` (`src/platform/androidSave.ts` ↔ `DocumentSavePlugin.kt`): `prepareSaveDestination`, `writeToDestination`, `listRecoveryBackups`, `exportRecoveryBackup`, `confirmDeleteRecoveryBackup`, `cleanupLeftoverSafFile`.
-- `DocumentScanner` (`src/platform/scanner.ts` ↔ `DocumentScannerPlugin.kt`, Android-only): `isAvailable`, `startScan`, `cleanupOutput`.
+Native Android Capacitor plugins:
+- `DocumentSave` (`DocumentSavePlugin.kt`): `prepareSaveDestination`, `writeToDestination`, `listRecoveryBackups`, `exportRecoveryBackup`, `confirmDeleteRecoveryBackup`, `cleanupLeftoverSafFile`.
+- `DocumentScanner` (`DocumentScannerPlugin.kt`): `isAvailable`, `startScan`, `setTheme`, `cleanupOutput`.
+- `NativePdf` (`NativePdfPlugin.kt`): `resolvePdf`, `cancelResolve` (enforcing `NativePdfPolicy.MAX_ANDROID_PDF_BYTES` = `100 MiB`, mirrored by `ANDROID_MAX_PDF_BYTES` in `src/platform/nativePdf.ts`).
 
----
+## 6. Output filename sanitization (`src/tools/filename.ts`)
 
-## 6. Output Filename Utilities (`src/tools/filename.ts`)
-
-Pure helper functions ensuring safe, consistent output file naming across platforms without requiring manual extension entry.
-
-```typescript
-export function getCleanBaseName(fileName: string): string;
-
-export function getDefaultOutputBaseName(
-  toolId: string,
-  stagedFiles?: { name: string }[]
-): string;
-
-export function getOutputExtension(
-  toolId: string,
-  outputName?: string,
-  stagedCount?: number
-): '.pdf' | '.zip' | '.txt' | string;
-
-export function sanitizeOutputFileName(
-  input: string,
-  fallbackBaseName: string,
-  extension?: '.pdf' | '.zip' | '.txt' | string
-): string;
-```
-
-### Sanitization & Safety Guarantees
-- Automatically strips duplicate `.pdf`, `.zip`, or `.txt` extensions typed by users.
-- Replaces filesystem-illegal characters (`/`, `\`, `:`, `*`, `?`, `"`, `<`, `>`, `|`, control chars) with `-`.
-- Collapses consecutive dashes and removes leading/trailing dots or dashes.
-- Appends `-file` to Windows reserved names (`CON`, `PRN`, `AUX`, `NUL`, `COM1-9`, `LPT1-9`).
-- Locks output extension to the correct format (`.pdf`, `.zip`, `.txt`, or single-page image extension).
-- Falls back safely to default operation base names if user input is empty or invalid.
+`getCleanBaseName`, `getDefaultOutputBaseName`, `getOutputExtension`, and `sanitizeOutputFileName` strip duplicate extensions, replace illegal filesystem characters (`/ \ : * ? " < > |` and control chars) with `-`, append `-file` to reserved Windows device names (`CON`, `PRN`, `AUX`, `NUL`, `COM1-9`, `LPT1-9`), and enforce the expected output extension (`.pdf`, `.zip`, `.txt`, or image format).

@@ -25,6 +25,8 @@ flowchart TD
 - [ ] **Still maintained.** Recent releases and a healthy number of users.
 - [ ] **Size is okay.** Check the build output. Lazy load big libraries inside the tool that needs them.
 - [ ] **`package-lock.json` is committed.**
+- [ ] **Attribution updated.** Update [THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md) (and `android/app/src/main/assets/THIRD_PARTY_NOTICES.txt` if Android-distributed libraries change).
+- [ ] **Correct dependency section.** Keep frontend/build packages bundled by Vite in `devDependencies` rather than `dependencies` when `electron/` scripts do not import them at runtime.
 
 In the PR description, write the licence and why the package is needed. If you are unsure about any point, ask. We are happy to check together.
 
@@ -47,7 +49,7 @@ Please check the current licence and how active the project is before choosing. 
 
 `@capacitor/core`, `@capacitor/android` and `@capacitor/cli` are used for the Android app. Check every Capacitor plugin like any other library, and read its source for network code. Do not add plugins that talk to a server (push notifications, analytics, Firebase, crash reporting) without a new entry in the [decisions log](decisions.md). Keep Capacitor and the Android build setup updated.
 
-> **Node.js Engine Note:** `@capacitor/cli` v8 declares a Node.js `>=22.0.0` engine in its `package.json`. InTabPDF wraps Capacitor invocations with `scripts/cap.cjs` (`npm run cap`), allowing developers on Node 20 LTS to synchronize assets and execute commands safely without semver errors.
+> **Node.js Engine Note:** Vitest 5 and `@capacitor/cli` v8 target Node.js `22.12+` (used in CI). `scripts/cap.cjs` (`npm run cap`) lets local Node 20 environments run Capacitor sync without failing on `@capacitor/cli`'s engine check.
 
 ## Testing tooling
 

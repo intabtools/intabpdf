@@ -11,7 +11,7 @@ This page shares some simple habits to keep our code clean and easy to understan
 | Prettier | Keeps formatting same for everyone | Format on save / lint | Active |
 | Vitest | Fast unit/integration tests for `core` and tools | `npm test` | Active (`vitest.config.ts`) |
 | Playwright | End-to-end browser workflow and download testing | `npm run test:e2e` | Active (`playwright.config.ts`) |
-| GitHub Actions (CI) | Runs lint, unit tests, build, and E2E on every PR | Automatic | Active (`.github/workflows/ci.yml`) |
+| GitHub Actions (CI) | Runs lint, unit tests, builds, E2E, and Android checks | Automatic | Active (`.github/workflows/ci.yml`) |
 
 All checks must pass on GitHub Actions CI before a PR is merged. You can run all of them locally before opening a pull request.
 
@@ -52,28 +52,6 @@ This folder needs a little extra care, because everything depends on it.
 - Never change the input array. Return a new one.
 - No `window`, `document`, `localStorage`, `fetch`, or imports from Electron or Capacitor.
 - Throw an `Error` with a message that a normal person can understand, like `"This PDF is password protected."`.
-
-### Automatic boundary checks (later)
-
-When the project grows, we can let ESLint check the folder rules for us, so nobody has to remember them. Here is an idea for `eslint.config.js`:
-
-```js
-{
-  files: ["src/core/**/*.ts"],
-  rules: {
-    "no-restricted-imports": ["error", {
-      patterns: [
-        "react", "react-dom",
-        "electron", "@capacitor/*",
-        "**/platform/*", "**/components/*", "**/tools/*", "**/hooks/*",
-      ],
-    }],
-    "no-restricted-globals": ["error", "window", "document", "localStorage", "fetch"],
-  },
-},
-```
-
-The plugin `eslint-plugin-boundaries` can also stop one tool from importing another tool.
 
 ## Testing
 
@@ -135,7 +113,7 @@ See [Privacy rules](privacy.md). In short: no `fetch`, no analytics, no remote s
 
 Here is a simple way to check before you open a PR:
 
-- [ ] It follows the [architecture rules](architecture.md#the-simple-rules)
+- [ ] It follows the [architecture layer boundaries](architecture.md#1-layer-boundaries)
 - [ ] The available checks pass
 - [ ] New `core` logic has tests
 - [ ] You tried it on desktop and on a small mobile screen
