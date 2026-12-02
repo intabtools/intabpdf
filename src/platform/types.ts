@@ -5,6 +5,12 @@ export interface OpenedFile {
 
 export type PlatformType = 'android' | 'electron' | 'web';
 
+export type PdfExternalLinkResult =
+    | { status: 'opened' }
+    | { status: 'cancelled' }
+    | { status: 'blocked'; reason: string }
+    | { status: 'failed'; reason: string };
+
 export interface SaveCleanupWarning {
     code: string;
     message: string;

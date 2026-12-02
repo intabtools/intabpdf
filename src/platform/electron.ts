@@ -1,5 +1,5 @@
 // Global type declaration for the Electron preload bridge and Android NativeIntent.
-import type { OpenedFile } from './types';
+import type { OpenedFile, PdfExternalLinkResult } from './types';
 
 declare global {
     interface Window {
@@ -10,6 +10,7 @@ declare global {
             onOpenPdfError?(callback: (errorData: { name: string; error: string }) => void): () => void;
             onOpenPdfStart?(callback: (startData: { name: string }) => void): () => void;
             openExternalUrl?(url: string): void;
+            openPdfExternalUrl?(url: string): Promise<PdfExternalLinkResult>;
             copyText?(text: string): Promise<boolean>;
             setViewerCopyAllowed?(allowed: boolean): void;
             onContextSelectAll?(callback: () => void): () => void;

@@ -1,6 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { createPdfLinkService, isValidExternalUrl } from './pdfLinks';
-import { openExternalUrl } from '../platform';
+import {
+  createPdfLinkService,
+  isValidExternalUrl,
+  notifyPdfExternalLinkOutcome,
+} from './pdfLinks';
+import { openExternalUrl, openPdfExternalUrl } from '../platform';
 import { renderPageAnnotationLayer } from './renderPage';
 import type { PdfDocument } from './renderPage';
 
@@ -14,7 +18,9 @@ interface MockElement {
   href?: string;
   target?: string;
   rel?: string;
+  tabIndex?: number;
   onclick: ((e: MockEvent) => boolean | void) | null;
+  onkeydown: ((e: MockKeyEvent) => boolean | void) | null;
   setAttribute(name: string, val: string): void;
   getAttribute(name: string): string | null;
   removeAttribute(name: string): void;
@@ -30,6 +36,10 @@ interface MockEvent {
   propagationStopped: boolean;
   preventDefault(): void;
   stopPropagation(): void;
+}
+
+interface MockKeyEvent extends MockEvent {
+  key: string;
 }
 
 function createMockElement(tag: string): MockElement {
@@ -52,6 +62,7 @@ function createMockElement(tag: string): MockElement {
     children: [],
     attrs,
     onclick: null,
+    onkeydown: null,
     setAttribute(name: string, val: string) {
       attrs.set(name, String(val));
       if (name === 'href') el.href = String(val);
@@ -166,6 +177,9 @@ describe('PDF Link Functionality & Navigation', () => {
       expect(isValidExternalUrl('content://media/external/images')).toBe(false);
       expect(isValidExternalUrl('blob:http://example.com/uuid')).toBe(false);
       expect(isValidExternalUrl('chrome://settings')).toBe(false);
+      expect(isValidExternalUrl('mailto:user@example.com')).toBe(false);
+      expect(isValidExternalUrl('https://user:secret@example.com')).toBe(false);
+      expect(isValidExternalUrl('https://example.com/\nline')).toBe(false);
       expect(isValidExternalUrl('not a url')).toBe(false);
       expect(isValidExternalUrl('')).toBe(false);
       expect(isValidExternalUrl(null as unknown as string)).toBe(false);
@@ -193,6 +207,30 @@ describe('PDF Link Functionality & Navigation', () => {
       openExternalUrl('https://example.com/electron-test');
       expect(mockIntabOpen).toHaveBeenCalledWith('https://example.com/electron-test');
       expect(mockWindowOpen).not.toHaveBeenCalled();
+    });
+
+    it('routes PDF links through window.intab.openPdfExternalUrl in Electron and blocks unsafe links', async () => {
+      const mockPdfOpen = vi.fn().mockResolvedValue({ status: 'opened' });
+      const mockLegacyOpen = vi.fn();
+      window.intab = {
+        openExternalUrl: mockLegacyOpen,
+        openPdfExternalUrl: mockPdfOpen,
+        onOpenPdf: vi.fn(),
+      };
+
+      const opened = await openPdfExternalUrl('https://example.com/paper.pdf');
+      expect(opened).toEqual({ status: 'opened' });
+      expect(mockPdfOpen).toHaveBeenCalledWith('https://example.com/paper.pdf');
+      expect(mockLegacyOpen).not.toHaveBeenCalled();
+      expect(mockWindowOpen).not.toHaveBeenCalled();
+
+      const blockedScheme = await openPdfExternalUrl('mailto:test@example.com');
+      expect(blockedScheme.status).toBe('blocked');
+      expect(mockPdfOpen).toHaveBeenCalledTimes(1);
+
+      const blockedCreds = await openPdfExternalUrl('https://user:pass@example.com/doc');
+      expect(blockedCreds.status).toBe('blocked');
+      expect(mockPdfOpen).toHaveBeenCalledTimes(1);
     });
   });
 
@@ -232,22 +270,82 @@ describe('PDF Link Functionality & Navigation', () => {
       );
     });
 
-    it('disarms unsafe or malformed external links on binding', () => {
+    it('disarms unsafe or malformed external links on binding and notifies user on click', () => {
       const doc = createMockDoc();
       const onNavigate = vi.fn();
-      const linkService = createPdfLinkService(doc, onNavigate);
+      const showToast = vi.fn();
+      const linkService = createPdfLinkService(doc, onNavigate, 1, {
+        onExternalLinkOutcome: (result) => notifyPdfExternalLinkOutcome(result, showToast),
+      });
 
       const link = document.createElement('a') as unknown as HTMLAnchorElement;
       linkService.addLinkAttributes(link, 'javascript:window.location="http://evil.com"');
 
       expect(link.getAttribute('href')).toBeNull();
-      expect((link as unknown as MockElement).style.pointerEvents).toBe('none');
+      expect(link.getAttribute('aria-disabled')).toBe('true');
+      expect((link as unknown as MockElement).style.cursor).toBe('not-allowed');
       expect(link.getAttribute('title')).toContain('Blocked');
 
       const event = createMockEvent();
       (link as unknown as MockElement).dispatchEvent(event);
 
       expect(event.defaultPrevented).toBe(true);
+      expect(event.propagationStopped).toBe(true);
+      expect(mockWindowOpen).not.toHaveBeenCalled();
+      expect(showToast).toHaveBeenCalledTimes(1);
+      expect(showToast.mock.calls[0][0]).toContain('Blocked');
+
+      // Keyboard activation on a blocked link also notifies user
+      const keyEvent: MockKeyEvent = { ...createMockEvent(), key: 'Enter' };
+      (link as unknown as MockElement).onkeydown?.(keyEvent);
+      expect(keyEvent.defaultPrevented).toBe(true);
+      expect(showToast).toHaveBeenCalledTimes(2);
+    });
+
+    it('routes Electron PDF clicks through openPdfExternalUrl and only toasts on blocked/failed (never cancelled)', async () => {
+      const doc = createMockDoc();
+      const showToast = vi.fn();
+      const mockPdfOpen = vi
+        .fn()
+        .mockResolvedValueOnce({ status: 'cancelled' })
+        .mockResolvedValueOnce({ status: 'blocked', reason: 'Blocked HTTP policy test' })
+        .mockResolvedValueOnce({ status: 'failed', reason: 'Browser launch failed' })
+        .mockResolvedValueOnce({ status: 'opened' });
+
+      window.intab = {
+        openPdfExternalUrl: mockPdfOpen,
+        openExternalUrl: vi.fn(),
+        onOpenPdf: vi.fn(),
+      };
+
+      const linkService = createPdfLinkService(doc, vi.fn(), 1, {
+        onExternalLinkOutcome: (result) => notifyPdfExternalLinkOutcome(result, showToast),
+      });
+
+      const link = document.createElement('a') as unknown as HTMLAnchorElement;
+      linkService.addLinkAttributes(link, 'https://example.com/article');
+
+      const flushMicrotasks = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+      // 1. User cancels native dialog -> no error toast
+      (link as unknown as MockElement).dispatchEvent(createMockEvent());
+      await flushMicrotasks();
+      expect(showToast).not.toHaveBeenCalled();
+
+      // 2. Blocked outcome -> shows toast
+      (link as unknown as MockElement).dispatchEvent(createMockEvent());
+      await flushMicrotasks();
+      expect(showToast).toHaveBeenCalledWith('Blocked HTTP policy test', 4000);
+
+      // 3. Failed outcome -> shows toast
+      (link as unknown as MockElement).dispatchEvent(createMockEvent());
+      await flushMicrotasks();
+      expect(showToast).toHaveBeenCalledWith('Browser launch failed', 4000);
+
+      // 4. Opened outcome -> no toast
+      (link as unknown as MockElement).dispatchEvent(createMockEvent());
+      await flushMicrotasks();
+      expect(showToast).toHaveBeenCalledTimes(2);
       expect(mockWindowOpen).not.toHaveBeenCalled();
     });
 

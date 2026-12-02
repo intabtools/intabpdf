@@ -2,7 +2,7 @@
 import { Capacitor } from '@capacitor/core';
 import { App } from '@capacitor/app';
 import './electron';
-import type { OpenedFile, PlatformAdapter, PlatformType, SaveFileResult } from './types';
+import type { OpenedFile, PdfExternalLinkResult, PlatformAdapter, PlatformType, SaveFileResult } from './types';
 
 function pickPdfFromInput(onStart?: (fileName: string) => void): Promise<OpenedFile | null> {
     return new Promise((resolve) => {
@@ -430,8 +430,18 @@ export const platform: PlatformAdapter = {
     },
 };
 
-export type { OpenedFile, PlatformType, SaveFileResult } from './types';
+export type { OpenedFile, PdfExternalLinkResult, PlatformType, SaveFileResult } from './types';
 export { openPdfInNewTab, revokeAllTrackedBlobUrls, getTrackedBlobUrlCount } from './webPdf';
+
+function hasControlChars(value: string): boolean {
+    for (let i = 0; i < value.length; i += 1) {
+        const code = value.charCodeAt(i);
+        if (code <= 0x1f || code === 0x7f) {
+            return true;
+        }
+    }
+    return false;
+}
 
 export function openExternalUrl(url: string): void {
     if (!url || typeof url !== 'string') return;
@@ -454,6 +464,66 @@ export function openExternalUrl(url: string): void {
     if (typeof window !== 'undefined') {
         window.open(trimmed, '_blank', 'noopener,noreferrer');
     }
+}
+
+export async function openPdfExternalUrl(url: string): Promise<PdfExternalLinkResult> {
+    if (!url || typeof url !== 'string') {
+        return { status: 'blocked', reason: 'Blocked invalid or empty PDF link.' };
+    }
+    const trimmed = url.trim();
+    if (!trimmed || hasControlChars(trimmed)) {
+        return { status: 'blocked', reason: 'Blocked unsafe or malformed PDF link.' };
+    }
+
+    let parsed: URL;
+    try {
+        parsed = new URL(trimmed);
+    } catch {
+        console.warn('Blocked opening invalid external URL:', trimmed);
+        return { status: 'blocked', reason: 'Blocked malformed PDF link.' };
+    }
+
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+        console.warn('Blocked opening non-HTTP(S) external URL:', trimmed);
+        const scheme = parsed.protocol.replace(/:$/, '');
+        return {
+            status: 'blocked',
+            reason: `Blocked unsupported link scheme (${scheme}:). Only HTTP and HTTPS links can be opened.`,
+        };
+    }
+
+    if (!parsed.hostname || parsed.username || parsed.password) {
+        console.warn('Blocked opening PDF link with missing host or embedded credentials:', trimmed);
+        return {
+            status: 'blocked',
+            reason: 'Blocked unsafe PDF link with invalid host or embedded credentials.',
+        };
+    }
+
+    if (typeof window !== 'undefined' && window.intab) {
+        if (typeof window.intab.openPdfExternalUrl === 'function') {
+            try {
+                return await window.intab.openPdfExternalUrl(parsed.href);
+            } catch (err) {
+                console.warn('Desktop PDF external link handler failed:', err);
+                return {
+                    status: 'failed',
+                    reason: 'Could not open the link in your system browser.',
+                };
+            }
+        }
+        return {
+            status: 'failed',
+            reason: 'External PDF link opening is unavailable in this desktop build.',
+        };
+    }
+
+    if (typeof window !== 'undefined') {
+        window.open(trimmed, '_blank', 'noopener,noreferrer');
+        return { status: 'opened' };
+    }
+
+    return { status: 'failed', reason: 'Browser window is unavailable.' };
 }
 
 export function getPlatformType(): PlatformType {
