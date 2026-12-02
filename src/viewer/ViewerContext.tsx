@@ -120,10 +120,14 @@ export function ViewerProvider({ children }: { children: ReactNode }) {
         navigateToViewer(navigateRef.current);
       }
     });
+    const unsubCancel = platform.onFileOpenCancel?.(() => {
+      setIsLoading(false);
+    });
     return () => {
       unsubStart?.();
       unsubOpened();
       unsubError?.();
+      unsubCancel?.();
     };
   }, [navigateToViewer]);
 

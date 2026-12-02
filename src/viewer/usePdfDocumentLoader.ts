@@ -3,7 +3,12 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import type { DragEvent } from 'react';
 import type * as pdfjsLib from 'pdfjs-dist';
 import { useViewer } from '../hooks/useViewer';
-import { platform, type OpenedFile } from '../platform';
+import { getPlatformType, platform, type OpenedFile } from '../platform';
+import {
+  ANDROID_MAX_PDF_BYTES,
+  ANDROID_PDF_TOO_LARGE_MESSAGE,
+  isAndroidSizeLimitExceeded,
+} from '../platform/nativePdf';
 import {
   destroyPdf,
   getPageSize,
@@ -346,6 +351,17 @@ export function usePdfDocumentLoader(): UsePdfDocumentLoaderResult {
       setPdfDoc(null);
       setPageSizes([]);
       setError('Please choose a PDF file.');
+      setLoading(false);
+      return;
+    }
+
+    if (
+      getPlatformType() === 'android' &&
+      isAndroidSizeLimitExceeded(dropped.size, ANDROID_MAX_PDF_BYTES)
+    ) {
+      setPdfDoc(null);
+      setPageSizes([]);
+      setError(ANDROID_PDF_TOO_LARGE_MESSAGE);
       setLoading(false);
       return;
     }

@@ -137,6 +137,15 @@ contextBridge.exposeInMainWorld('intab', {
       ipcRenderer.send('open-external-url', url);
     }
   },
+  openPdfExternalUrl: (url) => {
+    if (typeof url !== 'string') {
+      return Promise.resolve({
+        status: 'blocked',
+        reason: 'Blocked invalid or empty PDF link.',
+      });
+    }
+    return ipcRenderer.invoke('open-pdf-external-url', url);
+  },
   copyText: (text) => {
     if (typeof text !== 'string') {
       return Promise.resolve(false);

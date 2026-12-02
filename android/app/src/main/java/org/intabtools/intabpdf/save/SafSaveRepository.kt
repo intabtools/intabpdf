@@ -34,8 +34,11 @@ class SafSaveRepository(
     private val recoveryStore: RecoveryBackupIndexStore = SafRecoveryStore(recoveryBackupDir),
     private val clockMillis: () -> Long = { System.currentTimeMillis() },
     private val stagingMaxAgeMillis: Long = DEFAULT_STAGING_MAX_AGE_MILLIS,
+    private val legacyFallbackDir: File? = null,
+    initialDiagnostic: String? = null,
 ) {
 
+    private val legacyFallbackStore: SafRecoveryStore? = legacyFallbackDir?.let { SafRecoveryStore(it) }
     private val stagingLock = Any()
     private val destinationConfigLock = Any()
     private val fileSaveLocks = ConcurrentHashMap<String, Any>()
@@ -43,6 +46,12 @@ class SafSaveRepository(
     private val activeStagingPaths: MutableSet<String> = Collections.synchronizedSet(HashSet())
     private val activeExportRecoveryIds: MutableSet<String> = Collections.synchronizedSet(HashSet())
     private val stagingDiagnostics: MutableList<String> = Collections.synchronizedList(ArrayList())
+
+    init {
+        if (!initialDiagnostic.isNullOrBlank()) {
+            recordStagingDiagnostic(initialDiagnostic)
+        }
+    }
 
     fun beginRecoveryExport(recoveryId: String): Boolean =
         activeExportRecoveryIds.add(recoveryId)
@@ -361,7 +370,7 @@ class SafSaveRepository(
     }
 
     fun getDiagnosticMessages(): List<String> =
-        stagingDiagnostics.toList() + recoveryStore.getDiagnostics()
+        stagingDiagnostics.toList() + recoveryStore.getDiagnostics() + legacyFallbackStore?.getDiagnostics().orEmpty()
 
     fun saveStagedPayload(
         stagedFile: File,
@@ -581,30 +590,33 @@ class SafSaveRepository(
     }
 
     fun listRecoveryBackups(): List<RecoveryBackupRecord> =
-        recoveryStore.listRecords().map(::enrichRecordAvailability)
+        resolveDualDirectoryEntries()
+            .map { enrichRecordAvailability(it.exposedRecord, it.owningDir) }
+            .sortedByDescending { it.createdAtMillis }
 
     fun prepareRecoveryExport(recoveryId: String): Result<RecoveryBackupRecord> {
-        val record = recoveryStore.findRecord(recoveryId)?.let(::enrichRecordAvailability)
+        val match = findRecordWithStore(recoveryId)
             ?: return Result.failure(IllegalStateException("The selected recovery backup record was not found."))
-        val dataFile = resolveRecordFile(record)
+        val enriched = enrichRecordAvailability(match.exposedRecord, match.owningDir)
+        val dataFile = resolveRecordFile(match.rawRecord, match.owningDir)
         val hasLocal = dataFile != null && dataFile.exists() && dataFile.isFile &&
-            (record.sizeBytes == 0L || dataFile.length() > 0L)
+            (enriched.sizeBytes == 0L || dataFile.length() > 0L)
         if (hasLocal) {
             return Result.success(
-                record.copy(
+                enriched.copy(
                     backupAvailable = true,
                     recoverySource = "local",
                     sizeBytes = dataFile!!.length(),
                 ),
             )
         }
-        if (record.safBackupAvailable && record.safBackupUriString != null) {
-            return Result.success(record)
+        if (enriched.safBackupAvailable && enriched.safBackupUriString != null) {
+            return Result.success(enriched)
         }
         return Result.failure(
             IllegalStateException(
-                if (record.safBackupDocumentName != null) {
-                    "Neither the app backup nor the SAF folder backup (\"${record.safBackupDocumentName}\") is accessible."
+                if (enriched.safBackupDocumentName != null) {
+                    "Neither the app backup nor the SAF folder backup (\"${enriched.safBackupDocumentName}\") is accessible."
                 } else {
                     "The preserved recovery backup file is missing or unreadable."
                 },
@@ -619,15 +631,18 @@ class SafSaveRepository(
     ): SafExportOutcome {
         val lock = recoveryLocks.computeIfAbsent(recoveryId) { Any() }
         synchronized(lock) {
-            val record = recoveryStore.findRecord(recoveryId)?.let(::enrichRecordAvailability)
+            val match = findRecordWithStore(recoveryId)
                 ?: return SafExportOutcome.Failed(
                     recoveryId = recoveryId,
                     code = "RECOVERY_RECORD_NOT_FOUND",
                     errorMessage = "Could not locate that recovery backup record.",
                     backupPreserved = false,
                 )
+            val record = enrichRecordAvailability(match.exposedRecord, match.owningDir)
+            val owningStore = match.owningStore
+            val rawRecord = match.rawRecord
 
-            val dataFile = resolveRecordFile(record)
+            val dataFile = resolveRecordFile(rawRecord, match.owningDir)
             val hasLocal = dataFile != null && dataFile.exists() && dataFile.isFile &&
                 (record.sizeBytes == 0L || dataFile.length() > 0L)
 
@@ -727,13 +742,13 @@ class SafSaveRepository(
                     ?: record.originalFileName
 
                 // Preserve backup until explicit user confirmation!
-                val updatedRecord = record.copy(
+                val updatedRecord = rawRecord.copy(
                     status = RecoveryBackupStatus.EXPORTED_AWAITING_CONFIRMATION,
                     exportedFileName = verifiedName,
                     backupAvailable = true,
                     sizeBytes = expectedBytes,
                 )
-                recoveryStore.upsertRecord(updatedRecord)
+                owningStore.upsertRecord(updatedRecord)
 
                 SafExportOutcome.Exported(
                     recoveryId = recoveryId,
@@ -779,7 +794,7 @@ class SafSaveRepository(
                 )
             }
 
-            val record = recoveryStore.findRecord(recoveryId)
+            val match = findRecordWithStore(recoveryId)
                 ?: return SafDeleteBackupOutcome.Failed(
                     recoveryId = recoveryId,
                     code = "RECOVERY_RECORD_NOT_FOUND",
@@ -787,7 +802,8 @@ class SafSaveRepository(
                     backupPreserved = false,
                 )
 
-            val dataFile = resolveRecordFile(record)
+            val rawRecord = match.rawRecord
+            val dataFile = resolveRecordFile(rawRecord, match.owningDir)
             if (dataFile != null && dataFile.exists()) {
                 val deleted = try {
                     dataFile.delete() && !dataFile.exists()
@@ -795,17 +811,41 @@ class SafSaveRepository(
                     false
                 }
                 if (!deleted) {
-                    recoveryStore.upsertRecord(record.copy(status = RecoveryBackupStatus.DELETE_FAILED))
+                    match.owningStore.upsertRecord(rawRecord.copy(status = RecoveryBackupStatus.DELETE_FAILED))
                     return SafDeleteBackupOutcome.Failed(
                         recoveryId = recoveryId,
                         code = "RECOVERY_DELETE_FAILED",
-                        errorMessage = "Could not delete the app backup copy for \"${record.originalFileName}\". Cleanup is still pending.",
+                        errorMessage = "Could not delete the app backup copy for \"${rawRecord.originalFileName}\". Cleanup is still pending.",
                         backupPreserved = true,
                     )
                 }
             }
+            match.owningStore.removeRecord(rawRecord.recoveryId)
 
-            recoveryStore.removeRecord(recoveryId)
+            val mirrorRecord = match.mirrorRecord
+            val mirrorStore = match.mirrorStore
+            val mirrorDir = match.mirrorDir
+            if (mirrorRecord != null && mirrorStore != null && mirrorDir != null) {
+                val mirrorFile = resolveRecordFile(mirrorRecord, mirrorDir)
+                if (mirrorFile != null && mirrorFile.exists()) {
+                    val mirrorDeleted = try {
+                        mirrorFile.delete() && !mirrorFile.exists()
+                    } catch (_: Throwable) {
+                        false
+                    }
+                    if (!mirrorDeleted) {
+                        mirrorStore.upsertRecord(mirrorRecord.copy(status = RecoveryBackupStatus.DELETE_FAILED))
+                        return SafDeleteBackupOutcome.Failed(
+                            recoveryId = recoveryId,
+                            code = "RECOVERY_DELETE_FAILED",
+                            errorMessage = "Could not delete the legacy backup copy for \"${rawRecord.originalFileName}\". Cleanup is still pending.",
+                            backupPreserved = true,
+                        )
+                    }
+                }
+                mirrorStore.removeRecord(mirrorRecord.recoveryId)
+            }
+
             return SafDeleteBackupOutcome.Deleted(recoveryId = recoveryId)
         }
     }
@@ -1338,8 +1378,159 @@ class SafSaveRepository(
         }
     }
 
-    private fun enrichRecordAvailability(record: RecoveryBackupRecord): RecoveryBackupRecord {
-        val dataFile = resolveRecordFile(record)
+    private data class ResolvedDualEntry(
+        val exposedRecord: RecoveryBackupRecord,
+        val rawRecord: RecoveryBackupRecord,
+        val owningStore: RecoveryBackupIndexStore,
+        val owningDir: File,
+        val mirrorRecord: RecoveryBackupRecord? = null,
+        val mirrorStore: RecoveryBackupIndexStore? = null,
+        val mirrorDir: File? = null,
+    )
+
+    private fun resolveDualDirectoryEntries(): List<ResolvedDualEntry> {
+        val primaryRecords = recoveryStore.listRecords()
+        val fallbackDir = legacyFallbackDir
+        val fallbackStore = legacyFallbackStore
+        if (fallbackDir == null || fallbackStore == null || !fallbackDir.exists()) {
+            return primaryRecords.map { ResolvedDualEntry(it, it, recoveryStore, recoveryBackupDir) }
+        }
+
+        val fallbackRecords = fallbackStore.listRecords()
+        val entries = ArrayList<ResolvedDualEntry>(primaryRecords.size + fallbackRecords.size)
+        val matchedPrimaryIndices = HashSet<Int>()
+        val unmatchedLegacy = ArrayList<RecoveryBackupRecord>()
+
+        for (legacyRec in fallbackRecords) {
+            var matchedPrimaryIdx = -1
+            for (idx in primaryRecords.indices) {
+                if (matchedPrimaryIndices.contains(idx)) continue
+                if (isSameDualDirectoryRecord(primaryRecords[idx], recoveryBackupDir, legacyRec, fallbackDir)) {
+                    matchedPrimaryIdx = idx
+                    break
+                }
+            }
+            if (matchedPrimaryIdx >= 0) {
+                matchedPrimaryIndices.add(matchedPrimaryIdx)
+                val primaryRec = primaryRecords[matchedPrimaryIdx]
+                if (primaryRec.failureKind == RecoveryFailureKind.ORPHANED_BACKUP &&
+                    legacyRec.failureKind != RecoveryFailureKind.ORPHANED_BACKUP
+                ) {
+                    // Never let an uncommitted/orphan copy shadow an indexed record with full metadata.
+                    entries.add(
+                        ResolvedDualEntry(
+                            exposedRecord = legacyRec,
+                            rawRecord = legacyRec,
+                            owningStore = fallbackStore,
+                            owningDir = fallbackDir,
+                            mirrorRecord = primaryRec,
+                            mirrorStore = recoveryStore,
+                            mirrorDir = recoveryBackupDir,
+                        ),
+                    )
+                } else {
+                    entries.add(
+                        ResolvedDualEntry(
+                            exposedRecord = primaryRec,
+                            rawRecord = primaryRec,
+                            owningStore = recoveryStore,
+                            owningDir = recoveryBackupDir,
+                            mirrorRecord = legacyRec,
+                            mirrorStore = fallbackStore,
+                            mirrorDir = fallbackDir,
+                        ),
+                    )
+                }
+            } else {
+                unmatchedLegacy.add(legacyRec)
+            }
+        }
+
+        for (idx in primaryRecords.indices) {
+            if (!matchedPrimaryIndices.contains(idx)) {
+                val primaryRec = primaryRecords[idx]
+                entries.add(ResolvedDualEntry(primaryRec, primaryRec, recoveryStore, recoveryBackupDir))
+            }
+        }
+
+        val usedExposedIds = entries.mapTo(HashSet()) { it.exposedRecord.recoveryId }
+        for (legacyRec in unmatchedLegacy) {
+            val exposedRec = if (!usedExposedIds.contains(legacyRec.recoveryId)) {
+                usedExposedIds.add(legacyRec.recoveryId)
+                legacyRec
+            } else {
+                val disambiguated = allocateFallbackCollisionId(legacyRec.recoveryId, usedExposedIds)
+                usedExposedIds.add(disambiguated)
+                legacyRec.copy(recoveryId = disambiguated)
+            }
+            entries.add(
+                ResolvedDualEntry(
+                    exposedRecord = exposedRec,
+                    rawRecord = legacyRec,
+                    owningStore = fallbackStore,
+                    owningDir = fallbackDir,
+                ),
+            )
+        }
+
+        return entries
+    }
+
+    private fun isSameDualDirectoryRecord(
+        primary: RecoveryBackupRecord,
+        primaryDir: File,
+        legacy: RecoveryBackupRecord,
+        legacyDir: File,
+    ): Boolean {
+        if (primary.recoveryId != legacy.recoveryId && primary.backupFileName != legacy.backupFileName) {
+            return false
+        }
+        val primaryFile = resolveRecordFile(primary, primaryDir)
+        val legacyFile = SafRecoveryStore.resolveSafeDataFile(legacyDir, legacy.backupFileName)
+        val primaryExists = primaryFile != null && primaryFile.isFile
+        val legacyExists = legacyFile != null && legacyFile.isFile
+
+        if (primaryExists && legacyExists) {
+            val sameBytes = primaryFile!!.length() == legacyFile!!.length() &&
+                runCatching {
+                    SafRecoveryStorage.computeSha256(primaryFile).contentEquals(
+                        SafRecoveryStorage.computeSha256(legacyFile),
+                    )
+                }.getOrDefault(false)
+            if (!sameBytes) return false
+            return primary.recoveryId == legacy.recoveryId ||
+                primary.backupFileName == legacy.backupFileName
+        }
+
+        if (!primaryExists && !legacyExists) {
+            return primary.recoveryId == legacy.recoveryId &&
+                primary.backupFileName == legacy.backupFileName &&
+                primary.originalFileName == legacy.originalFileName &&
+                primary.createdAtMillis == legacy.createdAtMillis &&
+                primary.sizeBytes == legacy.sizeBytes
+        }
+
+        return false
+    }
+
+    private fun allocateFallbackCollisionId(baseId: String, usedIds: Set<String>): String {
+        var candidate = "$LEGACY_FALLBACK_ID_PREFIX$baseId"
+        var suffix = 2
+        while (usedIds.contains(candidate)) {
+            candidate = "${LEGACY_FALLBACK_ID_PREFIX}${suffix}_$baseId"
+            suffix++
+        }
+        return candidate
+    }
+
+    private fun findRecordWithStore(recoveryId: String): ResolvedDualEntry? =
+        resolveDualDirectoryEntries().firstOrNull { it.exposedRecord.recoveryId == recoveryId }
+
+    private fun enrichRecordAvailability(
+        record: RecoveryBackupRecord,
+        baseDir: File = recoveryBackupDir,
+    ): RecoveryBackupRecord {
+        val dataFile = resolveRecordFile(record, baseDir)
         val localAvailable = dataFile != null && dataFile.isFile &&
             (record.sizeBytes == 0L || dataFile.length() > 0L)
         val safAvailable = if (record.safBackupUriString != null) {
@@ -1382,12 +1573,17 @@ class SafSaveRepository(
         return true
     }
 
-    private fun resolveRecordFile(record: RecoveryBackupRecord): File? {
-        if (recoveryStore is SafRecoveryStore) {
+    private fun resolveRecordFile(
+        record: RecoveryBackupRecord,
+        baseDir: File = recoveryBackupDir,
+    ): File? {
+        if (baseDir == recoveryBackupDir && recoveryStore is SafRecoveryStore) {
             return recoveryStore.resolveDataFileForRecord(record)
         }
-        return SafRecoveryStore.resolveSafeDataFile(recoveryBackupDir, record.backupFileName)
+        return SafRecoveryStore.resolveSafeDataFile(baseDir, record.backupFileName)
     }
+
+    internal fun activeRecoveryDirForTest(): File = recoveryBackupDir
 
     private fun findChildRequery(destination: PersistedSafDestination, displayName: String): SafChildEntry? {
         val children = runCatching {
@@ -1405,14 +1601,43 @@ class SafSaveRepository(
 
     companion object {
         const val DEFAULT_STAGING_MAX_AGE_MILLIS = 6L * 60L * 60L * 1000L
+        private const val LEGACY_FALLBACK_ID_PREFIX = "legacy_fallback::"
 
         fun createDefault(context: Context): SafSaveRepository {
             val appContext = context.applicationContext
-            return SafSaveRepository(
+            return createForDirectories(
                 storage = SharedPrefsSafDestinationStorage(appContext),
                 gateway = AndroidSafTreeGateway(appContext),
-                stagingDir = File(appContext.cacheDir, "saf_save_staging"),
-                recoveryBackupDir = File(appContext.filesDir, "saf_recovery_backups"),
+                cacheDir = appContext.cacheDir,
+                filesDir = appContext.filesDir,
+                noBackupFilesDir = appContext.noBackupFilesDir,
+            )
+        }
+
+        internal fun createForDirectories(
+            storage: SafDestinationStorage,
+            gateway: SafTreeGateway,
+            cacheDir: File,
+            filesDir: File,
+            noBackupFilesDir: File,
+        ): SafSaveRepository {
+            val migration = SafRecoveryStorage.resolveRecoveryDirectory(
+                filesDir = filesDir,
+                noBackupFilesDir = noBackupFilesDir,
+            )
+            val activeDir = when (migration) {
+                is RecoveryMigrationResult.Ready -> migration.activeDir
+                is RecoveryMigrationResult.FailedPreservingLegacy -> migration.activeDir
+            }
+            val legacyFallbackDir = (migration as? RecoveryMigrationResult.FailedPreservingLegacy)?.legacyFallbackDir
+            val diagnostic = (migration as? RecoveryMigrationResult.FailedPreservingLegacy)?.errorMessage
+            return SafSaveRepository(
+                storage = storage,
+                gateway = gateway,
+                stagingDir = File(cacheDir, "saf_save_staging"),
+                recoveryBackupDir = activeDir,
+                legacyFallbackDir = legacyFallbackDir,
+                initialDiagnostic = diagnostic,
             )
         }
     }

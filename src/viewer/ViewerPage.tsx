@@ -15,7 +15,7 @@ import ViewerThumbnails from './ViewerThumbnails';
 import ViewerPagesView from './ViewerPagesView';
 import ViewerSelectionMenu from './ViewerSelectionMenu';
 import PasswordDialog from '../components/PasswordDialog';
-import { createPdfLinkService } from './pdfLinks';
+import { createPdfLinkService, notifyPdfExternalLinkOutcome } from './pdfLinks';
 import { useViewer } from '../hooks/useViewer';
 import { useViewerFullscreen } from './useViewerFullscreen';
 import { useViewerZoom } from './useViewerZoom';
@@ -134,6 +134,16 @@ export default function ViewerPage(): ReactNode {
     () => (pdfDoc ? createPdfLinkService(pdfDoc, jumpToPage) : undefined),
     [pdfDoc, jumpToPage]
   );
+
+  useEffect(() => {
+    if (!linkService) return;
+    linkService.setExternalLinkOutcomeHandler?.((result) => {
+      notifyPdfExternalLinkOutcome(result, showToast);
+    });
+    return () => {
+      linkService.setExternalLinkOutcomeHandler?.(undefined);
+    };
+  }, [linkService, showToast]);
 
   useEffect(() => {
     linkService?.setCurrentPage(currentPage);

@@ -169,7 +169,7 @@ export const TOOLS: ToolDefinition[] = [
     component: () => import('./modules/CompressTool'),
     options: [
       { id: 'downsample', label: 'Downsample large photos', description: 'Resize high-resolution images for screen viewing', defaultValue: true },
-      { id: 'strip-meta', label: 'Strip metadata', description: 'Remove author, dates, and metadata streams', defaultValue: false },
+      { id: 'strip-meta', label: 'Strip metadata', description: 'Remove title, author, dates, and metadata streams', defaultValue: false },
     ],
   },
   {

@@ -1,4 +1,5 @@
 import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest';
+import { createRequire } from 'node:module';
 import { renderToString } from 'react-dom/server';
 import { MemoryRouter } from 'react-router-dom';
 import AppShell from '../components/AppShell';
@@ -585,33 +586,24 @@ describe('Stage 2 — PDF Viewer Overhaul & Fullscreen Controls', () => {
   });
 
   describe('Desktop Source Code External Link Security Contract', () => {
-    const CANONICAL_REPO_PATH = '/intabtools/intabpdf';
-    function isAllowedExternalUrl(rawUrl: string): boolean {
-      try {
-        const parsed = new URL(rawUrl);
-        if (parsed.protocol !== 'https:' || parsed.hostname !== 'github.com') {
-          return false;
-        }
-        return (
-          parsed.pathname === CANONICAL_REPO_PATH ||
-          parsed.pathname.startsWith(`${CANONICAL_REPO_PATH}/`)
-        );
-      } catch {
-        return false;
-      }
-    }
+    const require = createRequire(import.meta.url);
+    const { isAllowedExternalUrl } = require('../../electron/security.cjs') as {
+      isAllowedExternalUrl: (rawUrl: string) => boolean;
+    };
 
     it('allows canonical repository URL and valid subpaths', () => {
       expect(isAllowedExternalUrl('https://github.com/intabtools/intabpdf')).toBe(true);
       expect(isAllowedExternalUrl('https://github.com/intabtools/intabpdf/')).toBe(true);
       expect(isAllowedExternalUrl('https://github.com/intabtools/intabpdf/releases')).toBe(true);
       expect(isAllowedExternalUrl('https://github.com/intabtools/intabpdf/issues')).toBe(true);
+      expect(isAllowedExternalUrl('https://www.google.com/search?q=pdf')).toBe(true);
     });
 
     it('strictly rejects non-https, external domains, and unauthorized repos', () => {
       expect(isAllowedExternalUrl('http://github.com/intabtools/intabpdf')).toBe(false);
       expect(isAllowedExternalUrl('https://github.com/malicious/intabpdf')).toBe(false);
       expect(isAllowedExternalUrl('https://google.com')).toBe(false);
+      expect(isAllowedExternalUrl('https://example.com')).toBe(false);
       expect(isAllowedExternalUrl('javascript:alert(1)')).toBe(false);
       expect(isAllowedExternalUrl('file:///etc/passwd')).toBe(false);
       expect(isAllowedExternalUrl('not-a-url')).toBe(false);

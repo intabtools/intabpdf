@@ -16,8 +16,11 @@ describe('Viewer load safety and error handling', () => {
     const doc = await loadPdf(validBytes);
     expect(doc).toBeDefined();
     expect(doc.numPages).toBe(1);
+    // Caller-owned buffer must remain non-detached for share/save workflows after worker transfer
+    expect(validBytes.byteLength).toBeGreaterThan(0);
 
     await expect(destroyPdf(doc)).resolves.toBeUndefined();
+    expect(validBytes.byteLength).toBeGreaterThan(0);
   });
 
   it('simulates race condition where a stale load is superseded by a newer request', async () => {

@@ -1,8 +1,14 @@
-const { app, BrowserWindow, Menu, clipboard, ipcMain, session, shell } = require('electron');
+const { app, BrowserWindow, Menu, clipboard, dialog, ipcMain, session, shell } = require('electron');
 const path = require('path');
 const { fileURLToPath } = require('url');
 const fs = require('fs');
-const { isAllowedPermission, isViewerUrl, buildContextMenuTemplate } = require('./security.cjs');
+const {
+  isAllowedPermission,
+  isViewerUrl,
+  buildContextMenuTemplate,
+  isAllowedExternalUrl,
+  createOpenPdfExternalUrlHandler,
+} = require('./security.cjs');
 
 const isDev = process.argv.includes('--dev');
 // INTAB_TEST_DIST lets the automated tests load a fixture page instead of the
@@ -119,31 +125,6 @@ async function flushPendingFiles() {
     }
   }
 }
-const CANONICAL_REPO_PATH = '/intabtools/intabpdf';
-
-// External link check: restrict external browser opening strictly to the
-// canonical GitHub repository and web search queries.
-function isAllowedExternalUrl(rawUrl) {
-  try {
-    const parsed = new URL(rawUrl);
-    if (parsed.protocol !== 'https:') {
-      return false;
-    }
-    if (parsed.hostname === 'github.com') {
-      return (
-        parsed.pathname === CANONICAL_REPO_PATH ||
-        parsed.pathname.startsWith(`${CANONICAL_REPO_PATH}/`)
-      );
-    }
-    if (parsed.hostname === 'www.google.com' || parsed.hostname === 'google.com') {
-      return parsed.pathname === '/search';
-    }
-    return false;
-  } catch {
-    return false;
-  }
-}
-
 // Navigation / IPC origin check: only the packaged frontend, or the local
 // Vite dev server. blob: and data: are NOT acceptable here.
 function isAllowedNavigation(rawUrl) {
@@ -344,6 +325,18 @@ if (!gotLock) {
       });
     }
   });
+
+  // Open user-clicked PDF HTTP/HTTPS links externally only after explicit main-process confirmation.
+  ipcMain.handle(
+    'open-pdf-external-url',
+    createOpenPdfExternalUrlHandler({
+      getWindow: () => win,
+      isAllowedNavigation,
+      dialog,
+      shell,
+      logger: console,
+    }),
+  );
 
   // Scoped clipboard write IPC from verified main frame of the application.
   ipcMain.handle('copy-text', (event, rawText) => {

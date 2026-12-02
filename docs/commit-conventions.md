@@ -7,7 +7,7 @@ Format: `area: short description`
 - Try to keep it under 70 characters.
 - The **area** tells where the change is. The **description** tells what changed.
 
-Do not worry if you get it wrong. We squash merge PRs, so a maintainer can fix the final message while merging.
+Do not worry if you get it wrong. PRs targeting `testing` are squash-merged, so a maintainer can tidy the commit message while merging.
 
 ## Areas
 

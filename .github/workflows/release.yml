@@ -92,7 +92,7 @@ jobs:
           set -euo pipefail
           VERSION="${{ steps.version.outputs.version }}"
           for ext in AppImage deb rpm tar.gz; do
-            file="release/installers/intabpdf-${VERSION}.${ext}"
+            file="release/installers/intabpdf-${VERSION}-linux-x64.${ext}"
             if [[ ! -s "$file" ]]; then
               echo "::error::Expected Linux installer is missing or empty: $file"
               exit 1
@@ -104,10 +104,10 @@ jobs:
         with:
           name: linux-installers
           path: |
-            release/installers/intabpdf-${{ steps.version.outputs.version }}.AppImage
-            release/installers/intabpdf-${{ steps.version.outputs.version }}.deb
-            release/installers/intabpdf-${{ steps.version.outputs.version }}.rpm
-            release/installers/intabpdf-${{ steps.version.outputs.version }}.tar.gz
+            release/installers/intabpdf-${{ steps.version.outputs.version }}-linux-x64.AppImage
+            release/installers/intabpdf-${{ steps.version.outputs.version }}-linux-x64.deb
+            release/installers/intabpdf-${{ steps.version.outputs.version }}-linux-x64.rpm
+            release/installers/intabpdf-${{ steps.version.outputs.version }}-linux-x64.tar.gz
           if-no-files-found: error
 
   package-windows:
@@ -190,8 +190,11 @@ jobs:
         run: |
           $ErrorActionPreference = 'Stop'
           $version = '${{ steps.version.outputs.version }}'
-          foreach ($ext in @('exe', 'zip')) {
-            $file = "release/installers/intabpdf-$version.$ext"
+          $expectedFiles = @(
+            "release/installers/intabpdf-$version-windows-x64-setup.exe",
+            "release/installers/intabpdf-$version-windows-x64-portable.zip"
+          )
+          foreach ($file in $expectedFiles) {
             if (-not (Test-Path $file) -or ((Get-Item $file).Length -le 0)) {
               Write-Error "Expected Windows artifact is missing or empty: $file"
               exit 1
@@ -203,8 +206,8 @@ jobs:
         with:
           name: windows-installers
           path: |
-            release/installers/intabpdf-${{ steps.version.outputs.version }}.exe
-            release/installers/intabpdf-${{ steps.version.outputs.version }}.zip
+            release/installers/intabpdf-${{ steps.version.outputs.version }}-windows-x64-setup.exe
+            release/installers/intabpdf-${{ steps.version.outputs.version }}-windows-x64-portable.zip
           if-no-files-found: error
 
   package-android:
@@ -338,25 +341,18 @@ jobs:
         run: |
           rm -f "${RUNNER_TEMP}/release-keystore.jks"
 
-      - name: Verify APK Signature and Production Certificate Fingerprint
+      - name: Verify APK Signatures and Production Certificate Fingerprints
         shell: bash
         run: |
           set -euo pipefail
+          shopt -s nullglob
           VERSION="${{ steps.version.outputs.version }}"
-          RAW_APK="android/app/build/outputs/apk/release/app-release.apk"
-          UNSIGNED_APK="android/app/build/outputs/apk/release/app-release-unsigned.apk"
-          if [[ -f "$UNSIGNED_APK" ]]; then
-            echo "::error::Refusing unsigned APK output: $UNSIGNED_APK"
+          APK_DIR="android/app/build/outputs/apk/release"
+          UNSIGNED_APKS=("${APK_DIR}"/*-unsigned.apk)
+          if [[ "${#UNSIGNED_APKS[@]}" -gt 0 ]]; then
+            echo "::error::Refusing unsigned APK output(s): ${UNSIGNED_APKS[*]}"
             exit 1
           fi
-          if [[ ! -s "$RAW_APK" ]]; then
-            echo "::error::Signed release APK is missing or empty: $RAW_APK"
-            exit 1
-          fi
-
-          mkdir -p "${RUNNER_TEMP}/android-release"
-          FINAL_APK="${RUNNER_TEMP}/android-release/intabpdf-${VERSION}.apk"
-          cp "$RAW_APK" "$FINAL_APK"
 
           APKSIGNER="${ANDROID_HOME:-$ANDROID_SDK_ROOT}/build-tools/36.0.0/apksigner"
           if [[ ! -x "$APKSIGNER" ]]; then
@@ -367,20 +363,49 @@ jobs:
             exit 1
           fi
 
-          VERIFY_OUT="$("$APKSIGNER" verify --verbose --print-certs "$FINAL_APK")"
-          echo "$VERIFY_OUT"
-          ACTUAL_SHA256="$(printf '%s\n' "$VERIFY_OUT" | sed -nE 's/.*certificate SHA-256 digest:[[:space:]]*([0-9a-fA-F:]+).*/\1/p' | head -n1 | tr -d ':' | tr '[:upper:]' '[:lower:]')"
-          EXPECTED_SHA256="c83dafca58599a0b9f9dffdb7be7449e5dae2cd2e3af7fd91dc48f6475ae64b7"
-          if [[ -z "$ACTUAL_SHA256" || "$ACTUAL_SHA256" != "$EXPECTED_SHA256" ]]; then
-            echo "::error::APK signing certificate fingerprint mismatch. Expected $EXPECTED_SHA256, got '$ACTUAL_SHA256'."
-            exit 1
-          fi
+          RELEASE_DIR="${RUNNER_TEMP}/android-release"
+          rm -rf "$RELEASE_DIR"
+          mkdir -p "$RELEASE_DIR"
 
-      - name: Upload Android APK Artifact
+          EXPECTED_SHA256="c83dafca58599a0b9f9dffdb7be7449e5dae2cd2e3af7fd91dc48f6475ae64b7"
+          for abi in universal arm64-v8a armeabi-v7a; do
+            RAW_APK="${APK_DIR}/app-${abi}-release.apk"
+            if [[ ! -s "$RAW_APK" ]]; then
+              echo "::error::Signed release APK is missing or empty: $RAW_APK"
+              exit 1
+            fi
+
+            FINAL_APK="${RELEASE_DIR}/intabpdf-${VERSION}-android-${abi}.apk"
+            cp "$RAW_APK" "$FINAL_APK"
+            if [[ ! -s "$FINAL_APK" ]]; then
+              echo "::error::Renamed release APK is missing or empty: $FINAL_APK"
+              exit 1
+            fi
+
+            echo "Verifying $FINAL_APK..."
+            VERIFY_OUT="$("$APKSIGNER" verify --verbose --print-certs "$FINAL_APK")"
+            echo "$VERIFY_OUT"
+            SIGNER_SHA256S="$(printf '%s\n' "$VERIFY_OUT" | sed -nE 's/^Signer #[0-9]+ certificate SHA-256 digest:[[:space:]]*([0-9a-fA-F:]+).*/\1/p' | tr -d ':' | tr '[:upper:]' '[:lower:]')"
+            if [[ -z "$SIGNER_SHA256S" ]]; then
+              echo "::error::Could not extract signing certificate SHA-256 fingerprint for $FINAL_APK."
+              exit 1
+            fi
+            while IFS= read -r actual_sha256; do
+              if [[ "$actual_sha256" != "$EXPECTED_SHA256" ]]; then
+                echo "::error::APK signing certificate fingerprint mismatch for $FINAL_APK. Expected $EXPECTED_SHA256, got '$actual_sha256'."
+                exit 1
+              fi
+            done <<< "$SIGNER_SHA256S"
+          done
+
+      - name: Upload Android APK Artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: android-apk
-          path: ${{ runner.temp }}/android-release/intabpdf-${{ steps.version.outputs.version }}.apk
+          name: android-apks
+          path: |
+            ${{ runner.temp }}/android-release/intabpdf-${{ steps.version.outputs.version }}-android-universal.apk
+            ${{ runner.temp }}/android-release/intabpdf-${{ steps.version.outputs.version }}-android-arm64-v8a.apk
+            ${{ runner.temp }}/android-release/intabpdf-${{ steps.version.outputs.version }}-android-armeabi-v7a.apk
           if-no-files-found: error
 
   publish-release:
@@ -415,21 +440,39 @@ jobs:
           VERSION="${{ steps.version.outputs.version }}"
           cd "${RUNNER_TEMP}/release-assets"
           EXPECTED=(
-            "intabpdf-${VERSION}.apk"
-            "intabpdf-${VERSION}.AppImage"
-            "intabpdf-${VERSION}.deb"
-            "intabpdf-${VERSION}.exe"
-            "intabpdf-${VERSION}.rpm"
-            "intabpdf-${VERSION}.tar.gz"
-            "intabpdf-${VERSION}.zip"
+            "intabpdf-${VERSION}-android-universal.apk"
+            "intabpdf-${VERSION}-android-arm64-v8a.apk"
+            "intabpdf-${VERSION}-android-armeabi-v7a.apk"
+            "intabpdf-${VERSION}-linux-x64.AppImage"
+            "intabpdf-${VERSION}-linux-x64.deb"
+            "intabpdf-${VERSION}-linux-x64.rpm"
+            "intabpdf-${VERSION}-linux-x64.tar.gz"
+            "intabpdf-${VERSION}-windows-x64-setup.exe"
+            "intabpdf-${VERSION}-windows-x64-portable.zip"
           )
+          ACTUAL_COUNT="$(find . -maxdepth 1 -mindepth 1 | wc -l)"
+          if [[ "$ACTUAL_COUNT" -ne "${#EXPECTED[@]}" ]]; then
+            echo "::error::Expected ${#EXPECTED[@]} release files, found ${ACTUAL_COUNT}."
+            ls -la
+            exit 1
+          fi
           for file in "${EXPECTED[@]}"; do
-            if [[ ! -s "$file" ]]; then
+            if [[ ! -f "$file" || ! -s "$file" ]]; then
               echo "::error::Missing or empty expected release artifact: $file"
               exit 1
             fi
           done
           LC_ALL=C sha256sum "${EXPECTED[@]}" > SHA256SUMS.txt
+          if [[ "$(wc -l < SHA256SUMS.txt)" -ne "${#EXPECTED[@]}" ]]; then
+            echo "::error::Unexpected line count in SHA256SUMS.txt."
+            exit 1
+          fi
+          for file in "${EXPECTED[@]}"; do
+            if ! awk -v f="$file" 'NF == 2 && $2 == f { c++ } END { exit (c == 1 ? 0 : 1) }' SHA256SUMS.txt; then
+              echo "::error::Expected artifact does not appear exactly once in SHA256SUMS.txt: $file"
+              exit 1
+            fi
+          done
           sha256sum -c SHA256SUMS.txt
 
       - name: Import GPG Key, Sign SHA256SUMS.txt, and Verify Signature
@@ -462,13 +505,15 @@ jobs:
           gh release upload "$GITHUB_REF_NAME" \
             --repo "$GITHUB_REPOSITORY" \
             --clobber \
-            "intabpdf-${VERSION}.apk" \
-            "intabpdf-${VERSION}.AppImage" \
-            "intabpdf-${VERSION}.deb" \
-            "intabpdf-${VERSION}.exe" \
-            "intabpdf-${VERSION}.rpm" \
-            "intabpdf-${VERSION}.tar.gz" \
-            "intabpdf-${VERSION}.zip" \
+            "intabpdf-${VERSION}-android-universal.apk" \
+            "intabpdf-${VERSION}-android-arm64-v8a.apk" \
+            "intabpdf-${VERSION}-android-armeabi-v7a.apk" \
+            "intabpdf-${VERSION}-linux-x64.AppImage" \
+            "intabpdf-${VERSION}-linux-x64.deb" \
+            "intabpdf-${VERSION}-linux-x64.rpm" \
+            "intabpdf-${VERSION}-linux-x64.tar.gz" \
+            "intabpdf-${VERSION}-windows-x64-setup.exe" \
+            "intabpdf-${VERSION}-windows-x64-portable.zip" \
             "SHA256SUMS.txt" \
             "SHA256SUMS.txt.asc"
 

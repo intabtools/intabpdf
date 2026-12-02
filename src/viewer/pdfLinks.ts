@@ -1,11 +1,14 @@
 // PDF link resolution, URL validation, and internal destination navigation service.
-import { openExternalUrl } from '../platform';
+import { openPdfExternalUrl, type PdfExternalLinkResult } from '../platform';
 import type { PdfDocument } from './renderPage';
 
 export interface PdfLinkService {
   doc: PdfDocument;
   onNavigate: (pageNumber: number) => void;
   setCurrentPage: (pageNumber: number) => void;
+  setExternalLinkOutcomeHandler?: (
+    handler?: (result: PdfExternalLinkResult, url: string) => void,
+  ) => void;
   addLinkAttributes: (link: HTMLAnchorElement, url: string, newWindow?: boolean) => void;
   getDestinationHash: (destination: unknown) => string;
   goToDestination: (destination: unknown) => Promise<void>;
@@ -14,21 +17,76 @@ export interface PdfLinkService {
   eventBus?: { dispatch: (eventName: string, data: unknown) => void };
 }
 
+export interface CreatePdfLinkServiceOptions {
+  onExternalLinkOutcome?: (result: PdfExternalLinkResult, url: string) => void;
+}
+
 /**
- * Validates that an external URL begins with http:// or https://.
- * Blocks all local file schemes, javascript:, intent:, data:, and malformed strings.
+ * Surfaces user feedback for blocked or failed external PDF link outcomes while
+ * staying quiet when the link opened or the user intentionally cancelled.
+ */
+export function notifyPdfExternalLinkOutcome(
+  result: PdfExternalLinkResult,
+  showToast: (message: string, duration?: number) => void,
+): void {
+  if (result.status === 'blocked' || result.status === 'failed') {
+    showToast(result.reason, 4000);
+  }
+}
+
+function hasControlChars(value: string): boolean {
+  for (let i = 0; i < value.length; i += 1) {
+    const code = value.charCodeAt(i);
+    if (code <= 0x1f || code === 0x7f) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/**
+ * Validates that an external URL is an http:// or https:// URL without embedded
+ * credentials or control characters. Blocks javascript:, file:, data:, intent:, etc.
  */
 export function isValidExternalUrl(url: string): boolean {
   if (!url || typeof url !== 'string') return false;
   const trimmed = url.trim();
-  if (!trimmed) return false;
+  if (!trimmed || hasControlChars(trimmed)) return false;
 
   try {
     const parsed = new URL(trimmed);
-    return parsed.protocol === 'http:' || parsed.protocol === 'https:';
+    return (
+      (parsed.protocol === 'http:' || parsed.protocol === 'https:') &&
+      Boolean(parsed.hostname) &&
+      !parsed.username &&
+      !parsed.password
+    );
   } catch {
     return false;
   }
+}
+
+function describeBlockedExternalLink(url: string): string {
+  if (!url || typeof url !== 'string') {
+    return 'Blocked invalid or empty PDF link.';
+  }
+  const trimmed = url.trim();
+  if (!trimmed || hasControlChars(trimmed)) {
+    return 'Blocked unsafe or malformed PDF link.';
+  }
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+      const scheme = parsed.protocol.replace(/:$/, '');
+      return `Blocked unsupported link scheme (${scheme}:). Only HTTP and HTTPS links can be opened.`;
+    }
+    if (parsed.username || parsed.password) {
+      return 'Blocked unsafe PDF link containing embedded credentials.';
+    }
+  } catch {
+    // Fall through to generic invalid URL message
+  }
+  return 'Blocked unsafe or invalid PDF link.';
 }
 
 /**
@@ -39,8 +97,10 @@ export function createPdfLinkService(
   doc: PdfDocument,
   onNavigate: (pageNumber: number) => void,
   initialPage = 1,
+  options?: CreatePdfLinkServiceOptions,
 ): PdfLinkService {
   let activePage = initialPage;
+  let externalLinkOutcomeHandler = options?.onExternalLinkOutcome;
 
   return {
     doc,
@@ -50,36 +110,61 @@ export function createPdfLinkService(
         activePage = pageNumber;
       }
     },
+    setExternalLinkOutcomeHandler(handler) {
+      externalLinkOutcomeHandler = handler;
+    },
 
     addLinkAttributes(link: HTMLAnchorElement, url: string, _newWindow?: boolean): void {
       void _newWindow;
-      if (!url || typeof url !== 'string') {
-        link.removeAttribute('href');
-        link.style.pointerEvents = 'none';
-        return;
-      }
-
-      const trimmed = url.trim();
+      const rawUrl = typeof url === 'string' ? url : '';
+      const trimmed = rawUrl.trim();
       if (isValidExternalUrl(trimmed)) {
         link.href = trimmed;
         link.target = '_blank';
         link.rel = 'noopener noreferrer';
         link.title = trimmed;
+        link.removeAttribute('aria-disabled');
+        link.style.pointerEvents = '';
+        link.style.cursor = '';
+        link.onkeydown = null;
         link.onclick = (e: MouseEvent) => {
           e.preventDefault();
           e.stopPropagation();
-          openExternalUrl(trimmed);
+          void openPdfExternalUrl(trimmed)
+            .then((result) => {
+              externalLinkOutcomeHandler?.(result, trimmed);
+            })
+            .catch(() => {
+              externalLinkOutcomeHandler?.(
+                { status: 'failed', reason: 'Could not open the link in your system browser.' },
+                trimmed,
+              );
+            });
           return false;
         };
       } else {
-        // Disarm malformed or unsafe URLs without executing them
+        // Keep unsafe URLs inert without href, while still informing the user on activation
+        const reason = describeBlockedExternalLink(rawUrl);
         link.removeAttribute('href');
-        link.style.pointerEvents = 'none';
-        link.title = 'Blocked unsafe or invalid link';
-        link.onclick = (e: MouseEvent) => {
+        link.removeAttribute('target');
+        link.removeAttribute('rel');
+        link.setAttribute('role', 'link');
+        link.setAttribute('aria-disabled', 'true');
+        link.tabIndex = 0;
+        link.style.pointerEvents = '';
+        link.style.cursor = 'not-allowed';
+        link.title = reason;
+        const notifyBlocked = (e: { preventDefault(): void; stopPropagation(): void }) => {
           e.preventDefault();
           e.stopPropagation();
+          externalLinkOutcomeHandler?.({ status: 'blocked', reason }, trimmed);
           return false;
+        };
+        link.onclick = (e: MouseEvent) => notifyBlocked(e);
+        link.onkeydown = (e: KeyboardEvent) => {
+          if (e.key === 'Enter' || e.key === ' ') {
+            notifyBlocked(e);
+          }
         };
       }
     },
