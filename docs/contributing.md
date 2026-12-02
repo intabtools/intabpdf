@@ -1,29 +1,14 @@
-# Contributing
+# Developer & Contributing Guide
 
-Welcome, and thank you for being here! Everyone can help: bug reports, ideas, docs, design, testing and code. Big or small, all of it matters.
+Welcome! Bug reports, feature ideas, tests, documentation fixes, and code contributions are all welcome.
 
-If you are new, look for issues labelled `good first issue`. Do not worry if you are a beginner. We all started somewhere, and questions are always welcome.
+## Requirements
 
-## Ways to help
+- **Node.js `22.12+` (or `24+`)** and **npm** (used by CI, Vite 8, Vitest 5, and `@capacitor/cli` v8).
+- **Android builds only:** **Java 21** and **Android SDK 36** (`platforms;android-36`, `build-tools;36.0.0`).
+- **Linux RPM packaging (optional):** `rpm` and `xz-utils` when building `.rpm` installers locally.
 
-- Write or fix code
-- Improve these docs (even a small spelling fix is useful)
-- Suggest ideas for tools and screens
-- Test the app on your phone or a different browser and tell us what you see
-- Report bugs
-
-## Working together
-
-We are a group, so a few small habits make life easy for everyone.
-
-- Comment on the issue when you start, so two people do not do the same work.
-- Before a big change (a new folder, a new library, a change in a rule), open an issue or discuss in the group first.
-- Every PR is reviewed by at least one other person. Reviewing is also a good way to learn the code.
-- Explain your PR in simple words. If a teammate cannot follow it, we simplify it together.
-- Pull the latest `main` often, so your branch does not fall far behind.
-- Keep it simple. The project is very new, so please build only what is needed now.
-
-## Setup
+## Clone and install
 
 ```bash
 git clone https://github.com/intabtools/intabpdf.git
@@ -32,67 +17,72 @@ npm install
 npm run dev
 ```
 
-Before writing code, please read [Architecture](architecture.md) and the [Folder guide](folder-guide.md). They are short and will save you time.
+## Development, test, and build commands
 
-## How to send your change
+All scripts are defined in [package.json](../package.json):
 
-```mermaid
-flowchart LR
-    A["Pick an issue"] --> B["Say you are working on it"]
-    B --> C["Make a branch"]
-    C --> D["Write code"]
-    D --> E["Run the checks"]
-    E --> F["Open a pull request"]
-    F --> G["Review"]
-    G --> H["Merge"]
-```
+| Task | Command | Notes |
+|---|---|---|
+| Local Web dev server | `npm run dev` | Starts Vite at `http://localhost:5173` |
+| Desktop dev mode | `npm run desktop:dev` | Starts Vite + Electron with `--dev` |
+| Lint (ESLint) | `npm run lint` | Must pass with zero errors |
+| Unit & core tests (Vitest) | `npm test` | Runs headless tests in `src/` |
+| Browser E2E tests (Playwright) | `npm run test:e2e` | Chromium browser tests in `e2e/` (`npx playwright install chromium` first time) |
+| Production Web build | `npm run build` | Type-checks (`tsc -b`) and outputs `dist/` |
+| Desktop bundle build | `npm run build:desktop` | Builds `dist/` with relative `./` paths for Electron |
+| Package Desktop installers | `npm run dist` / `npm run dist:linux` / `npm run dist:win` | Outputs standardized packages to `release/installers/` |
+| Build & sync Android web assets | `npm run sync:android` | Runs `build:android` (`--mode android`) and `cap sync android` |
+| Build Android debug APKs | `npm run android:build` | Syncs assets and runs `./gradlew assembleDebug` in `android/` |
+| Android JVM unit tests | `cd android && ./gradlew :app:testDebugUnitTest --no-daemon` | Runs Android Kotlin/Java unit tests |
 
-1. Pick an issue, or open a new one to tell us your idea. Leave a comment so others know you are working on it.
-2. Make a branch from `main`. Please do not push directly to `main`.
-3. Keep your PR small. **One tool or one fix per PR.** Small PRs are easier and faster to review.
-4. Run these checks before you open the PR:
+> **Tip for first-time contributors:** Read the [Folder Guide](folder-guide.md) and [Architecture Guide](architecture.md) before editing code so files land in the right layer.
+
+## Platform setup & deeper docs
+
+- **Web, Electron Desktop & Android details:** [Platforms & Builds](platforms.md)
+- **Module boundaries & Electron/Worker internals:** [Architecture Guide](architecture.md)
+- **TypeScript contracts, IPC & plugin bridges:** [API Reference](api-reference.md)
+- **Building a new PDF tool:** [Adding a Tool](adding-a-tool.md)
+- **Style, tests & accessibility tips:** [Code Quality](code-quality.md)
+
+## Contribution workflow
+
+1. **Pick or open an issue first.** Leave a comment so two people do not work on the same task. For big changes (new folders, new packages, or architecture/privacy rule changes), discuss them in an issue before writing code.
+2. **Create a feature branch from `testing`:**
+   ```bash
+   git checkout testing
+   git pull origin testing
+   git checkout -b fix/your-short-description
+   ```
+   Use `area/short-description` branch names (for example, `core/split-pages`, `ui/dropzone-focus`, or `docs/setup-guide`) and follow [Commit Conventions](commit-conventions.md).
+3. **Keep PRs focused:** one fix or one tool per pull request.
+4. **Run checks locally** before opening a PR:
    ```bash
    npm run lint
    npm test
-   npm run test:e2e
    npm run build
    ```
-   All checks will run automatically on GitHub Actions CI (`.github/workflows/ci.yml`) when you open your PR.
-5. Open the PR and tell us what you changed and why. For screen changes, a screenshot helps a lot.
-6. Reply to review comments. Reviews are normal, and everyone gets them, so please do not feel bad.
+   Also run `npm run test:e2e`, `npm run build:desktop`, or Android Gradle checks when touching UI workflows, Electron, or Android code.
+5. **Open a pull request targeting `testing`:**
+   - GitHub Actions CI ([`.github/workflows/ci.yml`](../.github/workflows/ci.yml)) automatically runs `lint`, `unit-tests`, `build`, `e2e`, and `android-checks`.
+   - Explain what changed, why, and how to test it (attach screenshots for UI changes).
+   - Reply to review comments. Only maintainers promote reviewed changes from **`testing`** to **`main`**.
 
-### Branch names
+### Reporting bugs and requesting features
 
-Use `area/short-description`. For example: `core/split-pages`, `ui/dark-theme-dropzone`, `docs/privacy-page`.
+- Use GitHub Issues for bug reports and feature suggestions. Include your OS/device, platform (Web, Windows, Linux, or Android), app version, and exact reproduction steps.
+- For **security or privacy bugs**, never open a public issue. Report them privately as shown in [SECURITY.md](../SECURITY.md).
 
-## Simple code guidelines
+## Non-negotiable rules
 
-These are friendly guidelines, not a test you can fail. More tips are in [Code quality](code-quality.md).
-
-- Use TypeScript and try to avoid `any`.
-- Turn on Prettier format on save, so your changes stay clean.
-- Keep PDF logic in `core/`, and keep it out of React components.
-- Keep each tool inside its own folder in `src/tools/`.
-- Keep code simple and add a short comment at the top of new files saying what they do.
-- Add a test for new `core` logic if you can.
-- Make buttons and inputs easy to use: labels, keyboard support and readable colours.
-
-## Privacy rule
-
-This is the most important rule of the project, so please read [Privacy rules](privacy.md). A PR that breaks it cannot be merged, but we will always explain why and help you fix it.
-
-## Adding a library
-
-Please check the licence, size and network code first. See [Dependencies](dependencies.md) and write the reason in your PR.
+- **Privacy:** Follow [Privacy Rules](privacy.md) strictly. Never add analytics, tracking, remote fonts/scripts, or unapproved outbound network requests.
+- **Layer boundaries:** Keep pure PDF byte logic in `src/core/`, keep React/DOM/platform calls out of `core/`, and keep Electron/Android code thin (`electron/` and `android/` must not contain PDF manipulation logic).
+- **Dependencies:** Review [Dependencies](dependencies.md) before adding or updating any npm package.
 
 ## Quick PR checklist
 
-- [ ] The PR is small and focused
-- [ ] The available checks pass
-- [ ] No privacy rule is broken
-- [ ] New libraries (if any) are checked
-- [ ] Docs are updated if something changed
-
-## Need help?
-
-Ask in the issue or in the PR. A question is always better than a wrong guess, and nobody will judge you for asking.
+- [ ] Branched from `testing` and targeting `testing`
+- [ ] Focused scope (one tool or fix per PR)
+- [ ] Local checks (`lint`, `test`, `build`) pass
+- [ ] Privacy rules respected and no unneeded dependencies added
+- [ ] Related documentation updated if behavior or commands changed

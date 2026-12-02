@@ -13,7 +13,7 @@
     "url": "https://github.com/intabtools/intabpdf/issues"
   },
   "private": true,
-  "version": "2.2.0",
+  "version": "2.3.0",
   "type": "module",
   "main": "electron/main.cjs",
   "scripts": {
@@ -35,28 +35,20 @@
     "dist:win": "npm run build:desktop && electron-builder --win",
     "dist:linux": "npm run build:desktop && electron-builder --linux"
   },
-  "dependencies": {
+  "dependencies": {},
+  "devDependencies": {
+    "@capacitor/android": "^8.5.3",
     "@capacitor/app": "^8.1.2",
+    "@capacitor/cli": "^8.6.0",
     "@capacitor/core": "^8.5.3",
     "@capacitor/filesystem": "^8.1.4",
     "@capacitor/share": "^8.0.3",
-    "@pdfsmaller/pdf-decrypt": "^1.0.1",
-    "@pdfsmaller/pdf-encrypt": "^1.2.0",
-    "@tailwindcss/vite": "^4.3.3",
-    "lucide-react": "^1.55.0",
-    "pdf-lib": "^1.17.1",
-    "pdfjs-dist": "^6.4.299",
-    "react": "^19.2.8",
-    "react-dom": "^19.2.8",
-    "react-router-dom": "^7.18.4",
-    "tailwindcss": "^4.3.3"
-  },
-  "devDependencies": {
-    "@capacitor/android": "^8.5.3",
-    "@capacitor/cli": "^8.6.0",
     "@eslint/js": "^10.0.1",
     "@napi-rs/canvas": "^1.1.1",
+    "@pdfsmaller/pdf-decrypt": "^1.0.1",
+    "@pdfsmaller/pdf-encrypt": "^1.2.0",
     "@playwright/test": "^1.65.1",
+    "@tailwindcss/vite": "^4.3.3",
     "@types/node": "^24.13.3",
     "@types/react": "^19.2.18",
     "@types/react-dom": "^19.2.7",
@@ -68,7 +60,14 @@
     "eslint-plugin-react-hooks": "^7.1.1",
     "eslint-plugin-react-refresh": "^0.5.6",
     "globals": "^17.12.0",
+    "lucide-react": "^1.55.0",
+    "pdf-lib": "^1.17.1",
+    "pdfjs-dist": "^6.4.299",
     "prettier": "^3.9.10",
+    "react": "^19.2.8",
+    "react-dom": "^19.2.8",
+    "react-router-dom": "^7.18.4",
+    "tailwindcss": "^4.3.3",
     "typescript": "~6.0.2",
     "typescript-eslint": "^8.69.0",
     "vite": "^8.3.5",
@@ -78,7 +77,10 @@
   "build": {
     "appId": "org.intabtools.intabpdf",
     "productName": "InTab PDF",
-    "artifactName": "${name}-${version}.${ext}",
+    "compression": "maximum",
+    "electronLanguages": [
+      "en-US"
+    ],
     "publish": null,
     "directories": {
       "output": "release/installers"
@@ -86,9 +88,12 @@
     "files": [
       "dist/**/*",
       "electron/**/*",
+      "LICENSE",
+      "THIRD_PARTY_NOTICES.md",
       "package.json"
     ],
     "win": {
+      "artifactName": "${name}-${version}-windows-x64-portable.${ext}",
       "target": [
         "nsis",
         "zip"
@@ -103,7 +108,11 @@
         }
       ]
     },
+    "nsis": {
+      "artifactName": "${name}-${version}-windows-x64-setup.${ext}"
+    },
     "linux": {
+      "artifactName": "${name}-${version}-linux-x64.${ext}",
       "target": [
         "AppImage",
         "deb",

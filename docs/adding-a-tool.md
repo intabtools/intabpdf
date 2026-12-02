@@ -66,7 +66,7 @@ If your tool performs heavy document manipulation using `pdf-lib`:
 1. Update [src/core/worker/service.ts](../src/core/worker/service.ts):
    - Add the operation key to `PdfOperation`:
      ```typescript
-     export type PdfOperation = 'merge' | 'rotate' | 'remove-pages' | 'split' | 'images-to-pdf' | 'compress';
+     export type PdfOperation = 'merge' | 'rotate' | 'remove-pages' | /* ... */ | 'compress';
      ```
    - Define the payload structure in `OperationPayloads`:
      ```typescript
@@ -186,7 +186,6 @@ npm run build
 # 5. Electron desktop build
 npm run build:desktop
 
-# 6. Android asset synchronization and native compilation
-npm run sync:android
+# 6. Android asset synchronization and debug APK build
 npm run android:build
 ```
