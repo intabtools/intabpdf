@@ -2,7 +2,7 @@
 import type { ReactNode, RefObject } from 'react';
 import { AlertTriangle } from 'lucide-react';
 import DropZone from '../components/DropZone';
-import { getPlatformType, type OpenedFile } from '../platform';
+import { getPlatformType, notifyFileOpenError, type OpenedFile } from '../platform';
 import VisiblePage from './VisiblePage';
 import type { PageSize, PdfDocument } from './renderPage';
 import type { PdfLinkService } from './pdfLinks';
@@ -120,6 +120,9 @@ export default function ViewerPagesView({
               ctaText="Choose file"
               onFilesSelectedStart={onFilesDroppedStart}
               onFilesSelected={onFilesDropped}
+              onFileRejected={(message) => {
+                notifyFileOpenError(message);
+              }}
             />
           </div>
         </div>

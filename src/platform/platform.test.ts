@@ -1,6 +1,14 @@
 import { createRequire } from 'module';
 import { describe, expect, it, vi } from 'vitest';
+import { Capacitor } from '@capacitor/core';
+import { validateAndroidPdfSelectionSize } from '../components/dropZoneValidation';
 import { getPlatformType, handleLaunchUri, platform, uint8ArrayToBase64 } from './index';
+import {
+  ANDROID_MAX_PDF_BYTES,
+  ANDROID_PDF_TOO_LARGE_MESSAGE,
+  isSupportedAndroidLaunchUrl,
+  sanitizeAndroidPdfErrorMessage,
+} from './nativePdf';
 
 const require = createRequire(import.meta.url);
 const { resolvePdfArg, findPdf } = require('../../electron/args.cjs');
@@ -176,6 +184,177 @@ describe('platform adapter', () => {
       platform.clearPendingFile?.();
       unsubError?.();
       delete win.NativeIntent;
+    });
+
+    it('sanitizes raw URIs and exception paths out of error messages reported to UI', async () => {
+      let reportedError: string | null = null;
+      const unsubError = platform.onFileOpenError?.((err) => {
+        reportedError = err;
+      });
+
+      const win = getTestWindow();
+      win.NativeIntent = {
+        resolveNativePdf: () =>
+          JSON.stringify({
+            success: false,
+            error: 'java.io.FileNotFoundException: /data/user/0/org.intabtools.intabpdf/files/secret content://leak/1',
+          }),
+      };
+
+      await handleLaunchUri('content://com.android.providers/leak-test');
+
+      expect(reportedError).toBeTruthy();
+      expect(reportedError).not.toContain('content://');
+      expect(reportedError).not.toContain('/data/');
+      expect(reportedError).not.toContain('FileNotFoundException');
+
+      expect(sanitizeAndroidPdfErrorMessage('TOO_LARGE', 'ignored')).toBe(
+        ANDROID_PDF_TOO_LARGE_MESSAGE,
+      );
+      expect(isSupportedAndroidLaunchUrl('CONTENT://com.android.providers/1')).toBe(true);
+      expect(isSupportedAndroidLaunchUrl('FILE:///tmp/test.pdf')).toBe(true);
+      expect(isSupportedAndroidLaunchUrl('https://evil.example/test')).toBe(false);
+
+      platform.clearPendingFile?.();
+      unsubError?.();
+      delete win.NativeIntent;
+    });
+
+    it('fails closed without falling back to convertFileSrc when NativeIntent bridge rejects or returns malformed JSON', async () => {
+      const errors: string[] = [];
+      const unsubError = platform.onFileOpenError?.((err) => errors.push(err));
+      const fetchSpy = vi.fn();
+      const originalFetch = globalThis.fetch;
+      globalThis.fetch = fetchSpy as unknown as typeof fetch;
+      const convertSpy = vi.spyOn(Capacitor, 'convertFileSrc');
+
+      const win = getTestWindow();
+      win.NativeIntent = {
+        resolveNativePdf: () =>
+          JSON.stringify({
+            success: false,
+            code: 'UNSUPPORTED_URI',
+            error: 'Could not open this PDF because its file source is unsupported or not permitted.',
+          }),
+      };
+      await handleLaunchUri('file:///data/user/0/org.intabtools.intabpdf/files/secret.pdf');
+
+      win.NativeIntent = {
+        resolveNativePdf: () => 'not-valid-json{{{',
+      };
+      await handleLaunchUri('content://com.android.providers/corrupt-json');
+
+      win.NativeIntent = {
+        resolveNativePdf: () =>
+          JSON.stringify({
+            success: true,
+            name: 'missing-url.pdf',
+          }),
+      };
+      await handleLaunchUri('content://com.android.providers/missing-file-url');
+
+      expect(convertSpy).not.toHaveBeenCalled();
+      expect(fetchSpy).not.toHaveBeenCalled();
+      expect(errors.length).toBe(3);
+
+      platform.clearPendingFile?.();
+      unsubError?.();
+      convertSpy.mockRestore();
+      globalThis.fetch = originalFetch;
+      delete win.NativeIntent;
+    });
+
+    it('enforces Android 100 MiB size limit in pickPdfFile and DropZone before arrayBuffer without restricting Web', async () => {
+      expect(ANDROID_MAX_PDF_BYTES).toBe(100 * 1024 * 1024);
+      expect(ANDROID_PDF_TOO_LARGE_MESSAGE).toContain('100 MB');
+
+      const arrayBufferSpy = vi.fn(async () => new Uint8Array([0x25, 0x50, 0x44, 0x46]).buffer);
+      const exactLimitFile = {
+        name: 'exact-100mib.pdf',
+        type: 'application/pdf',
+        size: ANDROID_MAX_PDF_BYTES,
+        arrayBuffer: arrayBufferSpy,
+      };
+      const seventyMibFile = {
+        name: '70mib.pdf',
+        type: 'application/pdf',
+        size: 70 * 1024 * 1024,
+        arrayBuffer: arrayBufferSpy,
+      };
+      const oversizedFile = {
+        name: 'massive.pdf',
+        type: 'application/pdf',
+        size: ANDROID_MAX_PDF_BYTES + 1,
+        arrayBuffer: arrayBufferSpy,
+      };
+
+      expect(
+        validateAndroidPdfSelectionSize([seventyMibFile, exactLimitFile], 'android', 'application/pdf,.pdf'),
+      ).toBe(true);
+
+      const rejected: string[] = [];
+      expect(
+        validateAndroidPdfSelectionSize([oversizedFile], 'android', 'application/pdf,.pdf', (msg) =>
+          rejected.push(msg),
+        ),
+      ).toBe(false);
+      expect(rejected).toEqual([ANDROID_PDF_TOO_LARGE_MESSAGE]);
+      expect(arrayBufferSpy).not.toHaveBeenCalled();
+
+      // Web platform remains unrestricted by Android's mobile memory cap
+      expect(
+        validateAndroidPdfSelectionSize([oversizedFile], 'web', 'application/pdf,.pdf'),
+      ).toBe(true);
+
+      // Android pickPdfFile rejects oversized file before reading arrayBuffer
+      const isNativeSpy = vi.spyOn(Capacitor, 'isNativePlatform').mockReturnValue(true);
+      const getPlatSpy = vi.spyOn(Capacitor, 'getPlatform').mockReturnValue('android');
+      const errors: string[] = [];
+      const unsubError = platform.onFileOpenError?.((err) => errors.push(err));
+
+      const inputs: Array<{
+        type: string;
+        accept: string;
+        style: Record<string, string>;
+        parentNode: { removeChild: () => void } | null;
+        files?: unknown[];
+        onchange?: (() => Promise<void>) | null;
+        click: () => void;
+      }> = [];
+      const origCreateElement = globalThis.document?.createElement?.bind(globalThis.document);
+      const prevDoc = globalThis.document;
+      (globalThis as unknown as { document: unknown }).document = {
+        createElement: (tag: string) => {
+          if (tag === 'input') {
+            const el = {
+              type: '',
+              accept: '',
+              style: {},
+              parentNode: null,
+              files: [oversizedFile],
+              onchange: null as (() => Promise<void>) | null,
+              click: () => {
+                void el.onchange?.();
+              },
+            };
+            inputs.push(el);
+            return el;
+          }
+          return origCreateElement ? origCreateElement(tag) : {};
+        },
+        body: { appendChild: () => {} },
+      };
+
+      const picked = await platform.pickPdfFile();
+      expect(picked).toBeNull();
+      expect(arrayBufferSpy).not.toHaveBeenCalled();
+      expect(errors).toEqual([ANDROID_PDF_TOO_LARGE_MESSAGE]);
+
+      platform.clearPendingFile?.();
+      unsubError?.();
+      (globalThis as unknown as { document: unknown }).document = prevDoc;
+      getPlatSpy.mockRestore();
+      isNativeSpy.mockRestore();
     });
   });
 

@@ -2,11 +2,10 @@ package org.intabtools.intabpdf;
 
 import android.content.Intent;
 import android.content.res.Configuration;
-import android.database.Cursor;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
-import android.provider.OpenableColumns;
+import android.util.Log;
 import android.util.TypedValue;
 import android.graphics.Rect;
 import android.view.ActionMode;
@@ -28,21 +27,24 @@ import androidx.core.view.WindowCompat;
 import androidx.core.view.WindowInsetsControllerCompat;
 import com.getcapacitor.BridgeActivity;
 import com.getcapacitor.WebViewListener;
+import org.intabtools.intabpdf.platform.NativePdfLaunchCoordinator;
+import org.intabtools.intabpdf.platform.NativePdfPlugin;
+import org.intabtools.intabpdf.platform.NativePdfPolicy;
+import org.intabtools.intabpdf.platform.NativePdfResolutionResult;
 import org.intabtools.intabpdf.platform.ScreenAwakePlugin;
 import org.intabtools.intabpdf.save.DocumentSavePlugin;
 import org.intabtools.intabpdf.scanner.bridge.DocumentScannerPlugin;
-import org.json.JSONObject;
 import java.io.File;
-import java.io.FileOutputStream;
-import java.io.InputStream;
-import java.io.OutputStream;
 
 public class MainActivity extends BridgeActivity {
     static volatile boolean isProcessInitialized = false;
-    private static final Object EXTERNAL_LAUNCH_LOCK = new Object();
-    private static volatile boolean hasPdfLaunchIntent = false;
-    private static volatile String pendingPdfUri = null;
-    private static volatile String pendingPdfName = null;
+    private static final NativePdfLaunchCoordinator LAUNCH_COORDINATOR = new NativePdfLaunchCoordinator(
+        NativePdfPolicy.MAX_ANDROID_PDF_BYTES,
+        msg -> {
+            Log.w("InTabPdfLaunch", msg);
+            return kotlin.Unit.INSTANCE;
+        }
+    );
     private volatile boolean isWebUiReady = false;
     private volatile boolean isPdfSelectionActive = false;
     private boolean allowNextSelectAllPassThrough = false;
@@ -55,6 +57,10 @@ public class MainActivity extends BridgeActivity {
     private Runnable pendingFallbackRemoval = null;
     private Runnable pendingSplashBarSync = null;
 
+    public static NativePdfLaunchCoordinator getLaunchCoordinator() {
+        return LAUNCH_COORDINATOR;
+    }
+
     @Override
     public void onCreate(Bundle savedInstanceState) {
         SplashScreen.installSplashScreen(this);
@@ -65,6 +71,7 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(DocumentScannerPlugin.class);
         registerPlugin(DocumentSavePlugin.class);
         registerPlugin(ScreenAwakePlugin.class);
+        registerPlugin(NativePdfPlugin.class);
         super.onCreate(savedInstanceState);
 
         // Override Capacitor BridgeActivity's dark theme with the app's DayNight theme
@@ -75,14 +82,10 @@ public class MainActivity extends BridgeActivity {
 
         if (!isProcessInitialized) {
             isProcessInitialized = true;
-            if (!hasPdfLaunchIntent) {
+            if (!LAUNCH_COORDINATOR.hasPendingPdf()) {
                 final File cacheDir = getCacheDir();
                 Thread cleanupThread = new Thread(
-                    () -> {
-                        synchronized (EXTERNAL_LAUNCH_LOCK) {
-                            cleanStaleExternalLaunchPdf(cacheDir);
-                        }
-                    },
+                    () -> cleanStaleExternalLaunchPdf(cacheDir),
                     "intab-cache-cleanup"
                 );
                 cleanupThread.setDaemon(true);
@@ -94,22 +97,14 @@ public class MainActivity extends BridgeActivity {
     }
 
     static void cleanStaleExternalLaunchPdf(File cacheDir) {
-        try {
-            if (cacheDir != null) {
-                File staleFile = new File(cacheDir, "external_launch.pdf");
-                if (staleFile.exists() && staleFile.isFile()) {
-                    staleFile.delete();
-                }
-            }
-        } catch (Exception ignored) {
-        }
+        LAUNCH_COORDINATOR.cleanStaleLaunchCache(cacheDir);
     }
 
     @Override
     public void onNewIntent(Intent intent) {
-        super.onNewIntent(intent);
         setIntent(intent);
         handleIntent(intent);
+        super.onNewIntent(intent);
     }
 
     private void handleIntent(Intent intent) {
@@ -122,42 +117,7 @@ public class MainActivity extends BridgeActivity {
             uri = intent.getClipData().getItemAt(0).getUri();
         }
 
-        if (uri != null) {
-            hasPdfLaunchIntent = true;
-            pendingPdfUri = uri.toString();
-            pendingPdfName = queryDisplayName(uri);
-        }
-    }
-
-    private String queryDisplayName(Uri uri) {
-        String name = null;
-        if ("content".equalsIgnoreCase(uri.getScheme())) {
-            try (Cursor cursor = getContentResolver().query(uri, new String[]{OpenableColumns.DISPLAY_NAME}, null, null, null)) {
-                if (cursor != null && cursor.moveToFirst()) {
-                    int idx = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME);
-                    if (idx != -1) {
-                        name = cursor.getString(idx);
-                    }
-                }
-            } catch (Exception ignored) {
-            }
-        }
-        if (name == null || name.trim().isEmpty()) {
-            String path = uri.getPath();
-            if (path != null) {
-                int lastSlash = path.lastIndexOf('/');
-                if (lastSlash != -1 && lastSlash < path.length() - 1) {
-                    name = path.substring(lastSlash + 1);
-                }
-            }
-        }
-        if (name == null || name.trim().isEmpty()) {
-            name = "document.pdf";
-        }
-        if (!name.toLowerCase().endsWith(".pdf")) {
-            name = name + ".pdf";
-        }
-        return name;
+        LAUNCH_COORDINATOR.onLaunchIntent(action, uri != null ? uri.toString() : null, getPackageName());
     }
 
     private void attachSplashOverlay() {
@@ -625,78 +585,32 @@ public class MainActivity extends BridgeActivity {
 
         @JavascriptInterface
         public boolean hasPendingPdf() {
-            return hasPdfLaunchIntent;
+            return LAUNCH_COORDINATOR.hasPendingPdf();
         }
 
         @JavascriptInterface
         public String getPendingPdf() {
-            if (hasPdfLaunchIntent && pendingPdfUri != null) {
-                hasPdfLaunchIntent = false;
-                String uri = pendingPdfUri;
-                pendingPdfUri = null;
-                return uri;
-            }
-            return "";
+            return LAUNCH_COORDINATOR.consumePendingPdf();
         }
 
         @JavascriptInterface
         public void clearPendingPdf() {
-            hasPdfLaunchIntent = false;
-            pendingPdfUri = null;
-            pendingPdfName = null;
+            LAUNCH_COORDINATOR.clearPendingPdf();
             Intent mainIntent = new Intent(Intent.ACTION_MAIN);
             mainIntent.addCategory(Intent.CATEGORY_LAUNCHER);
-            setIntent(mainIntent);
+            runOnUiThread(() -> setIntent(mainIntent));
         }
 
         @JavascriptInterface
         public synchronized String resolveNativePdf(String uriString) {
-            JSONObject response = new JSONObject();
-            try {
-                if (uriString == null || uriString.trim().isEmpty()) {
-                    response.put("success", false);
-                    response.put("error", "Empty URI provided");
-                    return response.toString();
-                }
-
-                Uri uri = Uri.parse(uriString);
-                String displayName = queryDisplayName(uri);
-
-                File cacheFile = new File(getCacheDir(), "external_launch.pdf");
-                synchronized (EXTERNAL_LAUNCH_LOCK) {
-                    if (cacheFile.exists()) {
-                        cacheFile.delete();
-                    }
-
-                    try (InputStream in = getContentResolver().openInputStream(uri);
-                         OutputStream out = new FileOutputStream(cacheFile)) {
-                        if (in == null) {
-                            response.put("success", false);
-                            response.put("error", "Could not open stream for URI: " + uriString);
-                            return response.toString();
-                        }
-
-                        byte[] buf = new byte[65536];
-                        int len;
-                        while ((len = in.read(buf)) > 0) {
-                            out.write(buf, 0, len);
-                        }
-                        out.flush();
-                    }
-                }
-
-                response.put("success", true);
-                response.put("name", displayName);
-                response.put("fileUrl", Uri.fromFile(cacheFile).toString());
-                return response.toString();
-            } catch (Exception ex) {
-                try {
-                    response.put("success", false);
-                    response.put("error", ex.getMessage() != null ? ex.getMessage() : ex.toString());
-                } catch (Exception ignored) {
-                }
-                return response.toString();
-            }
+            NativePdfResolutionResult result = LAUNCH_COORDINATOR.resolvePdf(
+                uriString,
+                getPackageName(),
+                getCacheDir(),
+                new NativePdfPlugin.ContentResolverPdfSourceOpener(getContentResolver()),
+                null
+            );
+            return result.toJsonString();
         }
     }
 }

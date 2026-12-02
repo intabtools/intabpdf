@@ -204,6 +204,9 @@ export default function HomePage(): ReactNode {
           navigateToViewerRoute();
         }}
         onFilesSelected={handleFilesSelected}
+        onFileRejected={(message) => {
+          showToast(message);
+        }}
       />
 
       {TOOL_CATEGORIES.map((category) => {

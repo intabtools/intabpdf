@@ -72,6 +72,7 @@ export interface PlatformAdapter {
     onFileOpened(handler: (file: OpenedFile) => void): () => void;
     onFileOpenStart?(handler: (fileName: string) => void): () => void;
     onFileOpenError?(handler: (message: string) => void): () => void;
+    onFileOpenCancel?(handler: () => void): () => void;
     hasPendingFile?(): boolean;
     clearPendingFile?(): void;
     saveFile?(bytes: Uint8Array, fileName: string, mimeType?: string): Promise<SaveFileResult | void>;

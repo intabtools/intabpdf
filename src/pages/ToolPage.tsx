@@ -378,6 +378,9 @@ export default function ToolPage(): ReactNode {
           onMultipleRejected={() => {
             showToast(`${tool.name} accepts only one PDF at a time. Please select a single file.`);
           }}
+          onFileRejected={(message) => {
+            showToast(message);
+          }}
         />
       )}
 
@@ -415,6 +418,9 @@ export default function ToolPage(): ReactNode {
                   accept={acceptTypes}
                   onFilesSelectedStart={handleFilesSelectedStart}
                   onFilesSelected={handleFilesAdded}
+                  onFileRejected={(message) => {
+                    showToast(message);
+                  }}
                   className="add"
                 />
               )}

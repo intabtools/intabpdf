@@ -1,8 +1,11 @@
 import { useRef, useState } from 'react';
 import type { DragEvent, ReactNode } from 'react';
 import { FileText, Plus } from 'lucide-react';
-import type { OpenedFile } from '../platform';
-import { validateFileSelectionCount } from './dropZoneValidation';
+import { getPlatformType, type OpenedFile } from '../platform';
+import {
+  validateAndroidPdfSelectionSize,
+  validateFileSelectionCount,
+} from './dropZoneValidation';
 
 interface DropZoneProps {
   title?: string;
@@ -13,6 +16,7 @@ interface DropZoneProps {
   onFilesSelected?: (files: OpenedFile[]) => void;
   onFilesSelectedStart?: (files: FileList | File[]) => void;
   onMultipleRejected?: (count: number) => void;
+  onFileRejected?: (message: string) => void;
   className?: string;
 }
 
@@ -25,6 +29,7 @@ export default function DropZone({
   onFilesSelected,
   onFilesSelectedStart,
   onMultipleRejected,
+  onFileRejected,
   className = '',
 }: DropZoneProps): ReactNode {
   const [isDragging, setIsDragging] = useState(false);
@@ -91,6 +96,12 @@ export default function DropZone({
       return;
     }
 
+    if (
+      !validateAndroidPdfSelectionSize(fileArray, getPlatformType(), accept, onFileRejected)
+    ) {
+      return;
+    }
+
     onFilesSelectedStart?.(fileArray);
     void processFileList(fileArray);
   };
@@ -117,6 +128,17 @@ export default function DropZone({
           e.target.value = '';
 
           if (!validateFileSelectionCount(fileArray.length, multiple, onMultipleRejected)) {
+            return;
+          }
+
+          if (
+            !validateAndroidPdfSelectionSize(
+              fileArray,
+              getPlatformType(),
+              accept,
+              onFileRejected
+            )
+          ) {
             return;
           }
 

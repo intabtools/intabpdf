@@ -2,6 +2,18 @@
 import { Capacitor } from '@capacitor/core';
 import { App } from '@capacitor/app';
 import './electron';
+import {
+    ANDROID_MAX_PDF_BYTES,
+    ANDROID_PDF_TOO_LARGE_MESSAGE,
+    DEFAULT_PDF_OPEN_ERROR_MESSAGE,
+    isAllowedResolvedCacheFileUrl,
+    isAndroidSizeLimitExceeded,
+    isSupportedAndroidLaunchUrl,
+    NativePdf,
+    NativePdfCancelledError,
+    sanitizeAndroidPdfErrorMessage,
+    type NativePdfResolveResponse,
+} from './nativePdf';
 import type { OpenedFile, PdfExternalLinkResult, PlatformAdapter, PlatformType, SaveFileResult } from './types';
 
 function pickPdfFromInput(onStart?: (fileName: string) => void): Promise<OpenedFile | null> {
@@ -27,6 +39,13 @@ function pickPdfFromInput(onStart?: (fileName: string) => void): Promise<OpenedF
         input.onchange = async () => {
             const file = input.files?.[0];
             if (!file) {
+                finish(null);
+                return;
+            }
+            if (getPlatformType() === 'android' && isAndroidSizeLimitExceeded(file.size)) {
+                onStart?.(file.name);
+                await new Promise((r) => setTimeout(r, 0));
+                dispatchFileError(ANDROID_PDF_TOO_LARGE_MESSAGE);
                 finish(null);
                 return;
             }
@@ -86,35 +105,104 @@ function extractFilename(uri: string): string {
     return 'document.pdf';
 }
 
-async function readNativeUri(uri: string): Promise<OpenedFile | null> {
-    // 1. Android NativeIntent bridge: fastest, direct streaming into internal cache, zero Base64
-    if (typeof window !== 'undefined' && window.NativeIntent?.resolveNativePdf) {
-        try {
-            const raw = window.NativeIntent.resolveNativePdf(uri);
-            if (raw) {
-                const info = JSON.parse(raw);
-                if (info.success && info.fileUrl) {
-                    const converted = Capacitor.convertFileSrc(info.fileUrl);
-                    const resp = await fetch(converted);
-                    if (!resp.ok) {
-                        throw new Error(`Failed to fetch cached PDF (HTTP ${resp.status})`);
-                    }
-                    const buf = await resp.arrayBuffer();
-                    return {
-                        name: info.name || extractFilename(uri),
-                        bytes: new Uint8Array(buf),
-                    };
-                } else if (info.error) {
-                    throw new Error(info.error);
-                }
+async function consumeResolvedNativePdfPayload(
+    info: NativePdfResolveResponse | null | undefined,
+    originalUri: string,
+): Promise<OpenedFile> {
+    if (!info || typeof info !== 'object') {
+        throw new Error(DEFAULT_PDF_OPEN_ERROR_MESSAGE);
+    }
+    if (info.cancelled || info.code === 'CANCELLED') {
+        throw new NativePdfCancelledError();
+    }
+    if (info.success === true && isAllowedResolvedCacheFileUrl(info.fileUrl)) {
+        const converted = Capacitor.convertFileSrc(info.fileUrl);
+        const resp = await fetch(converted);
+        if (!resp.ok) {
+            throw new Error(DEFAULT_PDF_OPEN_ERROR_MESSAGE);
+        }
+        const declaredLen = resp.headers?.get?.('content-length');
+        if (declaredLen !== null && declaredLen !== undefined) {
+            const parsedLen = Number(declaredLen);
+            if (isAndroidSizeLimitExceeded(parsedLen)) {
+                throw new Error(ANDROID_PDF_TOO_LARGE_MESSAGE);
             }
-        } catch (nativeErr: unknown) {
-            console.error('NativeIntent.resolveNativePdf failed:', nativeErr);
-            throw nativeErr;
+        }
+        const buf = await resp.arrayBuffer();
+        if (buf.byteLength > ANDROID_MAX_PDF_BYTES) {
+            throw new Error(ANDROID_PDF_TOO_LARGE_MESSAGE);
+        }
+        if (buf.byteLength === 0) {
+            throw new Error(sanitizeAndroidPdfErrorMessage('INVALID_PDF'));
+        }
+        return {
+            name: info.name || extractFilename(originalUri),
+            bytes: new Uint8Array(buf),
+        };
+    }
+    throw new Error(sanitizeAndroidPdfErrorMessage(info.code, info.error));
+}
+
+async function resolveViaNativeBridge(uri: string): Promise<NativePdfResolveResponse> {
+    const isAndroidNative =
+        typeof window !== 'undefined' &&
+        Capacitor.isNativePlatform() &&
+        Capacitor.getPlatform() === 'android';
+    const hasSyncBridge =
+        typeof window !== 'undefined' &&
+        typeof window.NativeIntent?.resolveNativePdf === 'function';
+
+    if (isAndroidNative) {
+        try {
+            return await NativePdf.resolvePdf({ uri });
+        } catch (pluginErr: unknown) {
+            const errObj = pluginErr as { code?: string; message?: string } | null;
+            const isUnimplemented =
+                errObj?.code === 'UNIMPLEMENTED' ||
+                (typeof errObj?.message === 'string' &&
+                    errObj.message.toLowerCase().includes('not implemented'));
+            if (!isUnimplemented || !hasSyncBridge) {
+                throw pluginErr;
+            }
         }
     }
 
-    // 2. Direct fetch fallback via Capacitor convertFileSrc
+    if (hasSyncBridge) {
+        const raw = window.NativeIntent!.resolveNativePdf!(uri);
+        if (!raw || typeof raw !== 'string') {
+            throw new Error(DEFAULT_PDF_OPEN_ERROR_MESSAGE);
+        }
+        return JSON.parse(raw) as NativePdfResolveResponse;
+    }
+
+    throw new Error(DEFAULT_PDF_OPEN_ERROR_MESSAGE);
+}
+
+async function readNativeUri(uri: string): Promise<OpenedFile | null> {
+    const isAndroidNative =
+        typeof window !== 'undefined' &&
+        Capacitor.isNativePlatform() &&
+        Capacitor.getPlatform() === 'android';
+    const hasSyncBridge =
+        typeof window !== 'undefined' &&
+        typeof window.NativeIntent?.resolveNativePdf === 'function';
+
+    // 1. Android native resolver must fail closed whenever running on Android or via NativeIntent bridge.
+    if (isAndroidNative || hasSyncBridge) {
+        try {
+            const payload = await resolveViaNativeBridge(uri);
+            return await consumeResolvedNativePdfPayload(payload, uri);
+        } catch (nativeErr: unknown) {
+            if (nativeErr instanceof NativePdfCancelledError) {
+                throw nativeErr;
+            }
+            console.error('Native Android PDF resolution failed:', nativeErr);
+            const rawMsg = nativeErr instanceof Error ? nativeErr.message : undefined;
+            throw new Error(sanitizeAndroidPdfErrorMessage(undefined, rawMsg), { cause: nativeErr });
+        }
+    }
+
+    // 2. Direct fetch fallback via Capacitor convertFileSrc (non-Android Capacitor platforms only)
     try {
         const converted = Capacitor.convertFileSrc(uri);
         const resp = await fetch(converted);
@@ -129,7 +217,7 @@ async function readNativeUri(uri: string): Promise<OpenedFile | null> {
         console.warn('Direct fetch fallback failed:', fetchErr);
     }
 
-    // 3. Fallback to Filesystem.readFile
+    // 3. Fallback to Filesystem.readFile (non-Android Capacitor platforms only)
     try {
         const { Filesystem } = await import('@capacitor/filesystem');
         const result = await Filesystem.readFile({ path: uri });
@@ -157,9 +245,11 @@ async function readNativeUri(uri: string): Promise<OpenedFile | null> {
 const fileListeners = new Set<(file: OpenedFile) => void>();
 const fileStartListeners = new Set<(fileName: string) => void>();
 const fileErrorListeners = new Set<(error: string) => void>();
+const fileCancelListeners = new Set<() => void>();
 const bufferedFiles: OpenedFile[] = [];
 const bufferedStarts: string[] = [];
 const bufferedErrors: string[] = [];
+let hasBufferedCancel = false;
 
 let electronOpenUnsub: (() => void) | null = null;
 let electronStartUnsub: (() => void) | null = null;
@@ -219,6 +309,24 @@ function dispatchFileError(error: string) {
     }
 }
 
+function dispatchFileCancel() {
+    if (fileCancelListeners.size === 0) {
+        hasBufferedCancel = true;
+        return;
+    }
+    for (const listener of fileCancelListeners) {
+        try {
+            listener();
+        } catch (err) {
+            console.error('File cancel listener threw error:', err);
+        }
+    }
+}
+
+export function notifyFileOpenError(message: string): void {
+    dispatchFileError(sanitizeAndroidPdfErrorMessage(undefined, message));
+}
+
 let lastDispatchedName: string | null = null;
 let lastDispatchedTime = 0;
 
@@ -267,12 +375,20 @@ export async function handleLaunchUri(uri: string): Promise<void> {
             lastConsumedTime = Date.now();
             dispatchFile(file);
         } else {
-            dispatchFileError('Could not open this PDF. Check whether the file is damaged, unsupported, or accessible.');
+            lastConsumedUri = uri;
+            lastConsumedTime = Date.now();
+            dispatchFileError(DEFAULT_PDF_OPEN_ERROR_MESSAGE);
         }
     } catch (err: unknown) {
-        console.error('Failed to read launch PDF:', err);
-        const msg = err instanceof Error ? err.message : 'Could not open this PDF. Check whether the file is damaged, unsupported, or accessible.';
-        dispatchFileError(msg);
+        if (err instanceof NativePdfCancelledError) {
+            dispatchFileCancel();
+        } else {
+            lastConsumedUri = uri;
+            lastConsumedTime = Date.now();
+            console.error('Failed to read launch PDF:', err);
+            const rawMsg = err instanceof Error ? err.message : undefined;
+            dispatchFileError(sanitizeAndroidPdfErrorMessage(undefined, rawMsg));
+        }
     } finally {
         activeLaunchUri = null;
     }
@@ -290,7 +406,7 @@ if (typeof window !== 'undefined' && Capacitor.isNativePlatform()) {
 
     // Warm start: intent arrives while app is already open/in background (also handles retained cold-start event)
     App.addListener('appUrlOpen', async (data) => {
-        if (data.url && (data.url.toLowerCase().endsWith('.pdf') || data.url.startsWith('content://') || data.url.startsWith('file://'))) {
+        if (isSupportedAndroidLaunchUrl(data.url)) {
             await handleLaunchUri(data.url);
         }
     }).catch((err) => {
@@ -299,7 +415,7 @@ if (typeof window !== 'undefined' && Capacitor.isNativePlatform()) {
 
     // Cold start: App.getLaunchUrl fallback
     App.getLaunchUrl().then(async (launchUrl) => {
-        if (launchUrl?.url && (launchUrl.url.toLowerCase().endsWith('.pdf') || launchUrl.url.startsWith('content://') || launchUrl.url.startsWith('file://'))) {
+        if (isSupportedAndroidLaunchUrl(launchUrl?.url)) {
             await handleLaunchUri(launchUrl.url);
         }
     }).catch((err) => {
@@ -340,7 +456,9 @@ export const platform: PlatformAdapter = {
         bufferedFiles.length = 0;
         bufferedStarts.length = 0;
         bufferedErrors.length = 0;
+        hasBufferedCancel = false;
         if (typeof window !== 'undefined') {
+            void NativePdf.cancelResolve?.().catch(() => undefined);
             window.NativeIntent?.clearPendingPdf?.();
             window.intab?.clearPendingPdf?.();
         }
@@ -377,6 +495,17 @@ export const platform: PlatformAdapter = {
                 electronErrorUnsub();
                 electronErrorUnsub = null;
             }
+        };
+    },
+
+    onFileOpenCancel(handler) {
+        fileCancelListeners.add(handler);
+        if (hasBufferedCancel) {
+            hasBufferedCancel = false;
+            handler();
+        }
+        return () => {
+            fileCancelListeners.delete(handler);
         };
     },
 
