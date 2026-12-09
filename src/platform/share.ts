@@ -1,5 +1,7 @@
 // Cross-platform sharing utilities for PDF documents and selected text across Android, Web, and Electron.
+import { Capacitor } from '@capacitor/core';
 import { getPlatformType, platform, uint8ArrayToBase64 } from './index';
+import { getDocumentSavePlugin, streamBytesToNativeStage, type DocumentSavePlugin } from './androidSave';
 import { copyTextToClipboard } from './clipboard';
 
 const SHARE_CACHE_PREFIX = '.share_tmp_';
@@ -14,7 +16,11 @@ export interface ShareOutcome {
 
 function sanitizeShareFileName(name?: string): string {
   const base = (name || 'document.pdf').replace(/[\\/]/g, '_').trim() || 'document.pdf';
-  return base.toLowerCase().endsWith('.pdf') ? base : `${base}.pdf`;
+  if (base.toLowerCase().endsWith('.pdf')) {
+    const stem = base.slice(0, -4).replace(/\.+$/, '').trim();
+    return `${stem || 'document'}.pdf`;
+  }
+  return `${base}.pdf`;
 }
 
 function isShareCanceledError(err: unknown): boolean {
@@ -109,11 +115,21 @@ export async function shareSelectedText(text: string, title = 'Selected text'): 
   };
 }
 
+function isPluginUnimplementedError(err: unknown): boolean {
+  if (!err || typeof err !== 'object') return false;
+  const e = err as { code?: unknown; message?: unknown };
+  return (
+    e.code === 'UNIMPLEMENTED' ||
+    (typeof e.message === 'string' && /not implemented/i.test(e.message))
+  );
+}
+
 export async function sharePdfDocument(params: {
   fileName?: string;
   bytes?: Uint8Array | null;
+  documentSavePlugin?: DocumentSavePlugin;
 }): Promise<ShareOutcome> {
-  const { fileName, bytes } = params;
+  const { fileName, bytes, documentSavePlugin } = params;
   if (!bytes || bytes.byteLength === 0) {
     return {
       ok: false,
@@ -125,18 +141,65 @@ export async function sharePdfDocument(params: {
   const safeName = sanitizeShareFileName(fileName);
   const platformType = getPlatformType();
 
-  // 1. Android: write temp file to Capacitor Directory.Cache and share via FileProvider URI
+  // 1. Android: stream chunks to native share_tmp/<id>/<safeName> and share via FileProvider URI
   if (platformType === 'android') {
-    await cleanupOldShareCacheFiles();
-    const cacheFileName = `${SHARE_CACHE_PREFIX}${Date.now()}_${safeName}`;
+    const savePlugin = documentSavePlugin ?? getDocumentSavePlugin();
+    let transferId: string | null = null;
     try {
-      const { Directory, Filesystem } = await import('@capacitor/filesystem');
       const { Share } = await import('@capacitor/share');
       const canShare = await Share.canShare().then((r) => r.value).catch(() => false);
       if (!canShare) {
         return { ok: false, status: 'unsupported', message: 'Android sharing is unavailable.' };
       }
 
+      const supportsNativeStagedShare =
+        typeof savePlugin.beginStagedTransfer === 'function' &&
+        typeof savePlugin.appendStagedChunk === 'function' &&
+        typeof savePlugin.finalizeStagedShare === 'function' &&
+        typeof savePlugin.abortStagedTransfer === 'function';
+
+      if (supportsNativeStagedShare) {
+        try {
+          transferId = await streamBytesToNativeStage(bytes, savePlugin, {
+            purpose: 'share',
+            fileName: safeName,
+          });
+          const { fileUrl } = await savePlugin.finalizeStagedShare!({ transferId });
+          let sharedSucceeded = false;
+          try {
+            await Share.share({
+              title: safeName,
+              url: fileUrl,
+              dialogTitle: `Share ${safeName}`,
+            });
+            sharedSucceeded = true;
+            return { ok: true, status: 'shared', message: `Shared ${safeName}` };
+          } finally {
+            const idToClean = transferId;
+            transferId = null;
+            if (!sharedSucceeded) {
+              // Transfer/handoff never succeeded; remove temporary staged share file immediately.
+              await savePlugin.abortStagedTransfer?.({ transferId: idToClean }).catch(() => undefined);
+            }
+            // When Share.share resolves, Intent.createChooser has only handed the FileProvider URI
+            // to Android/target app (or background upload service). Never delete via a short JS timer;
+            // native StagedTransferManager retains handed-off share_tmp/<id> files and reaps by age TTL.
+          }
+        } catch (stagedErr) {
+          if (transferId !== null) {
+            await savePlugin.abortStagedTransfer?.({ transferId }).catch(() => undefined);
+            transferId = null;
+          }
+          // On non-native test environments where Capacitor plugin is unimplemented, allow mock Filesystem fallback.
+          if (Capacitor.isNativePlatform() || !isPluginUnimplementedError(stagedErr)) {
+            throw stagedErr;
+          }
+        }
+      }
+
+      await cleanupOldShareCacheFiles();
+      const cacheFileName = `${SHARE_CACHE_PREFIX}${Date.now()}_${safeName}`;
+      const { Directory, Filesystem } = await import('@capacitor/filesystem');
       const base64Data = uint8ArrayToBase64(bytes);
       const cacheWrite = await Filesystem.writeFile({
         path: cacheFileName,
@@ -145,18 +208,19 @@ export async function sharePdfDocument(params: {
         recursive: true,
       });
 
+      let fallbackShared = false;
       try {
         await Share.share({
           title: safeName,
           url: cacheWrite.uri,
           dialogTitle: `Share ${safeName}`,
         });
+        fallbackShared = true;
         return { ok: true, status: 'shared', message: `Shared ${safeName}` };
       } finally {
-        // Schedule cleanup cleanly so receiving apps can finish reading the FileProvider URI
-        setTimeout(() => {
-          void Filesystem.deleteFile({ path: cacheFileName, directory: Directory.Cache }).catch(() => undefined);
-        }, 15_000);
+        if (!fallbackShared) {
+          await Filesystem.deleteFile({ path: cacheFileName, directory: Directory.Cache }).catch(() => undefined);
+        }
       }
     } catch (err) {
       if (isShareCanceledError(err)) {

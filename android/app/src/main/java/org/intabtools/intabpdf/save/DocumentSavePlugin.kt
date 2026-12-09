@@ -20,12 +20,14 @@ import java.io.File
 import java.util.Collections
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
+import java.util.concurrent.RejectedExecutionException
 
 @CapacitorPlugin(name = "DocumentSave")
 class DocumentSavePlugin : Plugin() {
 
     private val ioExecutor: ExecutorService = Executors.newSingleThreadExecutor()
     private lateinit var repository: SafSaveRepository
+    private lateinit var transferManager: StagedTransferManager
     private val pluginActiveExportIds: MutableSet<String> = Collections.synchronizedSet(HashSet())
     private var activePickerCallId: String? = null
     private var activeExportCallId: String? = null
@@ -34,6 +36,11 @@ class DocumentSavePlugin : Plugin() {
         super.load()
         val appContext = context.applicationContext
         repository = SafSaveRepository.createDefault(appContext)
+        transferManager = StagedTransferManager(
+            repository = repository,
+            shareTempDir = File(appContext.cacheDir, SHARE_TMP_DIR_NAME),
+            base64Decoder = { chunk -> Base64.decode(chunk, Base64.DEFAULT) },
+        )
         ioExecutor.execute {
             val report = repository.cleanupStaleStagingFiles()
             for (diag in report.diagnosticErrors) {
@@ -41,6 +48,18 @@ class DocumentSavePlugin : Plugin() {
             }
             for (diag in repository.getDiagnosticMessages()) {
                 Log.w(TAG, diag)
+            }
+            transferManager.cleanupStaleShareFiles()
+        }
+    }
+
+    override fun handleOnResume() {
+        super.handleOnResume()
+        if (::transferManager.isInitialized && !ioExecutor.isShutdown) {
+            runCatching {
+                ioExecutor.execute {
+                    transferManager.cleanupStaleShareFiles()
+                }
             }
         }
     }
@@ -51,18 +70,46 @@ class DocumentSavePlugin : Plugin() {
         val activeIds = synchronized(pluginActiveExportIds) {
             pluginActiveExportIds.toList().also { pluginActiveExportIds.clear() }
         }
-        if (::repository.isInitialized) {
-            for (id in activeIds) {
-                repository.endRecoveryExport(id)
+        // Enqueue cleanup on the single-threaded ioExecutor before shutdown so any in-flight or
+        // queued commitStagedSave / finalizeStagedShare finishes safely before incomplete state is purged.
+        val cleanupTask = Runnable {
+            if (::transferManager.isInitialized) {
+                transferManager.abortIncompleteOrUnsharedTransfers()
             }
+            if (::repository.isInitialized) {
+                for (id in activeIds) {
+                    repository.endRecoveryExport(id)
+                }
+            }
+        }
+        if (!ioExecutor.isShutdown) {
+            try {
+                ioExecutor.execute(cleanupTask)
+            } catch (_: RejectedExecutionException) {
+                cleanupTask.run()
+            }
+        } else {
+            cleanupTask.run()
         }
         ioExecutor.shutdown()
         super.handleOnDestroy()
     }
 
+    private fun submitIo(call: PluginCall, task: () -> Unit) {
+        if (ioExecutor.isShutdown) {
+            call.reject("Save plugin is unavailable.", "PLUGIN_UNAVAILABLE")
+            return
+        }
+        try {
+            ioExecutor.execute(task)
+        } catch (_: RejectedExecutionException) {
+            call.reject("Save plugin is unavailable.", "PLUGIN_UNAVAILABLE")
+        }
+    }
+
     @PluginMethod
     fun prepareSaveDestination(call: PluginCall) {
-        ioExecutor.execute {
+        submitIo(call) {
             when (val status = repository.checkOrValidateDestination()) {
                 is DestinationCheckResult.Ready -> {
                     call.resolve(buildReadyResponse(status))
@@ -76,6 +123,164 @@ class DocumentSavePlugin : Plugin() {
                     call.reject(status.message, status.code)
                 }
             }
+        }
+    }
+
+    @PluginMethod
+    fun beginStagedTransfer(call: PluginCall) {
+        val expectedTotalBytes = call.data.optLong("expectedTotalBytes", -1L)
+        val rawPurpose = call.getString("purpose")?.trim()?.lowercase() ?: "save"
+        val targetFileName = call.getString("fileName")
+        val purpose = when (rawPurpose) {
+            "save" -> TransferPurpose.SAVE
+            "share" -> TransferPurpose.SHARE
+            else -> {
+                call.reject("Unsupported transfer purpose.", "INVALID_TRANSFER_PURPOSE")
+                return
+            }
+        }
+        if (expectedTotalBytes <= 0L) {
+            call.reject("File data payload is empty.", "INVALID_SOURCE_PAYLOAD")
+            return
+        }
+
+        submitIo(call) {
+            try {
+                if (purpose == TransferPurpose.SHARE) {
+                    transferManager.cleanupStaleShareFiles()
+                }
+                val transferId = transferManager.beginTransfer(
+                    purpose = purpose,
+                    expectedTotalBytes = expectedTotalBytes,
+                    targetFileName = targetFileName,
+                )
+                call.resolve(
+                    JSObject().apply {
+                        put("transferId", transferId)
+                        put("chunkSizeBytes", StagedTransferManager.DEFAULT_CHUNK_BYTES)
+                    },
+                )
+            } catch (ex: Throwable) {
+                call.reject(ex.localizedMessage ?: "Could not start staged transfer.", "TRANSFER_START_FAILED")
+            }
+        }
+    }
+
+    @PluginMethod
+    fun appendStagedChunk(call: PluginCall) {
+        val transferId = call.getString("transferId")?.trim()
+        val chunkIndex = call.data.optInt("chunkIndex", -1)
+        val offset = call.data.optLong("offset", -1L)
+        val base64Chunk = call.getString("base64Data")
+
+        if (transferId.isNullOrEmpty()) {
+            call.reject("Missing transfer identifier.", "INVALID_TRANSFER_ID")
+            return
+        }
+        if (chunkIndex < 0 || offset < 0L) {
+            call.reject("Invalid chunk sequence or offset.", "INVALID_CHUNK_METADATA")
+            return
+        }
+        if (base64Chunk.isNullOrEmpty()) {
+            call.reject("Missing chunk payload.", "INVALID_SOURCE_PAYLOAD")
+            return
+        }
+
+        submitIo(call) {
+            try {
+                val progress = transferManager.appendBase64Chunk(
+                    transferId = transferId,
+                    chunkIndex = chunkIndex,
+                    offset = offset,
+                    base64Chunk = base64Chunk,
+                )
+                call.resolve(
+                    JSObject().apply {
+                        put("transferId", progress.transferId)
+                        put("bytesReceived", progress.bytesReceived)
+                        put("nextChunkIndex", progress.nextChunkIndex)
+                    },
+                )
+            } catch (ex: Throwable) {
+                call.reject(ex.localizedMessage ?: "Failed to append staged chunk.", "CHUNK_APPEND_FAILED")
+            }
+        }
+    }
+
+    @PluginMethod
+    fun commitStagedSave(call: PluginCall) {
+        val transferId = call.getString("transferId")?.trim()
+        val rawFileName = call.getString("fileName")
+        val mimeType = call.getString("mimeType") ?: "application/pdf"
+        val replaceExisting = call.getBoolean("replaceExisting", false) ?: false
+
+        if (transferId.isNullOrEmpty()) {
+            call.reject("Missing transfer identifier.", "INVALID_TRANSFER_ID")
+            return
+        }
+        if (rawFileName.isNullOrBlank()) {
+            call.reject("Missing target filename.", "INVALID_FILE_NAME")
+            return
+        }
+
+        submitIo(call) {
+            var releaseOnExit = false
+            try {
+                val stagedFile = transferManager.getVerifiedCompletedFile(transferId, TransferPurpose.SAVE)
+                val outcome = repository.saveStagedPayload(
+                    stagedFile = stagedFile,
+                    requestedFileName = rawFileName,
+                    mimeType = mimeType,
+                    replaceExisting = replaceExisting,
+                )
+                releaseOnExit = isTerminalSaveOutcome(outcome)
+                resolveSaveOutcome(call, outcome)
+            } catch (ex: Throwable) {
+                releaseOnExit = transferManager.isTransferPurpose(transferId, TransferPurpose.SAVE)
+                call.reject(ex.localizedMessage ?: "Failed to save file.", "SAVE_FAILED")
+            } finally {
+                if (releaseOnExit) {
+                    transferManager.releaseTransfer(transferId)
+                }
+            }
+        }
+    }
+
+    @PluginMethod
+    fun finalizeStagedShare(call: PluginCall) {
+        val transferId = call.getString("transferId")?.trim()
+        if (transferId.isNullOrEmpty()) {
+            call.reject("Missing transfer identifier.", "INVALID_TRANSFER_ID")
+            return
+        }
+
+        submitIo(call) {
+            try {
+                val shareFile = transferManager.markShareHandedOff(transferId)
+                call.resolve(
+                    JSObject().apply {
+                        put("fileUrl", Uri.fromFile(shareFile).toString())
+                    },
+                )
+            } catch (ex: Throwable) {
+                if (transferManager.isTransferPurpose(transferId, TransferPurpose.SHARE)) {
+                    transferManager.releaseTransfer(transferId)
+                }
+                call.reject(ex.localizedMessage ?: "Failed to prepare file for sharing.", "SHARE_PREPARE_FAILED")
+            }
+        }
+    }
+
+    @PluginMethod
+    fun abortStagedTransfer(call: PluginCall) {
+        val transferId = call.getString("transferId")?.trim()
+        if (transferId.isNullOrEmpty()) {
+            call.resolve(JSObject().apply { put("aborted", false) })
+            return
+        }
+        submitIo(call) {
+            transferManager.abortTransfer(transferId)
+            call.resolve(JSObject().apply { put("aborted", true) })
         }
     }
 
@@ -95,120 +300,132 @@ class DocumentSavePlugin : Plugin() {
             return
         }
 
-        ioExecutor.execute {
+        submitIo(call) {
             var stagedFile: File? = null
             try {
                 val decodedBytes = try {
                     Base64.decode(base64Data, Base64.DEFAULT)
                 } catch (ex: IllegalArgumentException) {
                     call.reject("Invalid base64 payload.", "INVALID_SOURCE_PAYLOAD")
-                    return@execute
+                    return@submitIo
                 }
                 if (decodedBytes.isEmpty()) {
                     call.reject("File data payload is empty.", "INVALID_SOURCE_PAYLOAD")
-                    return@execute
+                    return@submitIo
                 }
 
                 stagedFile = repository.stageBytesToCache(decodedBytes)
-
-                when (
-                    val outcome = repository.saveStagedPayload(
-                        stagedFile = stagedFile,
-                        requestedFileName = rawFileName,
-                        mimeType = mimeType,
-                        replaceExisting = replaceExisting,
-                    )
-                ) {
-                    is SafSaveOutcome.Success -> {
-                        call.resolve(
-                            JSObject().apply {
-                                put("status", "saved")
-                                put("fileName", outcome.savedFileName)
-                                put("displayPath", outcome.displayPath)
-                                put("documentUri", outcome.documentUriString)
-                                put("bytesWritten", outcome.bytesWritten)
-                                put("replaced", outcome.replaced)
-                                if (outcome.warningMessage != null) {
-                                    put("warning", outcome.warningMessage)
-                                }
-                                outcome.cleanupWarning?.let { w ->
-                                    put("cleanupWarning", serializeCleanupWarning(w))
-                                }
-                            },
-                        )
-                    }
-
-                    is SafSaveOutcome.NeedsFolderSelection -> {
-                        call.resolve(
-                            JSObject().apply {
-                                put("status", "needs_folder_selection")
-                                if (outcome.repromptMessage != null) {
-                                    put("reason", outcome.repromptMessage)
-                                }
-                            },
-                        )
-                    }
-
-                    is SafSaveOutcome.ConflictDetected -> {
-                        call.resolve(
-                            JSObject().apply {
-                                put("status", "conflict")
-                                put("existingFileName", outcome.existingFileName)
-                                put("suggestedFileName", outcome.suggestedFileName)
-                            },
-                        )
-                    }
-
-                    is SafSaveOutcome.ReplaceUnsupported -> {
-                        call.resolve(
-                            JSObject().apply {
-                                put("status", "replace_unsupported")
-                                put("existingFileName", outcome.existingFileName)
-                                put("suggestedFileName", outcome.suggestedFileName)
-                                put("reason", outcome.reason)
-                            },
-                        )
-                    }
-
-                    is SafSaveOutcome.RecoveryFailed -> {
-                        call.resolve(
-                            JSObject().apply {
-                                put("status", "recovery_failed")
-                                put("recoveryId", outcome.recoveryId)
-                                put("originalFileName", outcome.originalFileName)
-                                put("attemptedDestination", outcome.attemptedDestination)
-                                put("explanation", outcome.errorMessage)
-                                put("failureKind", outcome.failureKind.wireValue)
-                                put("backupAvailable", outcome.backupAvailable)
-                                put("safBackupAvailable", outcome.safBackupAvailable)
-                                put("recoverySource", outcome.recoverySource)
-                                put("createdAtMillis", outcome.createdAtMillis)
-                                put("sizeBytes", outcome.sizeBytes)
-                                if (outcome.safBackupDocumentName != null) {
-                                    put("safBackupDocumentName", outcome.safBackupDocumentName)
-                                }
-                            },
-                        )
-                    }
-
-                    is SafSaveOutcome.Failed -> {
-                        call.resolve(
-                            JSObject().apply {
-                                put("status", "failed")
-                                put("code", outcome.code)
-                                put("errorMessage", outcome.errorMessage)
-                                put("originalIntact", outcome.originalIntact)
-                                outcome.cleanupWarning?.let { w ->
-                                    put("cleanupWarning", serializeCleanupWarning(w))
-                                }
-                            },
-                        )
-                    }
-                }
+                val outcome = repository.saveStagedPayload(
+                    stagedFile = stagedFile,
+                    requestedFileName = rawFileName,
+                    mimeType = mimeType,
+                    replaceExisting = replaceExisting,
+                )
+                resolveSaveOutcome(call, outcome)
             } catch (ex: Throwable) {
                 call.reject(ex.localizedMessage ?: "Failed to save file.", "SAVE_FAILED")
             } finally {
                 repository.releaseStagedFile(stagedFile)
+            }
+        }
+    }
+
+    private fun isTerminalSaveOutcome(outcome: SafSaveOutcome): Boolean =
+        when (outcome) {
+            is SafSaveOutcome.NeedsFolderSelection,
+            is SafSaveOutcome.ConflictDetected,
+            is SafSaveOutcome.ReplaceUnsupported -> false
+            is SafSaveOutcome.Success,
+            is SafSaveOutcome.RecoveryFailed,
+            is SafSaveOutcome.Failed -> true
+        }
+
+    private fun resolveSaveOutcome(call: PluginCall, outcome: SafSaveOutcome) {
+        when (outcome) {
+            is SafSaveOutcome.Success -> {
+                call.resolve(
+                    JSObject().apply {
+                        put("status", "saved")
+                        put("fileName", outcome.savedFileName)
+                        put("displayPath", outcome.displayPath)
+                        put("documentUri", outcome.documentUriString)
+                        put("bytesWritten", outcome.bytesWritten)
+                        put("replaced", outcome.replaced)
+                        if (outcome.warningMessage != null) {
+                            put("warning", outcome.warningMessage)
+                        }
+                        outcome.cleanupWarning?.let { w ->
+                            put("cleanupWarning", serializeCleanupWarning(w))
+                        }
+                    },
+                )
+            }
+
+            is SafSaveOutcome.NeedsFolderSelection -> {
+                call.resolve(
+                    JSObject().apply {
+                        put("status", "needs_folder_selection")
+                        if (outcome.repromptMessage != null) {
+                            put("reason", outcome.repromptMessage)
+                        }
+                    },
+                )
+            }
+
+            is SafSaveOutcome.ConflictDetected -> {
+                call.resolve(
+                    JSObject().apply {
+                        put("status", "conflict")
+                        put("existingFileName", outcome.existingFileName)
+                        put("suggestedFileName", outcome.suggestedFileName)
+                    },
+                )
+            }
+
+            is SafSaveOutcome.ReplaceUnsupported -> {
+                call.resolve(
+                    JSObject().apply {
+                        put("status", "replace_unsupported")
+                        put("existingFileName", outcome.existingFileName)
+                        put("suggestedFileName", outcome.suggestedFileName)
+                        put("reason", outcome.reason)
+                    },
+                )
+            }
+
+            is SafSaveOutcome.RecoveryFailed -> {
+                call.resolve(
+                    JSObject().apply {
+                        put("status", "recovery_failed")
+                        put("recoveryId", outcome.recoveryId)
+                        put("originalFileName", outcome.originalFileName)
+                        put("attemptedDestination", outcome.attemptedDestination)
+                        put("explanation", outcome.errorMessage)
+                        put("failureKind", outcome.failureKind.wireValue)
+                        put("backupAvailable", outcome.backupAvailable)
+                        put("safBackupAvailable", outcome.safBackupAvailable)
+                        put("recoverySource", outcome.recoverySource)
+                        put("createdAtMillis", outcome.createdAtMillis)
+                        put("sizeBytes", outcome.sizeBytes)
+                        if (outcome.safBackupDocumentName != null) {
+                            put("safBackupDocumentName", outcome.safBackupDocumentName)
+                        }
+                    },
+                )
+            }
+
+            is SafSaveOutcome.Failed -> {
+                call.resolve(
+                    JSObject().apply {
+                        put("status", "failed")
+                        put("code", outcome.code)
+                        put("errorMessage", outcome.errorMessage)
+                        put("originalIntact", outcome.originalIntact)
+                        outcome.cleanupWarning?.let { w ->
+                            put("cleanupWarning", serializeCleanupWarning(w))
+                        }
+                    },
+                )
             }
         }
     }
@@ -673,5 +890,6 @@ class DocumentSavePlugin : Plugin() {
 
     companion object {
         private const val TAG = "DocumentSavePlugin"
+        private const val SHARE_TMP_DIR_NAME = "share_tmp"
     }
 }
