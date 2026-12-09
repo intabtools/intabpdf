@@ -1,8 +1,19 @@
 // Reusable sequential batch-processing engine for multi-file PDF operations.
-import { createZip } from '../core/zip';
+import { createZip, MAX_ZIP32_ENTRY_COUNT } from '../core/zip';
 import type { ZipEntry } from '../core/zip';
 import { getCleanBaseName } from './filename';
 import type { StagedFile } from './types';
+
+/**
+ * Error indicating a batch-wide safety limit (aggregate memory or ZIP entry count)
+ * that must halt the entire batch immediately rather than continuing as a per-file failure.
+ */
+export class BatchLimitError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'BatchLimitError';
+  }
+}
 
 export interface BatchItemOutput {
   name: string;
@@ -81,6 +92,12 @@ export async function executeBatchOperation({
 
       const items = Array.isArray(result) ? result : [result];
 
+      if (zipEntries.length + items.length > MAX_ZIP32_ENTRY_COUNT) {
+        throw new BatchLimitError(
+          `Batch output exceeded maximum ZIP entry count (${MAX_ZIP32_ENTRY_COUNT} entries). Split the operation into smaller batches.`
+        );
+      }
+
       for (const item of items) {
         let entryName = item.name;
         const dotIdx = entryName.lastIndexOf('.');
@@ -105,10 +122,13 @@ export async function executeBatchOperation({
       if (
         signal?.aborted ||
         (err instanceof Error &&
-          (err.name === 'AbortError' ||
+          (err.name === 'BatchLimitError' ||
+            err.name === 'AbortError' ||
             err.name === 'RenderingCancelledException' ||
             err.message.toLowerCase().includes('cancel')))
       ) {
+        zipEntries.length = 0;
+        usedNames.clear();
         throw err;
       }
       const reason =

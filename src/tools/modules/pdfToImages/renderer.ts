@@ -1,7 +1,8 @@
 // PDF page rasterization engine using PDF.js and HTMLCanvasElement.
 // Designed to run outside src/core to preserve pure-core architecture.
 import { destroyPdf, loadPdf } from '../../../viewer/renderPage';
-import { createZip, type ZipEntry } from '../../../core/zip';
+import { createZip, MAX_ZIP32_ENTRY_COUNT, type ZipEntry } from '../../../core/zip';
+import { BatchLimitError } from '../../batchOperation';
 import {
   MAX_CUMULATIVE_BYTES,
   type ConvertedPageImage,
@@ -11,6 +12,18 @@ import {
 
 export { MAX_CUMULATIVE_BYTES };
 export const MAX_RENDER_PIXELS = 25000000; // 25 megapixels safety limit per page
+
+export function formatCumulativeMemoryError(maxCumulativeBytes: number): string {
+  const thresholdLabel =
+    maxCumulativeBytes >= 1024 * 1024
+      ? `${Math.round(maxCumulativeBytes / (1024 * 1024))} MB`
+      : `${maxCumulativeBytes} bytes`;
+  return `Cumulative image output exceeded memory safety threshold (${thresholdLabel}). To convert more pages, select a lower resolution, JPEG format, or smaller batches.`;
+}
+
+export function formatZipEntryLimitError(maxZipEntries: number): string {
+  return `Cumulative image output exceeded maximum ZIP entry count (${maxZipEntries} entries). To convert more pages, split the conversion into smaller batches.`;
+}
 
 function throwIfCancelled(signal?: AbortSignal): void {
   if (signal?.aborted) {
@@ -78,6 +91,8 @@ export async function renderPdfPageImages(
     signal,
     onProgress,
     maxCumulativeBytes = MAX_CUMULATIVE_BYTES,
+    initialCumulativeBytes = 0,
+    maxZipEntries = MAX_ZIP32_ENTRY_COUNT,
   } = options;
 
   if (!pages || pages.length === 0) {
@@ -86,9 +101,17 @@ export async function renderPdfPageImages(
 
   throwIfCancelled(signal);
 
+  if (pages.length > maxZipEntries) {
+    throw new BatchLimitError(formatZipEntryLimitError(maxZipEntries));
+  }
+
+  if (initialCumulativeBytes >= maxCumulativeBytes) {
+    throw new BatchLimitError(formatCumulativeMemoryError(maxCumulativeBytes));
+  }
+
   const doc = await loadPdf(pdfBytes);
   const images: ConvertedPageImage[] = [];
-  let cumulativeBytes = 0;
+  let cumulativeBytes = initialCumulativeBytes;
   let documentCleanupFailure: { error: unknown } | undefined;
 
   try {
@@ -170,10 +193,7 @@ export async function renderPdfPageImages(
 
         cumulativeBytes += imageBytes.byteLength;
         if (cumulativeBytes > maxCumulativeBytes) {
-          const thresholdMb = Math.round(maxCumulativeBytes / (1024 * 1024));
-          throw new Error(
-            `Cumulative image output exceeded memory safety threshold (${thresholdMb} MB). To convert more pages without exceeding memory limits, select High (2×) resolution or JPEG format.`
-          );
+          throw new BatchLimitError(formatCumulativeMemoryError(maxCumulativeBytes));
         }
 
         const paddedPage = String(pageNumber).padStart(3, '0');

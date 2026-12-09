@@ -8,9 +8,8 @@ import { useToast } from '../../hooks/useToast';
 import { getPdfPageCount } from '../../core/split';
 import type { ToolComponentProps } from '../types';
 import { parseImagePageSelection } from './pdfToImages/pageSelection';
-import { renderPdfPageImages, renderPdfToImages } from './pdfToImages/renderer';
-import { executeBatchOperation } from '../batchOperation';
-import { getCleanBaseName } from '../filename';
+import { convertPdfBatchToImages } from './pdfToImages/batch';
+import { renderPdfToImages } from './pdfToImages/renderer';
 import {
   JPEG_QUALITY_PRESETS,
   LARGE_BATCH_THRESHOLD_3X,
@@ -124,53 +123,20 @@ export default function PdfToImagesTool({
           return result.outputBytes;
         }
 
-        let totalImageCount = 0;
-
-        const zipBytes = await executeBatchOperation({
-          actionVerb: 'Converting',
+        const { zipBytes, imageCount } = await convertPdfBatchToImages({
           stagedFiles,
+          format,
+          scale,
+          jpegQuality,
+          pageSelectionMode,
+          rangeInput,
           updateMessage,
           onExtraStateChange,
           signal,
-          processFile: async (curFile, fileIndex) => {
-            const curDocPageCount = await getPdfPageCount(curFile.bytes);
-            let targetPages: number[];
-
-            if (pageSelectionMode === 'all') {
-              targetPages = Array.from({ length: curDocPageCount }, (_, i) => i + 1);
-            } else {
-              const parsed = parseImagePageSelection(rangeInput, curDocPageCount);
-              if (parsed.error || parsed.pages.length === 0) {
-                throw new Error(parsed.error || 'No matching pages for range selection');
-              }
-              targetPages = parsed.pages;
-            }
-
-            const images = await renderPdfPageImages(curFile.bytes, {
-              format,
-              scale,
-              jpegQuality,
-              pages: targetPages,
-              signal,
-              onProgress: (progress) => {
-                updateMessage?.(
-                  `[${fileIndex + 1}/${stagedFiles.length}] Converting page ${progress.current} of ${progress.total} (${progress.percent}%)…`
-                );
-              },
-            });
-
-            totalImageCount += images.length;
-            const cleanBase = getCleanBaseName(curFile.name) || 'document';
-
-            return images.map((img) => ({
-              name: `${cleanBase}-${img.fileName}`,
-              bytes: img.bytes,
-            }));
-          },
         });
 
         onExtraStateChange?.('outputExtension', '.zip');
-        onExtraStateChange?.('imageCount', totalImageCount);
+        onExtraStateChange?.('imageCount', imageCount);
         onExtraStateChange?.('imageFormat', format.toUpperCase());
         onExtraStateChange?.('scale', scale);
         onExtraStateChange?.('isZip', true);
