@@ -1,19 +1,15 @@
-import { BrowserRouter, HashRouter } from 'react-router-dom';
-import type { ReactNode } from 'react';
+import { createBrowserRouter, createHashRouter, RouterProvider } from 'react-router-dom';
 import { Capacitor } from '@capacitor/core';
+import App from '../App';
 
-interface AppRouterProps {
-  children: ReactNode;
-}
+// A data router supports blocking in-app navigation, including browser Back and Forward.
+const useHashRouting =
+  import.meta.env.MODE === 'desktop' ||
+  import.meta.env.MODE === 'android' ||
+  Capacitor.isNativePlatform();
+const createRouter = useHashRouting ? createHashRouter : createBrowserRouter;
+const router = createRouter([{ path: '*', element: <App /> }]);
 
-export default function AppRouter({ children }: AppRouterProps) {
-  // Ensure the desktop and native mobile builds use HashRouter for file/protocol routing resilience
-  const isNative = typeof window !== 'undefined' && Capacitor.isNativePlatform();
-  const Router =
-    import.meta.env.MODE === 'desktop' ||
-    import.meta.env.MODE === 'android' ||
-    isNative
-      ? HashRouter
-      : BrowserRouter;
-  return <Router>{children}</Router>;
+export default function AppRouter() {
+  return <RouterProvider router={router} />;
 }

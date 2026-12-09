@@ -6,12 +6,14 @@ export interface ProcessingContextType {
   isCancelling?: boolean;
   message: string;
   startProcessing: (message: string) => number;
-  stopProcessing: (requestId?: number) => void;
-  updateMessage?: (message: string) => void;
-  runWithProcessing: <T>(message: string, task: (signal: AbortSignal) => Promise<T>) => Promise<T>;
+  stopProcessing: (requestId: number) => void;
+  runWithProcessing: <T>(
+    message: string,
+    task: (signal: AbortSignal, updateMessage: (message: string) => void) => Promise<T>,
+    controller?: AbortController,
+  ) => Promise<T>;
   cancelProcessing?: () => void;
   cancelHandler?: (() => void) | null;
-  setCancelHandler?: (handler: (() => void) | null) => void;
 }
 
 export const ProcessingContext = createContext<ProcessingContextType | null>(null);

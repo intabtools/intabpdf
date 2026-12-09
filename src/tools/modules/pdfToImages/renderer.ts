@@ -1,7 +1,8 @@
 // PDF page rasterization engine using PDF.js and HTMLCanvasElement.
 // Designed to run outside src/core to preserve pure-core architecture.
 import { destroyPdf, loadPdf } from '../../../viewer/renderPage';
-import { createZip, type ZipEntry } from '../../../core/zip';
+import { createZip, MAX_ZIP32_ENTRY_COUNT, type ZipEntry } from '../../../core/zip';
+import { BatchLimitError } from '../../batchOperation';
 import {
   MAX_CUMULATIVE_BYTES,
   type ConvertedPageImage,
@@ -12,6 +13,24 @@ import {
 export { MAX_CUMULATIVE_BYTES };
 export const MAX_RENDER_PIXELS = 25000000; // 25 megapixels safety limit per page
 
+export function formatCumulativeMemoryError(maxCumulativeBytes: number): string {
+  const thresholdLabel =
+    maxCumulativeBytes >= 1024 * 1024
+      ? `${Math.round(maxCumulativeBytes / (1024 * 1024))} MB`
+      : `${maxCumulativeBytes} bytes`;
+  return `Cumulative image output exceeded memory safety threshold (${thresholdLabel}). To convert more pages, select a lower resolution, JPEG format, or smaller batches.`;
+}
+
+export function formatZipEntryLimitError(maxZipEntries: number): string {
+  return `Cumulative image output exceeded maximum ZIP entry count (${maxZipEntries} entries). To convert more pages, split the conversion into smaller batches.`;
+}
+
+function throwIfCancelled(signal?: AbortSignal): void {
+  if (signal?.aborted) {
+    throw new Error('Conversion cancelled');
+  }
+}
+
 /**
  * Encodes an HTML canvas element into compressed image bytes (PNG or JPEG).
  * Supports both standard canvas.toBlob() and canvas.toDataURL() fallbacks.
@@ -19,15 +38,20 @@ export const MAX_RENDER_PIXELS = 25000000; // 25 megapixels safety limit per pag
 export async function canvasToBytes(
   canvas: HTMLCanvasElement,
   mimeType: string,
-  quality?: number
+  quality?: number,
+  signal?: AbortSignal
 ): Promise<Uint8Array> {
+  throwIfCancelled(signal);
   if (typeof canvas.toBlob === 'function') {
     const blob = await new Promise<Blob | null>((resolve) => {
       canvas.toBlob((b) => resolve(b), mimeType, quality);
     });
+    // Native encoding cannot be interrupted. Skip reading its result after cancellation.
+    throwIfCancelled(signal);
 
     if (blob) {
       const buffer = await blob.arrayBuffer();
+      throwIfCancelled(signal);
       return new Uint8Array(buffer);
     }
   }
@@ -51,10 +75,10 @@ export async function canvasToBytes(
  * Manages memory by disposing canvases and calling page.cleanup() after each rasterization.
  * Supports cancellation via AbortSignal and the active PDF.js renderTask.
  */
-export async function renderPdfToImages(
+export async function renderPdfPageImages(
   pdfBytes: Uint8Array,
   options: PdfToImagesOptions
-): Promise<PdfToImagesResult> {
+): Promise<ConvertedPageImage[]> {
   if (!pdfBytes || pdfBytes.byteLength === 0) {
     throw new Error('No PDF file provided for conversion.');
   }
@@ -67,30 +91,40 @@ export async function renderPdfToImages(
     signal,
     onProgress,
     maxCumulativeBytes = MAX_CUMULATIVE_BYTES,
+    initialCumulativeBytes = 0,
+    maxZipEntries = MAX_ZIP32_ENTRY_COUNT,
   } = options;
 
   if (!pages || pages.length === 0) {
     throw new Error('No pages selected for conversion.');
   }
 
-  if (signal?.aborted) {
-    throw new Error('Conversion cancelled');
+  throwIfCancelled(signal);
+
+  if (pages.length > maxZipEntries) {
+    throw new BatchLimitError(formatZipEntryLimitError(maxZipEntries));
+  }
+
+  if (initialCumulativeBytes >= maxCumulativeBytes) {
+    throw new BatchLimitError(formatCumulativeMemoryError(maxCumulativeBytes));
   }
 
   const doc = await loadPdf(pdfBytes);
   const images: ConvertedPageImage[] = [];
-  let cumulativeBytes = 0;
+  let cumulativeBytes = initialCumulativeBytes;
+  let documentCleanupFailure: { error: unknown } | undefined;
 
   try {
     for (let i = 0; i < pages.length; i++) {
-      if (signal?.aborted) {
-        throw new Error('Conversion cancelled');
-      }
+      throwIfCancelled(signal);
 
       const pageNumber = pages[i];
       const page = await doc.getPage(pageNumber);
+      let canvas: HTMLCanvasElement | undefined;
+      let pageCleanupFailure: { error: unknown } | undefined;
 
       try {
+        throwIfCancelled(signal);
         const viewport = page.getViewport({ scale });
         const width = Math.max(1, Math.floor(viewport.width));
         const height = Math.max(1, Math.floor(viewport.height));
@@ -101,7 +135,7 @@ export async function renderPdfToImages(
           );
         }
 
-        const canvas = document.createElement('canvas');
+        canvas = document.createElement('canvas');
         canvas.width = width;
         canvas.height = height;
 
@@ -151,21 +185,16 @@ export async function renderPdfToImages(
           }
         }
 
+        throwIfCancelled(signal);
         const mimeType = format === 'jpeg' ? 'image/jpeg' : 'image/png';
         const ext = format === 'jpeg' ? 'jpg' : 'png';
-        const imageBytes = await canvasToBytes(canvas, mimeType, jpegQuality);
+        const imageBytes = await canvasToBytes(canvas, mimeType, jpegQuality, signal);
+        throwIfCancelled(signal);
 
         cumulativeBytes += imageBytes.byteLength;
         if (cumulativeBytes > maxCumulativeBytes) {
-          const thresholdMb = Math.round(maxCumulativeBytes / (1024 * 1024));
-          throw new Error(
-            `Cumulative image output exceeded memory safety threshold (${thresholdMb} MB). To convert more pages without exceeding memory limits, select High (2×) resolution or JPEG format.`
-          );
+          throw new BatchLimitError(formatCumulativeMemoryError(maxCumulativeBytes));
         }
-
-        // Deallocate canvas dimensions immediately
-        canvas.width = 0;
-        canvas.height = 0;
 
         const paddedPage = String(pageNumber).padStart(3, '0');
         const fileName = `page-${paddedPage}.${ext}`;
@@ -178,12 +207,25 @@ export async function renderPdfToImages(
           height,
         });
       } finally {
-        page.cleanup();
+        try {
+          try {
+            if (canvas) {
+              canvas.width = 0;
+              canvas.height = 0;
+            }
+          } finally {
+            page.cleanup();
+          }
+        } catch (cleanupError) {
+          pageCleanupFailure = { error: cleanupError };
+        }
       }
+      if (pageCleanupFailure) throw pageCleanupFailure.error;
 
       // Micro-task yield to allow browser garbage collection and UI paint
       await new Promise((resolve) => setTimeout(resolve, 0));
 
+      throwIfCancelled(signal);
       onProgress?.({
         current: i + 1,
         total: pages.length,
@@ -191,13 +233,29 @@ export async function renderPdfToImages(
         percent: Math.round(((i + 1) / pages.length) * 100),
       });
     }
+    throwIfCancelled(signal);
   } finally {
-    await destroyPdf(doc);
+    try {
+      await destroyPdf(doc);
+    } catch (cleanupError) {
+      documentCleanupFailure = { error: cleanupError };
+    }
   }
 
-  const isZip = images.length > 1;
+  throwIfCancelled(signal);
+  if (documentCleanupFailure) throw documentCleanupFailure.error;
+  return images;
+}
 
-  if (!isZip) {
+export async function renderPdfToImages(
+  pdfBytes: Uint8Array,
+  options: PdfToImagesOptions
+): Promise<PdfToImagesResult> {
+  const images = await renderPdfPageImages(pdfBytes, options);
+  throwIfCancelled(options.signal);
+  const { format, scale } = options;
+
+  if (images.length === 1) {
     const single = images[0];
     return {
       outputBytes: single.bytes,

@@ -20,6 +20,7 @@
     <meta name="color-scheme" content="light dark" />
     <meta name="theme-color" content="#0B2EA8" media="(prefers-color-scheme: light)" />
     <meta name="theme-color" content="#10131D" media="(prefers-color-scheme: dark)" />
+    <script src="/theme-init.js" blocking="render"></script>
     <style>
       html, body, #root {
         margin: 0;
@@ -38,17 +39,6 @@
         background-color: #0C0E18;
       }
     </style>
-    <script>
-      (function () {
-        try {
-          var saved = localStorage.getItem('intab.theme');
-          var dark = saved
-            ? saved === 'dark'
-            : Boolean(window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches);
-          document.documentElement.dataset.theme = dark ? 'dark' : 'light';
-        } catch (e) {}
-      })();
-    </script>
 
     <!-- Favicon & Icons -->
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />

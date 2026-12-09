@@ -27,6 +27,8 @@ export default function AppShell({ children, onSwitchToWeb, showAppLayout = true
   const location = useLocation();
   const navigate = useNavigate();
   const { setShowAppLayout } = useShell();
+  const processing = useContext(ProcessingContext);
+  const isProcessingActive = processing?.isProcessing ?? false;
   const isAndroid = getPlatformType() === 'android';
 
   // Dark mode state with persistence in localStorage (permitted by privacy rules)
@@ -131,6 +133,7 @@ export default function AppShell({ children, onSwitchToWeb, showAppLayout = true
     App.addListener('backButton', () => {
       const escapeEvent = new KeyboardEvent('keydown', {
         key: 'Escape',
+        code: 'BrowserBack',
         bubbles: true,
         cancelable: true,
       });
@@ -139,7 +142,9 @@ export default function AppShell({ children, onSwitchToWeb, showAppLayout = true
         return;
       }
 
-      if (!showAppLayout) {
+      if (isProcessingActive && location.pathname.startsWith('/tool/')) {
+        navigate(-1);
+      } else if (!showAppLayout) {
         setShowAppLayout(true);
       } else if (isPaletteOpen) {
         setIsPaletteOpen(false);
@@ -162,7 +167,7 @@ export default function AppShell({ children, onSwitchToWeb, showAppLayout = true
       isMounted = false;
       if (cleanup) cleanup();
     };
-  }, [isPaletteOpen, isDrawerOpen, location.pathname, navigate, showAppLayout, setShowAppLayout]);
+  }, [isPaletteOpen, isDrawerOpen, isProcessingActive, location.pathname, navigate, showAppLayout, setShowAppLayout]);
 
   // Close mobile drawer when route changes during render
   const [prevPathname, setPrevPathname] = useState(location.pathname);
@@ -182,9 +187,7 @@ export default function AppShell({ children, onSwitchToWeb, showAppLayout = true
   const animateMainWrap = !isAndroid || hasNavigatedSinceMount;
   useRouteScrollRestoration(mainScrollRef, { disabled: isViewerPage });
   const viewer = useContext(ViewerContext);
-  const processing = useContext(ProcessingContext);
   const isViewerLoading = viewer?.isLoading ?? false;
-  const isProcessingActive = processing?.isProcessing ?? false;
   const isFullScreenOverlay = isViewerLoading || isProcessingActive;
 
   // Derive page title for breadcrumb

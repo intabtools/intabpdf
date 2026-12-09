@@ -9,6 +9,8 @@ import android.content.pm.ProviderInfo
 import android.net.Uri
 import android.os.Build
 import android.provider.DocumentsContract
+import android.util.Base64
+import androidx.core.content.FileProvider
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.getcapacitor.PluginMethod
@@ -101,6 +103,11 @@ class DocumentSavePluginInstrumentationTest {
             .toSet()
         assertTrue(methods.contains("prepareSaveDestination"))
         assertTrue(methods.contains("writeToDestination"))
+        assertTrue(methods.contains("beginStagedTransfer"))
+        assertTrue(methods.contains("appendStagedChunk"))
+        assertTrue(methods.contains("commitStagedSave"))
+        assertTrue(methods.contains("finalizeStagedShare"))
+        assertTrue(methods.contains("abortStagedTransfer"))
         assertTrue(methods.contains("listRecoveryBackups"))
         assertTrue(methods.contains("exportRecoveryBackup"))
         assertTrue(methods.contains("confirmDeleteRecoveryBackup"))
@@ -448,5 +455,67 @@ class DocumentSavePluginInstrumentationTest {
         assertArrayEquals(orphanPayload, File(providerRootDir, "orphan.bin").readBytes())
         assertTrue(restartedRepo.confirmDeleteRecoveryBackup("rec_android_orphan") is SafDeleteBackupOutcome.Deleted)
         assertFalse(orphanFile.exists())
+    }
+
+    @Test
+    fun stagedChunkedSaveAndShareFileProviderWorkEndToEndOnAndroid() {
+        val (repo, _, _) = newBoundProviderRepo()
+        val shareTmpDir = File(context.cacheDir, "share_tmp_instr_${System.nanoTime()}").apply { mkdirs() }
+        try {
+            val manager = StagedTransferManager(
+                repository = repo,
+                shareTempDir = shareTmpDir,
+                base64Decoder = { chunk -> Base64.decode(chunk, Base64.DEFAULT) },
+            )
+
+            val payload = ByteArray(1024 * 1024 + 513) { i -> ((i * 29 + 11) and 0xff).toByte() }
+            val saveTx = manager.beginTransfer(TransferPurpose.SAVE, payload.size.toLong(), "staged.pdf")
+            val chunkSize = 1024 * 1024
+            var offset = 0
+            var chunkIndex = 0
+            while (offset < payload.size) {
+                val end = minOf(offset + chunkSize, payload.size)
+                val b64 = Base64.encodeToString(payload.copyOfRange(offset, end), Base64.NO_WRAP)
+                manager.appendBase64Chunk(saveTx, chunkIndex, offset.toLong(), b64)
+                offset = end
+                chunkIndex += 1
+            }
+
+            val stagedFile = manager.getVerifiedCompletedFile(saveTx, TransferPurpose.SAVE)
+            val saveOutcome = repo.saveStagedPayload(stagedFile, "staged.pdf", "application/pdf", replaceExisting = false)
+            manager.releaseTransfer(saveTx)
+            assertTrue(saveOutcome is SafSaveOutcome.Success)
+            assertFalse(stagedFile.exists())
+            assertArrayEquals(payload, File(providerRootDir, "InTabPDF/staged.pdf").readBytes())
+
+            // Verify share_tmp target under cacheDir resolves through FileProvider authority
+            val realShareDir = File(context.cacheDir, "share_tmp").apply { mkdirs() }
+            val realShareMgr = StagedTransferManager(
+                repository = repo,
+                shareTempDir = realShareDir,
+                base64Decoder = { chunk -> Base64.decode(chunk, Base64.DEFAULT) },
+            )
+            val shareTx = realShareMgr.beginTransfer(TransferPurpose.SHARE, payload.size.toLong(), "shared-doc.pdf")
+            offset = 0
+            chunkIndex = 0
+            while (offset < payload.size) {
+                val end = minOf(offset + chunkSize, payload.size)
+                val b64 = Base64.encodeToString(payload.copyOfRange(offset, end), Base64.NO_WRAP)
+                realShareMgr.appendBase64Chunk(shareTx, chunkIndex, offset.toLong(), b64)
+                offset = end
+                chunkIndex += 1
+            }
+            val shareFile = realShareMgr.markShareHandedOff(shareTx)
+            val authority = "${context.packageName}.fileprovider"
+            val contentUri = FileProvider.getUriForFile(context, authority, shareFile)
+            assertNotNull(contentUri)
+            context.contentResolver.openInputStream(contentUri)?.use { input ->
+                assertArrayEquals(payload, input.readBytes())
+            }
+            realShareMgr.releaseTransfer(shareTx)
+            assertFalse(shareFile.exists())
+        } finally {
+            shareTmpDir.deleteRecursively()
+        }
     }
 }

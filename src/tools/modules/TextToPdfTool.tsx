@@ -1,5 +1,5 @@
 // Tool module for converting plain text or .txt files into styled PDF documents.
-import { useId, useMemo, useRef, useState } from 'react';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import type { ChangeEvent, DragEvent, ReactNode } from 'react';
 import { AlertCircle, FileText, RotateCcw, Upload } from 'lucide-react';
 import OutputFilenameInput from '../../components/OutputFilenameInput';
@@ -41,6 +41,7 @@ export default function TextToPdfTool({
   stagedFiles,
   optionsState,
   onExecute,
+  onDraftChange,
   isProcessing,
   outputBaseName,
   onOutputBaseNameChange,
@@ -87,6 +88,13 @@ export default function TextToPdfTool({
     optionsState['page-nums'] !== undefined ? optionsState['page-nums'] : true
   );
   const [isDragOver, setIsDragOver] = useState<boolean>(false);
+
+  const hasDraft = text.trim().length > 0 || pageSize !== 'a4' || orientation !== 'portrait' ||
+    marginPreset !== 'normal' || fontFamily !== (optionsState['mono'] ? 'courier' : 'helvetica') ||
+    fontSize !== 11 || lineSpacing !== 1.3 || includePageNumbers !== (optionsState['page-nums'] ?? true);
+  useEffect(() => {
+    onDraftChange?.(hasDraft);
+  }, [hasDraft, onDraftChange]);
 
   const fileInputId = useId();
   const fileInputRef = useRef<HTMLInputElement | null>(null);

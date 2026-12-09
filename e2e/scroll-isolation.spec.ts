@@ -141,6 +141,7 @@ test.describe('Phase 9: Page Scroll Isolation Across WebShell and AppShell', () 
     expect(await page.evaluate(() => document.querySelector('.wscroll')!.scrollTop)).toBeGreaterThan(100);
 
     await page.locator('header.wh a[href="/about"]').click();
+    await page.getByRole('dialog', { name: 'Leave this tool?' }).getByRole('button', { name: 'Leave tool' }).click();
     await page.waitForSelector('.ab', { timeout: 10000 });
     await page.waitForTimeout(100);
     expect(await page.evaluate(() => document.querySelector('.wscroll')!.scrollTop)).toBe(0);

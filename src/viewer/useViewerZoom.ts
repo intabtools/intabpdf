@@ -44,8 +44,8 @@ export function useViewerZoom({
   initialIsFitToWidth = true,
   onZoomChange,
 }: UseViewerZoomOptions): UseViewerZoomResult {
-  const [zoom, setZoomState] = useState(initialZoom);
-  const [isFitToWidth, setIsFitToWidthState] = useState(initialIsFitToWidth);
+  const [zoom, setZoom] = useState(initialZoom);
+  const [isFitToWidth, setIsFitToWidth] = useState(initialIsFitToWidth);
 
   const targetPageSize = pageSizes[0] || DEFAULT_PAGE_SIZE;
   const targetPageWidth = targetPageSize.width;
@@ -62,27 +62,14 @@ export function useViewerZoom({
     onZoomChangeRef.current = onZoomChange;
   }, [onZoomChange]);
 
-  const setZoom = useCallback((zoomOrUpdater: number | ((prev: number) => number)) => {
-    setZoomState((prev) => {
-      const next = typeof zoomOrUpdater === 'function' ? zoomOrUpdater(prev) : zoomOrUpdater;
-      onZoomChangeRef.current?.(next, isFitToWidthRef.current);
-      return next;
-    });
-  }, []);
-
-  const setIsFitToWidth = useCallback((fitOrUpdater: boolean | ((prev: boolean) => boolean)) => {
-    setIsFitToWidthState((prev) => {
-      const next = typeof fitOrUpdater === 'function' ? fitOrUpdater(prev) : fitOrUpdater;
-      onZoomChangeRef.current?.(zoomRef.current, next);
-      return next;
-    });
-  }, []);
-
   useEffect(() => {
+    const zoomChanged = zoom !== zoomRef.current || isFitToWidth !== isFitToWidthRef.current;
     effectiveScaleRef.current = effectiveScale;
     isFitToWidthRef.current = isFitToWidth;
     fitScaleRef.current = fitScale;
     zoomRef.current = zoom;
+    // Persist the committed pair outside React's state updater functions.
+    if (zoomChanged) onZoomChangeRef.current?.(zoom, isFitToWidth);
   }, [effectiveScale, isFitToWidth, fitScale, zoom]);
 
   // Preserve viewport reading position across zoom transitions using page-anchored positioning

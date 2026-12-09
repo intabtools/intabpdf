@@ -5,6 +5,10 @@ export interface ZipEntry {
   bytes: Uint8Array;
 }
 
+export const MAX_ZIP32_ENTRY_COUNT = 0xffff;
+export const MAX_ZIP32_NAME_BYTES = 0xffff;
+export const MAX_ZIP32_UINT32 = 0xffffffff;
+
 // Pre-computed CRC32 lookup table using IEEE 802.3 standard polynomial 0xEDB88320
 const CRC_TABLE = new Uint32Array(256);
 for (let n = 0; n < 256; n++) {
@@ -31,6 +35,12 @@ export function crc32(bytes: Uint8Array): number {
  * Uses storage method 0 (uncompressed), requiring zero third-party dependencies.
  */
 export function createZip(entries: ZipEntry[]): Uint8Array {
+  if (entries.length > MAX_ZIP32_ENTRY_COUNT) {
+    throw new Error(
+      `ZIP archive exceeds maximum ZIP32 entry count (${MAX_ZIP32_ENTRY_COUNT}).`
+    );
+  }
+
   const encoder = new TextEncoder();
   const fileRecords: {
     nameBytes: Uint8Array;
@@ -39,24 +49,54 @@ export function createZip(entries: ZipEntry[]): Uint8Array {
     offset: number;
   }[] = [];
 
-  let totalSize = 0;
+  let centralDirStartOffset = 0;
+  let centralDirSize = 0;
+
   for (const entry of entries) {
     const nameBytes = encoder.encode(entry.name);
+    if (nameBytes.length > MAX_ZIP32_NAME_BYTES) {
+      throw new Error(
+        `ZIP entry filename exceeds maximum ZIP32 length (${MAX_ZIP32_NAME_BYTES} bytes).`
+      );
+    }
+
+    const entrySize = entry.bytes.length;
+    if (!Number.isSafeInteger(entrySize) || entrySize < 0 || entrySize > MAX_ZIP32_UINT32) {
+      throw new Error(
+        `ZIP entry "${entry.name}" exceeds maximum ZIP32 entry size (${MAX_ZIP32_UINT32} bytes).`
+      );
+    }
+
+    const nextLocalOffset = centralDirStartOffset + 30 + nameBytes.length + entrySize;
+    if (nextLocalOffset > MAX_ZIP32_UINT32) {
+      throw new Error(
+        `ZIP archive exceeds maximum ZIP32 central directory offset (${MAX_ZIP32_UINT32} bytes).`
+      );
+    }
+
+    const nextCentralDirSize = centralDirSize + 46 + nameBytes.length;
+    if (nextCentralDirSize > MAX_ZIP32_UINT32) {
+      throw new Error(
+        `ZIP archive exceeds maximum ZIP32 central directory size (${MAX_ZIP32_UINT32} bytes).`
+      );
+    }
+
+    centralDirStartOffset = nextLocalOffset;
+    centralDirSize = nextCentralDirSize;
     fileRecords.push({
       nameBytes,
       bytes: entry.bytes,
-      crc: crc32(entry.bytes),
+      crc: 0,
       offset: 0,
     });
-    totalSize += 30 + nameBytes.length + entry.bytes.length;
   }
 
-  const centralDirStartOffset = totalSize;
-  let centralDirSize = 0;
-  for (const record of fileRecords) {
-    centralDirSize += 46 + record.nameBytes.length;
+  const totalSize = centralDirStartOffset + centralDirSize + 22;
+  if (totalSize > MAX_ZIP32_UINT32) {
+    throw new Error(
+      `ZIP archive exceeds maximum ZIP32 total size (${MAX_ZIP32_UINT32} bytes).`
+    );
   }
-  totalSize += centralDirSize + 22;
 
   const out = new Uint8Array(totalSize);
   const view = new DataView(out.buffer, out.byteOffset, out.byteLength);
@@ -65,6 +105,7 @@ export function createZip(entries: ZipEntry[]): Uint8Array {
   // 1. Write Local File Headers and Data
   for (const record of fileRecords) {
     record.offset = pos;
+    record.crc = crc32(record.bytes);
 
     view.setUint32(pos, 0x04034b50, true); pos += 4; // local header signature
     view.setUint16(pos, 20, true); pos += 2;         // version needed: 2.0

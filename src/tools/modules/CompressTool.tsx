@@ -1,10 +1,9 @@
 // Tool module for compressing PDF documents to target file sizes or quality presets.
-import { useContext, useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
 import type { ReactNode } from 'react';
 import { FileDown, Gauge, Info, Sparkles, Target, Zap } from 'lucide-react';
 import OutputFilenameInput from '../../components/OutputFilenameInput';
 import NoticeBanner from '../../components/NoticeBanner';
-import { ProcessingContext } from '../../components/processingContextDef';
 import type { ToolComponentProps } from '../types';
 import type { CompressionPreset } from '../../core/compress';
 import { analyzePdfDocument } from '../../core/document-analysis';
@@ -31,7 +30,6 @@ export default function CompressTool({
   defaultBaseName,
   outputExtension,
 }: ToolComponentProps): ReactNode {
-  const processing = useContext(ProcessingContext);
   const file = stagedFiles[0];
 
   // Primary mode: 'recommended' | 'smaller' | 'high-quality' | 'target'
@@ -129,7 +127,7 @@ export default function CompressTool({
         : activePresetCard.strategySummary
     );
 
-    await onExecute(async (signal) => {
+    await onExecute(async (signal, updateMessage) => {
       const corePreset: CompressionPreset | undefined =
         mode === 'target'
           ? undefined
@@ -161,7 +159,7 @@ export default function CompressTool({
           stripMetadata: optionsState['strip-meta'] ?? false,
         },
         {
-          updateMessage: processing?.updateMessage,
+          updateMessage,
           onExtraStateChange,
           signal,
         }

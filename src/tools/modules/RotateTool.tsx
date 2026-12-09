@@ -1,9 +1,8 @@
 // Tool module for rotating PDF pages in 90-degree increments.
-import { useContext, useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import type { ReactNode } from 'react';
 import { AlertCircle, CheckCircle2, Info, RotateCw } from 'lucide-react';
 import OutputFilenameInput from '../../components/OutputFilenameInput';
-import { ProcessingContext } from '../../components/processingContextDef';
 import type { ToolComponentProps } from '../types';
 import { parseRotatePageInput } from '../../core/rotate';
 import { getPdfPageCount } from '../../core/split';
@@ -24,7 +23,6 @@ export default function RotateTool({
   defaultBaseName,
   outputExtension,
 }: ToolComponentProps): ReactNode {
-  const processing = useContext(ProcessingContext);
   const [pagesInput, setPagesInput] = useState('');
   const [pageCount, setPageCount] = useState<number | null>(null);
   const [pageError, setPageError] = useState<string | null>(null);
@@ -83,7 +81,7 @@ export default function RotateTool({
   const handleRun = async () => {
     if (!canExecute || stagedFiles.length === 0) return;
 
-    await onExecute(async (signal) => {
+    await onExecute(async (signal, updateMessage) => {
       if (stagedFiles.length === 1) {
         const pageIndices = !allPages && validation ? validation.indices : undefined;
         return await pdfProcessingService.execute(
@@ -103,7 +101,7 @@ export default function RotateTool({
       return await executeBatchOperation({
         actionVerb: 'Rotating',
         stagedFiles,
-        updateMessage: processing?.updateMessage,
+        updateMessage,
         onExtraStateChange,
         signal,
         processFile: async (curFile) => {
