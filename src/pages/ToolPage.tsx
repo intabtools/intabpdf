@@ -1,5 +1,5 @@
 // Screen component for staging files, executing operations, and downloading results for PDF tools.
-import { Suspense, createElement, lazy, useEffect, useMemo, useRef, useState } from 'react';
+import { Suspense, createElement, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { MouseEvent as ReactMouseEvent, ReactNode } from 'react';
 import { useLocation, useNavigate, useParams } from 'react-router-dom';
 import DropZone from '../components/DropZone';
@@ -121,9 +121,9 @@ export default function ToolPage(): ReactNode {
   const resolvedBaseName = customFileName.trim() ? customFileName : defaultBaseName;
   const finalFileName = sanitizeOutputFileName(resolvedBaseName, defaultBaseName, outputExtension);
 
-  const handleExtraStateChange = (key: string, value: unknown) => {
+  const handleExtraStateChange = useCallback((key: string, value: unknown) => {
     setExtraState((prev) => ({ ...prev, [key]: value }));
-  };
+  }, []);
 
   // Lazily load the tool implementation module on demand
   const ToolComponent = tool ? getToolComponent(tool) : null;

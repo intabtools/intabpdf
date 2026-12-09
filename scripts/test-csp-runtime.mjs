@@ -1,3 +1,4 @@
+import assert from 'node:assert/strict';
 import http from 'http';
 import fs from 'fs';
 import path from 'path';
@@ -6,7 +7,9 @@ import { fileURLToPath } from 'url';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
-const distDir = path.resolve(__dirname, '../dist');
+const distDir = process.env.INTABPDF_CSP_DIST
+  ? path.resolve(process.env.INTABPDF_CSP_DIST)
+  : path.resolve(__dirname, '../dist');
 
 // Read headers from dist/_headers
 const headersRaw = fs.readFileSync(path.join(distDir, '_headers'), 'utf-8');
@@ -64,7 +67,7 @@ const server = http.createServer((req, res) => {
   }
 });
 
-await new Promise((resolve) => server.listen(8090, resolve));
+await new Promise((resolve) => server.listen(8090, 'localhost', resolve));
 console.log('Production server listening on http://localhost:8090');
 
 const browser = await chromium.launch({ headless: true });
@@ -74,31 +77,65 @@ const page = await context.newPage();
 const cspViolations = [];
 const consoleErrors = [];
 
-page.on('console', (msg) => {
-  console.log(`[Browser ${msg.type()}]:`, msg.text());
-  if (msg.type() === 'error') {
-    consoleErrors.push(msg.text());
-  }
-});
-
-page.on('pageerror', (err) => {
-  consoleErrors.push(err.message);
-});
-
-// Register securitypolicyviolation listener
-await page.addInitScript(() => {
-  window.addEventListener('securitypolicyviolation', (e) => {
-    window.__cspViolations = window.__cspViolations || [];
-    window.__cspViolations.push({
-      blockedURI: e.blockedURI,
-      violatedDirective: e.violatedDirective,
-      originalPolicy: e.originalPolicy,
-    });
-    console.error('CSP Violation:', e.blockedURI, e.violatedDirective);
+async function monitorPage(page) {
+  page.on('console', (msg) => {
+    console.log(`[Browser ${msg.type()}]:`, msg.text());
+    if (msg.type() === 'error') consoleErrors.push(msg.text());
   });
-});
+  page.on('pageerror', (err) => consoleErrors.push(err.message));
 
-try {
+  await page.exposeFunction('recordCspViolation', (violation) => cspViolations.push(violation));
+  await page.addInitScript(() => {
+    window.addEventListener('securitypolicyviolation', (event) => {
+      void window.recordCspViolation({
+        url: location.href,
+        blockedURI: event.blockedURI,
+        violatedDirective: event.violatedDirective,
+      });
+    });
+  });
+}
+
+async function verifyStartupTheme() {
+  const cases = [
+    { colorScheme: 'light', saved: 'dark', expected: 'dark' },
+    { colorScheme: 'dark', saved: 'light', expected: 'light' },
+    { colorScheme: 'dark', saved: null, expected: 'dark' },
+    { colorScheme: 'light', saved: null, expected: 'light' },
+  ];
+
+  for (const { colorScheme, saved, expected } of cases) {
+    const startupPage = await browser.newPage({ colorScheme });
+    try {
+      await monitorPage(startupPage);
+      if (saved) {
+        await startupPage.addInitScript((theme) => localStorage.setItem('intab.theme', theme), saved);
+      }
+      // Leave the startup script and CSS intact, but keep React from mounting.
+      await startupPage.route('**/assets/*.js', (route) =>
+        route.fulfill({ contentType: 'application/javascript', body: '' })
+      );
+      await startupPage.goto('http://localhost:8090', { waitUntil: 'load' });
+      const startup = await startupPage.evaluate(() => ({
+        theme: document.documentElement.dataset.theme,
+        background: getComputedStyle(document.body).backgroundColor,
+        reactMounted: document.getElementById('root').hasChildNodes(),
+      }));
+      const label = `system ${colorScheme}, saved ${saved ?? 'none'}`;
+      assert.deepEqual(startup, {
+        theme: expected,
+        background: expected === 'dark' ? 'rgb(12, 14, 24)' : 'rgb(242, 244, 250)',
+        reactMounted: false,
+      }, label);
+      console.log(`Startup theme before React: ${label} → ${expected}`);
+    } finally {
+      await startupPage.close();
+    }
+  }
+}
+
+async function verifyWorkflows() {
+  await monitorPage(page);
   console.log('1. Testing Home Page load under CSP...');
   await page.goto('http://localhost:8090', { waitUntil: 'networkidle' });
   const title = await page.title();
@@ -234,10 +271,11 @@ try {
   console.log('   Invalid input correctly rejected with alert:', alertMsg.slice(0, 50));
   fs.unlinkSync(invalidTxtPath);
 
-  // Collect any CSP violations
-  const finalViolations = await page.evaluate(() => window.__cspViolations || []);
-  cspViolations.push(...finalViolations);
+}
 
+try {
+  await verifyStartupTheme();
+  if (!process.argv.includes('--startup-only')) await verifyWorkflows();
 } finally {
   await browser.close();
   server.close();
@@ -258,10 +296,5 @@ if (cspViolations.length > 0) {
   console.error('FAILED: CSP Violations occurred.');
   process.exit(1);
 } else {
-  console.log('\n✅ VERIFICATION PASSED:');
-  console.log('1. All PDF.js workers and processing Web Workers executed without CSP violations.');
-  console.log('2. Canvas rendering and OffscreenCanvas executed cleanly.');
-  console.log('3. Blob URLs for image cards and file downloads functioned properly.');
-  console.log('4. Output PDF and image generation produced valid non-empty files.');
-  console.log('5. Zero CSP violations were triggered during end-to-end workflows.');
+  console.log('CSP runtime verification passed.');
 }

@@ -60,6 +60,12 @@ test.describe('Phase 1 Visual and Functional Verification', () => {
   });
 
   test('PdfToImages: selection indicators and accessibility in light and dark mode', async ({ page }) => {
+    const updateDepthErrors: string[] = [];
+    page.on('console', (message) => {
+      if (/Maximum update depth exceeded/i.test(message.text())) {
+        updateDepthErrors.push(message.text());
+      }
+    });
     await page.goto('/tool/pdf-to-images');
 
     // Stage file
@@ -111,6 +117,7 @@ test.describe('Phase 1 Visual and Functional Verification', () => {
     // Mobile Light Screenshot (375px)
     await page.evaluate(() => document.documentElement.removeAttribute('data-theme'));
     await page.screenshot({ path: path.join(SCRATCH_DIR, 'pdf-to-images-375-light.png') });
+    expect(updateDepthErrors).toEqual([]);
   });
 
   test('OutputFilenameInput: focus ring is visible on focus-within', async ({ page }) => {

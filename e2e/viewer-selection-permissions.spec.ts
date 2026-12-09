@@ -29,6 +29,12 @@ async function buildTestPdfBytes(): Promise<Uint8Array> {
 
 test.describe('Phase 4, 5, 6 & 7: PDF Viewer Selection, Rotation, Copy & Permissions', () => {
   test('aligns text layers on 90/180/270 rotated pages, supports double-click word select, zoom, scroll preservation, Ctrl+A, copy, and share menu', async ({ page, context }) => {
+    const renderUpdateErrors: string[] = [];
+    page.on('console', (message) => {
+      if (/Cannot update a component.*while rendering/i.test(message.text())) {
+        renderUpdateErrors.push(message.text());
+      }
+    });
     await context.grantPermissions(['clipboard-read', 'clipboard-write']);
     const pdfBytes = await buildTestPdfBytes();
 
@@ -284,6 +290,7 @@ test.describe('Phase 4, 5, 6 & 7: PDF Viewer Selection, Rotation, Copy & Permiss
     expect(androidSelection.text).not.toContain('InTab');
     expect(androidSelection.anchorInsidePdf).toBe(true);
     expect(androidSelection.focusInsidePdf).toBe(true);
+    expect(renderUpdateErrors).toEqual([]);
   });
 
   test('enforces PDF PermissionFlag.COPY restriction and resets state cleanly when switching to an unrestricted PDF', async ({ page }) => {
