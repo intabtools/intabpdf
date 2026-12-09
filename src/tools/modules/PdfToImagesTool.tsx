@@ -9,7 +9,7 @@ import { useToast } from '../../hooks/useToast';
 import { getPdfPageCount } from '../../core/split';
 import type { ToolComponentProps } from '../types';
 import { parseImagePageSelection } from './pdfToImages/pageSelection';
-import { renderPdfToImages } from './pdfToImages/renderer';
+import { renderPdfPageImages, renderPdfToImages } from './pdfToImages/renderer';
 import { executeBatchOperation } from '../batchOperation';
 import { getCleanBaseName } from '../filename';
 import {
@@ -148,7 +148,7 @@ export default function PdfToImagesTool({
               targetPages = parsed.pages;
             }
 
-            const result = await renderPdfToImages(curFile.bytes, {
+            const images = await renderPdfPageImages(curFile.bytes, {
               format,
               scale,
               jpegQuality,
@@ -161,10 +161,10 @@ export default function PdfToImagesTool({
               },
             });
 
-            totalImageCount += result.pageCount;
+            totalImageCount += images.length;
             const cleanBase = getCleanBaseName(curFile.name) || 'document';
 
-            return result.images.map((img) => ({
+            return images.map((img) => ({
               name: `${cleanBase}-${img.fileName}`,
               bytes: img.bytes,
             }));

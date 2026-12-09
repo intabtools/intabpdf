@@ -51,10 +51,10 @@ export async function canvasToBytes(
  * Manages memory by disposing canvases and calling page.cleanup() after each rasterization.
  * Supports cancellation via AbortSignal and the active PDF.js renderTask.
  */
-export async function renderPdfToImages(
+export async function renderPdfPageImages(
   pdfBytes: Uint8Array,
   options: PdfToImagesOptions
-): Promise<PdfToImagesResult> {
+): Promise<ConvertedPageImage[]> {
   if (!pdfBytes || pdfBytes.byteLength === 0) {
     throw new Error('No PDF file provided for conversion.');
   }
@@ -195,9 +195,17 @@ export async function renderPdfToImages(
     await destroyPdf(doc);
   }
 
-  const isZip = images.length > 1;
+  return images;
+}
 
-  if (!isZip) {
+export async function renderPdfToImages(
+  pdfBytes: Uint8Array,
+  options: PdfToImagesOptions
+): Promise<PdfToImagesResult> {
+  const images = await renderPdfPageImages(pdfBytes, options);
+  const { format, scale } = options;
+
+  if (images.length === 1) {
     const single = images[0];
     return {
       outputBytes: single.bytes,
