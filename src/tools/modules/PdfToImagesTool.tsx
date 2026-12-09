@@ -1,10 +1,9 @@
 // Tool module for converting PDF pages into PNG or JPEG images.
-import { useContext, useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import type { ReactNode } from 'react';
 import { AlertCircle, CheckCircle2, FileImage, Image as ImageIcon, Info, Layers, Sliders } from 'lucide-react';
 import OutputFilenameInput from '../../components/OutputFilenameInput';
 import SegmentedControl from '../../components/SegmentedControl';
-import { ProcessingContext } from '../../components/processingContextDef';
 import { useToast } from '../../hooks/useToast';
 import { getPdfPageCount } from '../../core/split';
 import type { ToolComponentProps } from '../types';
@@ -33,7 +32,6 @@ export default function PdfToImagesTool({
   const file = stagedFiles[0];
   const isMultiFile = stagedFiles.length > 1;
   const { showToast } = useToast();
-  const processing = useContext(ProcessingContext);
 
   const [pageCount, setPageCount] = useState<number | null>(null);
   const [pageError, setPageError] = useState<string | null>(null);
@@ -101,7 +99,7 @@ export default function PdfToImagesTool({
       return;
     }
 
-    await onExecute(async (signal) => {
+    await onExecute(async (signal, updateMessage) => {
       try {
         if (!isMultiFile) {
           const result = await renderPdfToImages(file.bytes, {
@@ -111,7 +109,7 @@ export default function PdfToImagesTool({
             pages: selectionValidation.pages,
             signal,
             onProgress: (progress) => {
-              processing?.updateMessage?.(
+              updateMessage?.(
                 `Converting page ${progress.current} of ${progress.total} (${progress.percent}%)…`
               );
             },
@@ -131,7 +129,7 @@ export default function PdfToImagesTool({
         const zipBytes = await executeBatchOperation({
           actionVerb: 'Converting',
           stagedFiles,
-          updateMessage: processing?.updateMessage,
+          updateMessage,
           onExtraStateChange,
           signal,
           processFile: async (curFile, fileIndex) => {
@@ -155,7 +153,7 @@ export default function PdfToImagesTool({
               pages: targetPages,
               signal,
               onProgress: (progress) => {
-                processing?.updateMessage?.(
+                updateMessage?.(
                   `[${fileIndex + 1}/${stagedFiles.length}] Converting page ${progress.current} of ${progress.total} (${progress.percent}%)…`
                 );
               },

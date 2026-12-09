@@ -1,9 +1,7 @@
 // Tool module for extracting plain text from a PDF document.
-import { useContext } from 'react';
 import type { ReactNode } from 'react';
 import { FileText } from 'lucide-react';
 import OutputFilenameInput from '../../components/OutputFilenameInput';
-import { ProcessingContext } from '../../components/processingContextDef';
 import type { ToolComponentProps } from '../types';
 import { extractTextFromPdf } from '../../core/extract-text';
 import { executeBatchOperation } from '../batchOperation';
@@ -22,7 +20,6 @@ export default function ExtractTextTool({
   defaultBaseName,
   outputExtension,
 }: ToolComponentProps): ReactNode {
-  const processing = useContext(ProcessingContext);
 
   const toggleOption = (id: string) => {
     onOptionsChange({
@@ -34,7 +31,7 @@ export default function ExtractTextTool({
   const handleRun = async () => {
     if (stagedFiles.length === 0) return;
 
-    await onExecute(async (signal) => {
+    await onExecute(async (signal, updateMessage) => {
       const keepLineBreaks = optionsState['line-breaks'] ?? true;
 
       if (stagedFiles.length === 1) {
@@ -51,7 +48,7 @@ export default function ExtractTextTool({
       const zipBytes = await executeBatchOperation({
         actionVerb: 'Extracting text',
         stagedFiles,
-        updateMessage: processing?.updateMessage,
+        updateMessage,
         onExtraStateChange,
         signal,
         processFile: async (curFile) => {

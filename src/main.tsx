@@ -3,7 +3,6 @@ import { createRoot } from 'react-dom/client';
 import './styles/base.css';
 import './styles/tokens.css';
 import './styles/web.css';
-import App from './App';
 import AppRouter from './platform/AppRouter';
 import { getPlatformType } from './platform';
 
@@ -24,8 +23,6 @@ if (!rootElement) {
 
 createRoot(rootElement).render(
   <StrictMode>
-    <AppRouter>
-      <App />
-    </AppRouter>
+    <AppRouter />
   </StrictMode>,
 );

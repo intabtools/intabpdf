@@ -38,7 +38,8 @@ export interface ToolComponentProps {
   onFilesChange?: (files: StagedFile[]) => void;
   optionsState: Record<string, boolean>;
   onOptionsChange: (options: Record<string, boolean>) => void;
-  onExecute: (runner: (signal: AbortSignal) => Promise<Uint8Array>) => Promise<void>;
+  onExecute: (runner: (signal: AbortSignal, updateMessage?: (message: string) => void) => Promise<Uint8Array>) => Promise<void>;
+  onDraftChange?: (hasDraft: boolean) => void;
   isProcessing: boolean;
   extraState?: Record<string, unknown>;
   onExtraStateChange?: (key: string, value: unknown) => void;

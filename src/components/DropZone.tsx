@@ -13,8 +13,8 @@ interface DropZoneProps {
   ctaText?: string;
   accept?: string;
   multiple?: boolean;
-  onFilesSelected?: (files: OpenedFile[]) => void;
-  onFilesSelectedStart?: (files: FileList | File[]) => void;
+  onFilesSelected?: (files: OpenedFile[], requestId?: number) => void;
+  onFilesSelectedStart?: (files: FileList | File[]) => number | false | void;
   onMultipleRejected?: (count: number) => void;
   onFileRejected?: (message: string) => void;
   className?: string;
@@ -35,41 +35,26 @@ export default function DropZone({
   const [isDragging, setIsDragging] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
-  const processFileList = async (fileList: FileList | File[] | null) => {
-    if (!fileList || fileList.length === 0 || !onFilesSelected) {
+  const processFileList = async (fileList: File[]) => {
+    if (fileList.length === 0 || !onFilesSelected) {
       return;
     }
+    const requestId = onFilesSelectedStart?.(fileList);
+    if (requestId === false) return;
+    const importId = typeof requestId === 'number' ? requestId : undefined;
     // Yield to the event loop so the browser paints the loading screen immediately
     await new Promise((resolve) => setTimeout(resolve, 0));
     const openedFiles: OpenedFile[] = [];
 
-    if (!validateFileSelectionCount(fileList.length, multiple, onMultipleRejected)) {
-      return;
-    }
-
-    try {
-      for (let i = 0; i < fileList.length; i++) {
-        const file = fileList[i];
-        try {
-          const buffer = await file.arrayBuffer();
-          openedFiles.push({
-            name: file.name,
-            bytes: new Uint8Array(buffer),
-          });
-        } catch (err) {
-          console.error(`Failed to read file ${file.name}:`, err);
-        }
+    for (const file of fileList) {
+      try {
+        const buffer = await file.arrayBuffer();
+        openedFiles.push({ name: file.name, bytes: new Uint8Array(buffer) });
+      } catch (err) {
+        console.error(`Failed to read file ${file.name}:`, err);
       }
-
-      if (openedFiles.length > 0) {
-        onFilesSelected(openedFiles);
-      } else {
-        onFilesSelected([]);
-      }
-    } catch (err) {
-      console.error('Failed to process file list:', err);
-      onFilesSelected([]);
     }
+    onFilesSelected(openedFiles, importId);
   };
 
   const handleClick = () => {
@@ -102,7 +87,6 @@ export default function DropZone({
       return;
     }
 
-    onFilesSelectedStart?.(fileArray);
     void processFileList(fileArray);
   };
 
@@ -142,7 +126,6 @@ export default function DropZone({
             return;
           }
 
-          onFilesSelectedStart?.(fileArray);
           void processFileList(fileArray);
         }}
       />

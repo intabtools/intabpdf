@@ -30,7 +30,7 @@ export default function ProcessingLoadingScreen({
     if (typeof window === 'undefined' || !onCancel) return;
 
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
+      if (e.key === 'Escape' && e.code !== 'BrowserBack') {
         e.preventDefault();
         e.stopPropagation();
         handleCancel();
