@@ -560,16 +560,7 @@ export default function SignTool({
             id="sign-page-select"
             value={targetPage}
             onChange={(e) => setTargetPage(e.target.value)}
-            style={{
-              width: '100%',
-              minHeight: '38px',
-              padding: '6px 8px',
-              borderRadius: 'var(--radius-sm)',
-              border: '1px solid var(--border)',
-              background: 'var(--surface)',
-              color: 'var(--text)',
-              fontSize: '12px',
-            }}
+            className="tool-select"
           >
             <option value="last">Last page {pageCount ? `(Page ${pageCount})` : ''}</option>
             <option value="first">First page (Page 1)</option>

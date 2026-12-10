@@ -274,8 +274,13 @@
   transition: background-color 0.15s;
 }
 
-.tc:hover .tci {
-  background: var(--surface);
+.tc .tci {
+  background: transparent;
+}
+
+.tc .tci svg {
+  width: 34px;
+  height: 34px;
 }
 
 /* Features Grid */
@@ -403,7 +408,7 @@
 }
 
 .chip svg {
-  color: var(--accent);
+  color: var(--tool-ink, var(--accent));
 }
 
 /* Embedded Viewer Frame in Web layout */

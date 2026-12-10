@@ -551,6 +551,14 @@ textarea,
   overscroll-behavior: contain;
 }
 
+@media (max-width: 599.98px),
+  (max-width: 899.98px) and (max-height: 479.98px) and (orientation: landscape) {
+  html[data-platform="android"] .sb {
+    width: 77vw;
+    max-width: none;
+  }
+}
+
 .dr .sb {
   transform: translateX(0);
   visibility: visible;
@@ -679,7 +687,7 @@ textarea,
 }
 
 .si.on svg {
-  color: var(--accent);
+  color: var(--tool-ink, var(--accent));
 }
 
 .si.on::before {
@@ -858,9 +866,9 @@ textarea,
   display: flex;
   flex-direction: column;
   align-items: flex-start;
-  gap: 12px;
+  gap: 8px;
   text-align: left;
-  padding: 18px 18px;
+  padding: 15px 18px;
   min-height: 110px;
   border: 0;
   border-right: 1px solid var(--border);
@@ -873,8 +881,8 @@ textarea,
 
 .cell svg {
   color: var(--accent);
-  width: 24px;
-  height: 24px;
+  width: 36px;
+  height: 36px;
   flex-shrink: 0;
 }
 
@@ -1665,12 +1673,12 @@ textarea,
 }
 
 .segmented-control-item.active,
-.segmented-control-item[aria-checked="true"] {
-  background: var(--accent-soft);
-  color: var(--text);
-  font-weight: 600;
-  border-color: var(--accent);
-  box-shadow: 0 0 0 1px var(--accent);
+.segmented-control-item[aria-checked="true"],
+.tp .quality-preset[aria-checked="true"] {
+  background: var(--settings-selected);
+  border-color: var(--settings-selected-border);
+  color: var(--accent);
+  font-weight: 650;
 }
 
 .segmented-control-item:disabled,
@@ -2583,7 +2591,7 @@ html[data-platform="android"] .stb {
     color: var(--accent);
   }
   .sc .sb .si.on svg {
-    color: var(--accent);
+    color: var(--tool-ink, var(--accent));
   }
   .sc .sbt {
     height: 1px;
@@ -2684,6 +2692,26 @@ html[data-platform="android"] .stb {
   }
   .grid {
     grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+  }
+  html:not([data-platform="android"]) .app:not(.web) .grid {
+    grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  }
+  html:not([data-platform="android"]) .app:not(.web) .cell {
+    padding: 20px 22px;
+    gap: 12px;
+    min-height: 132px;
+  }
+  html:not([data-platform="android"]) .app:not(.web) .cell svg {
+    width: 48px;
+    height: 48px;
+  }
+  html:not([data-platform="android"]) .app:not(.web) .cell b {
+    font-size: 16px;
+    line-height: 1.3;
+  }
+  html:not([data-platform="android"]) .app:not(.web) .cell small {
+    font-size: 13.5px;
+    line-height: 1.45;
   }
   .dz {
     padding: 20px 22px;
@@ -2745,7 +2773,7 @@ html[data-platform="android"] .stb {
     color: var(--accent);
   }
   .sc .sb .si.on svg {
-    color: var(--accent);
+    color: var(--tool-ink, var(--accent));
   }
   .sc .sbt {
     height: 1px;
@@ -2847,6 +2875,26 @@ html[data-platform="android"] .stb {
   .grid {
     grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
   }
+  html:not([data-platform="android"]) .app:not(.web) .grid {
+    grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  }
+  html:not([data-platform="android"]) .app:not(.web) .cell {
+    padding: 20px 22px;
+    gap: 12px;
+    min-height: 132px;
+  }
+  html:not([data-platform="android"]) .app:not(.web) .cell svg {
+    width: 48px;
+    height: 48px;
+  }
+  html:not([data-platform="android"]) .app:not(.web) .cell b {
+    font-size: 16px;
+    line-height: 1.3;
+  }
+  html:not([data-platform="android"]) .app:not(.web) .cell small {
+    font-size: 13.5px;
+    line-height: 1.45;
+  }
   .dz {
     padding: 20px 22px;
     border-radius: 16px;
@@ -2858,6 +2906,30 @@ html[data-platform="android"] .stb {
     grid-template-columns: minmax(0, 1fr) 360px;
     gap: 28px;
   }
+  html:not([data-platform="android"]) .app:not(.web) .main:not(.flush) {
+    padding: clamp(8px, 0.56cqi, 16px) clamp(32px, 1.9cqi, 48px) clamp(32px, 1.8cqi, 40px);
+  }
+  html:not([data-platform="android"]) .app:not(.web) .cnt {
+    max-width: clamp(1560px, 88cqi, 2040px);
+  }
+  html:not([data-platform="android"]) .app:not(.web) .sec {
+    font-size: clamp(15px, 0.82cqi, 16px);
+    margin: clamp(26px, 1.4cqi, 30px) 2px clamp(10px, 0.6cqi, 12px);
+  }
+  html:not([data-platform="android"]) .app:not(.web) .grid {
+    grid-template-columns: repeat(auto-fill, minmax(clamp(280px, 14cqi, 320px), 1fr));
+  }
+  html:not([data-platform="android"]) .app:not(.web) .cell {
+    padding: clamp(20px, 1.1cqi, 24px) clamp(22px, 1.2cqi, 26px);
+    gap: clamp(12px, 0.7cqi, 14px);
+    min-height: clamp(132px, 7.2cqi, 152px);
+  }
+  html:not([data-platform="android"]) .app:not(.web) .cell b {
+    font-size: clamp(16px, 0.85cqi, 17px);
+  }
+  html:not([data-platform="android"]) .app:not(.web) .cell small {
+    font-size: clamp(13.5px, 0.72cqi, 14px);
+  }
 }
 
 /* Viewport-level fallback mirroring `@container app (min-width: 1200px)` */
@@ -2865,6 +2937,30 @@ html[data-platform="android"] .stb {
   .tp {
     grid-template-columns: minmax(0, 1fr) 360px;
     gap: 28px;
+  }
+  html:not([data-platform="android"]) .app:not(.web) .main:not(.flush) {
+    padding: clamp(8px, 0.56vw, 16px) clamp(32px, 1.9vw, 48px) clamp(32px, 1.8vw, 40px);
+  }
+  html:not([data-platform="android"]) .app:not(.web) .cnt {
+    max-width: clamp(1560px, 88vw, 2040px);
+  }
+  html:not([data-platform="android"]) .app:not(.web) .sec {
+    font-size: clamp(15px, 0.82vw, 16px);
+    margin: clamp(26px, 1.4vw, 30px) 2px clamp(10px, 0.6vw, 12px);
+  }
+  html:not([data-platform="android"]) .app:not(.web) .grid {
+    grid-template-columns: repeat(auto-fill, minmax(clamp(280px, 14vw, 320px), 1fr));
+  }
+  html:not([data-platform="android"]) .app:not(.web) .cell {
+    padding: clamp(20px, 1.1vw, 24px) clamp(22px, 1.2vw, 26px);
+    gap: clamp(12px, 0.7vw, 14px);
+    min-height: clamp(132px, 7.2vw, 152px);
+  }
+  html:not([data-platform="android"]) .app:not(.web) .cell b {
+    font-size: clamp(16px, 0.85vw, 17px);
+  }
+  html:not([data-platform="android"]) .app:not(.web) .cell small {
+    font-size: clamp(13.5px, 0.72vw, 14px);
   }
 }
 
@@ -3153,5 +3249,326 @@ html[data-platform="android"] *::-webkit-scrollbar {
   .scan-fab.has-idle-motion .scan-fab-glyph,
   .scan-fab.has-idle-motion .scan-fab-beam {
     animation: none;
+  }
+}
+
+/* Tool identity stays within existing icons, icon holders, and empty pickers. */
+svg[data-tool-tone="create"],
+.tool-file-picker:has(svg[data-tool-tone="create"]) {
+  --tool-surface: var(--tool-create-surface);
+  --tool-ink: var(--tool-create-ink);
+}
+
+svg[data-tool-tone="organize"],
+.tool-file-picker:has(svg[data-tool-tone="organize"]) {
+  --tool-surface: var(--tool-organize-surface);
+  --tool-ink: var(--tool-organize-ink);
+}
+
+svg[data-tool-tone="compress"],
+.tool-file-picker:has(svg[data-tool-tone="compress"]) {
+  --tool-surface: var(--tool-compress-surface);
+  --tool-ink: var(--tool-compress-ink);
+}
+
+svg[data-tool-tone="secure"],
+.tool-file-picker:has(svg[data-tool-tone="secure"]) {
+  --tool-surface: var(--tool-secure-surface);
+  --tool-ink: var(--tool-secure-ink);
+}
+
+svg[data-tool-tone="convert"],
+.tool-file-picker:has(svg[data-tool-tone="convert"]) {
+  --tool-surface: var(--tool-convert-surface);
+  --tool-ink: var(--tool-convert-ink);
+}
+
+svg[data-tool-tone] {
+  color: var(--tool-ink);
+}
+
+.dz.tool-file-picker {
+  display: grid;
+  justify-items: center;
+  gap: 14px;
+  width: min(100%, 30rem);
+  margin: 12px auto 0;
+  padding: clamp(18px, 4vw, 28px);
+  text-align: center;
+  background: var(--tool-surface);
+  border: 1px solid color-mix(in srgb, var(--tool-ink) 10%, var(--border));
+}
+
+.dz.tool-file-picker:hover,
+.dz.tool-file-picker.drag {
+  border-color: color-mix(in srgb, var(--tool-ink) 32%, var(--border));
+}
+
+.dz.tool-file-picker.drag {
+  outline: 2px solid var(--tool-ink);
+  outline-offset: 2px;
+}
+
+.tool-file-picker .di {
+  width: auto;
+  height: auto;
+  background: transparent;
+}
+
+.tool-file-picker b {
+  margin-bottom: 4px;
+}
+
+.tool-file-picker .go {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  max-width: 100%;
+  white-space: normal;
+}
+
+.tool-file-picker .dz-drop-hint {
+  display: none;
+  margin-top: 4px;
+}
+
+@media (any-pointer: fine) {
+  .tool-file-picker .dz-drop-hint {
+    display: block;
+  }
+}
+
+@media (min-width: 760px) {
+  .dz.tool-file-picker {
+    grid-template-columns: auto minmax(0, 1fr);
+    column-gap: clamp(16px, 3vw, 30px);
+    row-gap: 10px;
+    justify-items: start;
+    width: min(100%, 38rem);
+    text-align: left;
+  }
+
+  .tool-file-picker .di {
+    grid-row: span 2;
+  }
+
+  .tool-file-picker .di svg {
+    width: 68px;
+    height: 68px;
+  }
+
+  html:not([data-platform="android"]) .app:not(.web) .dz.tool-file-picker {
+    width: min(100%, clamp(660px, 39vw, 880px));
+    padding: clamp(30px, min(1.9vw, 3.2dvh), 44px) clamp(32px, min(2.05vw, 3.6dvh), 48px);
+    column-gap: clamp(28px, min(1.65vw, 2.8dvh), 38px);
+    row-gap: clamp(14px, min(0.8vw, 1.4dvh), 18px);
+    border-radius: clamp(16px, min(0.9vw, 1.6dvh), 20px);
+    border-color: color-mix(in srgb, var(--tool-ink) 14%, var(--border));
+  }
+
+  html:not([data-platform="android"]) .app:not(.web) .tool-file-picker .di {
+    align-self: center;
+  }
+
+  html:not([data-platform="android"]) .app:not(.web) .tool-file-picker .di svg {
+    width: clamp(88px, min(5vw, 8.8dvh), 116px);
+    height: clamp(88px, min(5vw, 8.8dvh), 116px);
+  }
+
+  html:not([data-platform="android"]) .app:not(.web) .tool-file-picker b {
+    font-size: clamp(20px, min(1.12vw, 2dvh), 25px);
+    line-height: 1.25;
+    margin-bottom: 6px;
+    letter-spacing: -0.015em;
+  }
+
+  html:not([data-platform="android"]) .app:not(.web) .tool-file-picker small {
+    display: block;
+    font-size: clamp(14px, min(0.75vw, 1.35dvh), 16px);
+    line-height: 1.45;
+  }
+
+  html:not([data-platform="android"]) .app:not(.web) .tool-file-picker .dz-drop-hint {
+    margin-top: 3px;
+    font-size: clamp(13px, min(0.68vw, 1.2dvh), 14px);
+  }
+
+  html:not([data-platform="android"]) .app:not(.web) .tool-file-picker .go {
+    min-height: clamp(44px, min(2.3vw, 4.2dvh), 48px);
+    padding: clamp(10px, min(0.55vw, 1dvh), 12px) clamp(20px, min(1.15vw, 2dvh), 26px);
+    font-size: clamp(14px, min(0.75vw, 1.35dvh), 15px);
+    border-radius: var(--radius-md);
+    margin-top: 2px;
+  }
+}
+
+.tp :is(select, textarea, input:not([type="file"], [type="hidden"])) {
+  accent-color: var(--button);
+}
+
+.tp :is(select, textarea, input[type="text"], input[type="number"], input[type="password"]):hover:not(:disabled) {
+  border-color: color-mix(in srgb, var(--accent) 42%, var(--border));
+}
+
+.tp :is(select, textarea, input):focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+/* Let a tall upload card grow and scroll in the existing Android workspace. */
+html[data-platform="android"] .main > div:has(> .cnt > .tool-file-picker),
+html[data-platform="android"] .cnt:has(> .tool-file-picker),
+html:not([data-platform="android"]) .app:not(.web) .main > div:has(> .cnt > .tool-file-picker),
+html:not([data-platform="android"]) .app:not(.web) .cnt:has(> .tool-file-picker) {
+  flex: 1 0 auto;
+  display: flex;
+  flex-direction: column;
+}
+
+html[data-platform="android"] .cnt > .tool-file-picker,
+html:not([data-platform="android"]) .app:not(.web) .cnt > .tool-file-picker {
+  margin-block: auto;
+}
+
+html[data-platform="android"] .cnt:has(> .tool-file-picker)::after {
+  content: "";
+  flex: 0 0 clamp(12px, 5dvh, 40px);
+}
+
+html:not([data-platform="android"]) .app:not(.web) .cnt:has(> .tool-file-picker)::after {
+  content: "";
+  flex: 0 0 clamp(16px, 8dvh, 72px);
+}
+
+.tp .quality-preset {
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  color: var(--text);
+}
+
+.tp .quality-preset:hover:not([aria-checked="true"]) {
+  background: var(--surface-hover);
+}
+
+.segmented-control-item:active:not(:disabled),
+.tp .quality-preset:active {
+  background: var(--settings-selected);
+}
+
+.tp select {
+  min-width: 0;
+  max-width: 100%;
+  cursor: pointer;
+  color-scheme: light;
+}
+
+:root[data-theme="dark"] .tp select {
+  color-scheme: dark;
+}
+
+.tp select:disabled {
+  cursor: not-allowed;
+}
+.tool-advanced {
+  margin-block: 8px;
+  border-bottom: 0;
+  padding: 0;
+}
+
+.tool-advanced > summary {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) 36px;
+  align-items: center;
+  gap: 10px;
+  padding: 10px;
+  min-height: 60px;
+  list-style: none;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--accent-soft);
+  color: var(--text);
+  cursor: pointer;
+}
+
+.tool-advanced > summary::-webkit-details-marker {
+  display: none;
+}
+
+.tool-advanced > summary::after,
+.tool-advanced[open] > summary::after {
+  content: none;
+}
+
+.tool-advanced > summary:hover {
+  border-color: var(--accent);
+}
+
+.tool-advanced-icon,
+.tool-advanced-chevron {
+  display: grid;
+  place-items: center;
+  color: var(--accent);
+}
+
+.tool-advanced-copy strong,
+.tool-advanced-copy small {
+  display: block;
+  line-height: 1.35;
+}
+
+.tool-advanced-copy strong {
+  font-size: 13px;
+}
+
+.tool-advanced-copy small {
+  margin-top: 2px;
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.tool-advanced-chevron {
+  width: 36px;
+  height: 36px;
+  border-radius: var(--radius-sm);
+  background: color-mix(in srgb, var(--accent) 12%, var(--accent-soft));
+}
+
+.tool-advanced-chevron svg {
+  transition: transform 140ms ease;
+}
+
+.tool-advanced[open] .tool-advanced-chevron svg {
+  transform: rotate(180deg);
+}
+
+.tool-advanced-body {
+  padding-top: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+
+.tool-advanced > summary:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.tool-select {
+  width: 100%;
+  min-height: 38px;
+  padding: 6px 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background-color: var(--surface);
+  color: var(--text);
+  font: inherit;
+  font-size: 13px;
+}
+
+@media (pointer: coarse) {
+  .tool-select {
+    min-height: 44px;
   }
 }

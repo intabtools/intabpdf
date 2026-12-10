@@ -3,6 +3,7 @@ import { Suspense, createElement, lazy, useCallback, useEffect, useMemo, useRef,
 import type { MouseEvent as ReactMouseEvent, ReactNode } from 'react';
 import { useBlocker, useNavigate, useParams } from 'react-router-dom';
 import DropZone from '../components/DropZone';
+import ToolIcon from '../components/ToolIcon';
 import ModalDialog from '../components/ModalDialog';
 import type { Blocker } from 'react-router-dom';
 
@@ -458,6 +459,10 @@ export default function ToolPage(): ReactNode {
 
       {status === 'idle' && stagedFiles.length === 0 && !isDirectInputTool && (
         <DropZone
+          className="tool-file-picker"
+          artwork={<ToolIcon name={tool.icon} size={56} />}
+          showDropHint
+          ctaText={tool.fileType === 'img' ? 'Choose images' : isSingleFileTool ? 'Choose a PDF' : 'Choose PDFs'}
           title={tool.name}
           subtitle={tool.description}
           multiple={!isSingleFileTool}

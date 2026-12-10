@@ -4,6 +4,7 @@ import type { ReactNode } from 'react';
 import { FileImage, Info } from 'lucide-react';
 import OutputFilenameInput from '../../components/OutputFilenameInput';
 import SegmentedControl from '../../components/SegmentedControl';
+import ToolSettingsDisclosure from '../../components/ToolSettingsDisclosure';
 import type { ToolComponentProps } from '../types';
 import type {
   ImageFit,
@@ -312,8 +313,40 @@ export default function ImagesToPdfTool({
         />
       </div>
 
-      {/* Page Background (active in Contain mode) */}
-      {imageFit === 'contain' && (
+      <ToolSettingsDisclosure
+        title="Advanced image and page settings"
+        description="Set the background, margins, filters and page numbering."
+        icon={<FileImage size={19} />}
+      >
+        {/* Page Background (active in Contain mode) */}
+        {imageFit === 'contain' && (
+          <div
+            className="sw"
+            style={{
+              flexDirection: 'column',
+              alignItems: 'flex-start',
+              gap: '8px',
+              marginTop: '6px',
+            }}
+          >
+            <span id="images-bg-label">
+              Page background
+              <small>Color for margins and unused space</small>
+            </span>
+            <SegmentedControl<PageBackground>
+              ariaLabelledBy="images-bg-label"
+              size="sm"
+              value={backgroundColor}
+              onChange={setBackgroundColor}
+              options={[
+                { value: 'white', label: 'White' },
+                { value: 'black', label: 'Black' },
+              ]}
+            />
+          </div>
+        )}
+
+        {/* Margin Presets */}
         <div
           className="sw"
           style={{
@@ -323,113 +356,87 @@ export default function ImagesToPdfTool({
             marginTop: '6px',
           }}
         >
-          <span id="images-bg-label">
-            Page background
-            <small>Color for margins and unused space</small>
+          <span id="images-margins-label">
+            Page margins
+            <small>Padding around each photo</small>
           </span>
-          <SegmentedControl<PageBackground>
-            ariaLabelledBy="images-bg-label"
+          <SegmentedControl<MarginPreset>
+            ariaLabelledBy="images-margins-label"
             size="sm"
-            value={backgroundColor}
-            onChange={setBackgroundColor}
+            value={margin}
+            onChange={setMargin}
             options={[
-              { value: 'white', label: 'White' },
-              { value: 'black', label: 'Black' },
+              { value: 'none', label: 'None' },
+              { value: 'small', label: 'Small' },
+              { value: 'standard', label: 'Standard' },
             ]}
           />
         </div>
-      )}
 
-      {/* Margin Presets */}
-      <div
-        className="sw"
-        style={{
-          flexDirection: 'column',
-          alignItems: 'flex-start',
-          gap: '8px',
-          marginTop: '6px',
-        }}
-      >
-        <span id="images-margins-label">
-          Page margins
-          <small>Padding around each photo</small>
-        </span>
-        <SegmentedControl<MarginPreset>
-          ariaLabelledBy="images-margins-label"
-          size="sm"
-          value={margin}
-          onChange={setMargin}
-          options={[
-            { value: 'none', label: 'None' },
-            { value: 'small', label: 'Small' },
-            { value: 'standard', label: 'Standard' },
-          ]}
-        />
-      </div>
+        {/* Document Filters */}
+        <div
+          className="sw"
+          style={{
+            flexDirection: 'column',
+            alignItems: 'flex-start',
+            gap: '8px',
+            marginTop: '6px',
+          }}
+        >
+          <span id="images-filter-label">
+            Document filter
+            <small>Enhance readability for notes, receipts, and scans</small>
+          </span>
+          <SegmentedControl<DocumentFilter>
+            ariaLabelledBy="images-filter-label"
+            size="sm"
+            value={filter}
+            onChange={setFilter}
+            options={[
+              { value: 'none', label: 'Original color' },
+              { value: 'grayscale', label: 'Grayscale' },
+              { value: 'clean-bw', label: 'Clean B&W' },
+            ]}
+          />
+        </div>
 
-      {/* Document Filters */}
-      <div
-        className="sw"
-        style={{
-          flexDirection: 'column',
-          alignItems: 'flex-start',
-          gap: '8px',
-          marginTop: '6px',
-        }}
-      >
-        <span id="images-filter-label">
-          Document filter
-          <small>Enhance readability for notes, receipts, and scans</small>
-        </span>
-        <SegmentedControl<DocumentFilter>
-          ariaLabelledBy="images-filter-label"
-          size="sm"
-          value={filter}
-          onChange={setFilter}
-          options={[
-            { value: 'none', label: 'Original color' },
-            { value: 'grayscale', label: 'Grayscale' },
-            { value: 'clean-bw', label: 'Clean B&W' },
-          ]}
-        />
-      </div>
+        {/* Page Numbers Switch */}
+        <div className="sw" style={{ marginTop: '8px' }}>
+          <span>
+            Add page numbers
+            <small>Prints centered page numbers (1 / {fileCount || 'N'}) at the bottom</small>
+          </span>
+          <button
+            type="button"
+            role="switch"
+            aria-checked={addPageNumbers}
+            aria-label="Add page numbers"
+            className={`tg ${addPageNumbers ? 'on' : ''}`}
+            onClick={() => setAddPageNumbers((prev) => !prev)}
+          />
+        </div>
 
-      {/* Page Numbers Switch */}
-      <div className="sw" style={{ marginTop: '8px' }}>
-        <span>
-          Add page numbers
-          <small>Prints centered page numbers (1 / {fileCount || 'N'}) at the bottom</small>
-        </span>
-        <button
-          type="button"
-          role="switch"
-          aria-checked={addPageNumbers}
-          aria-label="Add page numbers"
-          className={`tg ${addPageNumbers ? 'on' : ''}`}
-          onClick={() => setAddPageNumbers((prev) => !prev)}
-        />
-      </div>
-
-      {/* Tool Definition Options (e.g. shrink large photos, disabled by default) */}
-      {tool.options.map((opt) => {
-        const checked = optionsState[opt.id] ?? opt.defaultValue;
-        return (
-          <div key={opt.id} className="sw">
-            <span>
-              {opt.label}
-              <small>{opt.description}</small>
-            </span>
-            <button
-              type="button"
-              role="switch"
-              aria-checked={checked}
-              aria-label={opt.label}
-              className={`tg ${checked ? 'on' : ''}`}
-              onClick={() => toggleOption(opt.id)}
-            />
-          </div>
-        );
-      })}
+        {/* Tool Definition Options (e.g. shrink large photos, disabled by default) */}
+        {tool.options.map((opt) => {
+          const checked = optionsState[opt.id] ?? opt.defaultValue;
+          return (
+            <div key={opt.id} className="sw">
+              <span>
+                {opt.label}
+                <small>{opt.description}</small>
+              </span>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={checked}
+                aria-label={opt.label}
+                className={`tg ${checked ? 'on' : ''}`}
+                onClick={() => toggleOption(opt.id)}
+              />
+            </div>
+          );
+        })}
+      </ToolSettingsDisclosure>
 
       {fileCount > 0 && (
         <div

@@ -5,6 +5,7 @@ import { AlertCircle, FileText, RotateCcw, Upload } from 'lucide-react';
 import OutputFilenameInput from '../../components/OutputFilenameInput';
 import NoticeBanner from '../../components/NoticeBanner';
 import SegmentedControl from '../../components/SegmentedControl';
+import ToolSettingsDisclosure from '../../components/ToolSettingsDisclosure';
 import type { ToolComponentProps } from '../types';
 import type {
   TextFontFamily,
@@ -387,113 +388,101 @@ export default function TextToPdfTool({
           />
         </div>
 
-        {/* Margins */}
-        <div style={{ marginBottom: '10px' }}>
-          <label id="text-margins-label" style={{ fontSize: '13px', fontWeight: 600, display: 'block', marginBottom: '6px' }}>
-            Margins
-          </label>
-          <SegmentedControl<TextMarginPreset>
-            ariaLabelledBy="text-margins-label"
-            size="sm"
-            value={marginPreset}
-            onChange={setMarginPreset}
-            options={[
-              { value: 'compact', label: 'Compact' },
-              { value: 'normal', label: 'Normal' },
-              { value: 'spacious', label: 'Spacious' },
-            ]}
-          />
-        </div>
-
-        {/* Font Family */}
-        <div style={{ marginBottom: '10px' }}>
-          <label id="text-font-label" style={{ fontSize: '13px', fontWeight: 600, display: 'block', marginBottom: '6px' }}>
-            Font
-          </label>
-          <SegmentedControl<TextFontFamily>
-            ariaLabelledBy="text-font-label"
-            size="sm"
-            value={fontFamily}
-            onChange={setFontFamily}
-            options={[
-              { value: 'helvetica', label: 'Sans' },
-              { value: 'times', label: 'Serif' },
-              { value: 'courier', label: 'Mono' },
-            ]}
-          />
-        </div>
-
-        {/* Font Size & Line Spacing */}
-        <div style={{ display: 'flex', gap: '10px' }}>
-          <div style={{ flex: 1 }}>
-            <label htmlFor="text-font-size" style={{ fontSize: '12px', fontWeight: 600, display: 'block', marginBottom: '4px' }}>
-              Size (pt)
+        <ToolSettingsDisclosure
+          title="Advanced text formatting"
+          description="Adjust margins, font, spacing and page numbering."
+          icon={<FileText size={19} />}
+        >
+          {/* Margins */}
+          <div style={{ marginBottom: '10px' }}>
+            <label id="text-margins-label" style={{ fontSize: '13px', fontWeight: 600, display: 'block', marginBottom: '6px' }}>
+              Margins
             </label>
-            <select
-              id="text-font-size"
-              value={fontSize}
-              onChange={(e) => setFontSize(Number(e.target.value))}
-              style={{
-                width: '100%',
-                minHeight: '38px',
-                padding: '6px 8px',
-                borderRadius: 'var(--radius-sm)',
-                border: '1px solid var(--border)',
-                background: 'var(--surface)',
-                color: 'var(--text)',
-                fontSize: '12px',
-              }}
-            >
-              {[9, 10, 11, 12, 14, 16, 18].map((s) => (
-                <option key={s} value={s}>
-                  {s} pt
-                </option>
-              ))}
-            </select>
+            <SegmentedControl<TextMarginPreset>
+              ariaLabelledBy="text-margins-label"
+              size="sm"
+              value={marginPreset}
+              onChange={setMarginPreset}
+              options={[
+                { value: 'compact', label: 'Compact' },
+                { value: 'normal', label: 'Normal' },
+                { value: 'spacious', label: 'Spacious' },
+              ]}
+            />
           </div>
 
-          <div style={{ flex: 1 }}>
-            <label htmlFor="text-line-spacing" style={{ fontSize: '12px', fontWeight: 600, display: 'block', marginBottom: '4px' }}>
-              Spacing
+          {/* Font Family */}
+          <div style={{ marginBottom: '10px' }}>
+            <label id="text-font-label" style={{ fontSize: '13px', fontWeight: 600, display: 'block', marginBottom: '6px' }}>
+              Font
             </label>
-            <select
-              id="text-line-spacing"
-              value={lineSpacing}
-              onChange={(e) => setLineSpacing(Number(e.target.value))}
-              style={{
-                width: '100%',
-                minHeight: '38px',
-                padding: '6px 8px',
-                borderRadius: 'var(--radius-sm)',
-                border: '1px solid var(--border)',
-                background: 'var(--surface)',
-                color: 'var(--text)',
-                fontSize: '12px',
-              }}
-            >
-              <option value={1.15}>1.15 (Tight)</option>
-              <option value={1.3}>1.3 (Normal)</option>
-              <option value={1.5}>1.5 (Relaxed)</option>
-              <option value={2.0}>2.0 (Double)</option>
-            </select>
+            <SegmentedControl<TextFontFamily>
+              ariaLabelledBy="text-font-label"
+              size="sm"
+              value={fontFamily}
+              onChange={setFontFamily}
+              options={[
+                { value: 'helvetica', label: 'Sans' },
+                { value: 'times', label: 'Serif' },
+                { value: 'courier', label: 'Mono' },
+              ]}
+            />
           </div>
-        </div>
 
-        {/* Add Page Numbers Switch */}
-        <div className="sw" style={{ marginTop: '4px' }}>
-          <span>
-            Page numbers
-            <small>Centered at bottom of each page</small>
-          </span>
-          <button
-            type="button"
-            role="switch"
-            aria-checked={includePageNumbers}
-            aria-label="Add page numbers"
-            className={`tg ${includePageNumbers ? 'on' : ''}`}
-            onClick={() => setIncludePageNumbers(!includePageNumbers)}
-          />
-        </div>
+          {/* Font Size & Line Spacing */}
+          <div style={{ display: 'flex', gap: '10px' }}>
+            <div style={{ flex: 1 }}>
+              <label htmlFor="text-font-size" style={{ fontSize: '12px', fontWeight: 600, display: 'block', marginBottom: '4px' }}>
+                Size (pt)
+              </label>
+              <select
+                id="text-font-size"
+                value={fontSize}
+                onChange={(e) => setFontSize(Number(e.target.value))}
+                className="tool-select"
+              >
+                {[9, 10, 11, 12, 14, 16, 18].map((s) => (
+                  <option key={s} value={s}>
+                    {s} pt
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div style={{ flex: 1 }}>
+              <label htmlFor="text-line-spacing" style={{ fontSize: '12px', fontWeight: 600, display: 'block', marginBottom: '4px' }}>
+                Spacing
+              </label>
+              <select
+                id="text-line-spacing"
+                value={lineSpacing}
+                onChange={(e) => setLineSpacing(Number(e.target.value))}
+                className="tool-select"
+              >
+                <option value={1.15}>1.15 (Tight)</option>
+                <option value={1.3}>1.3 (Normal)</option>
+                <option value={1.5}>1.5 (Relaxed)</option>
+                <option value={2.0}>2.0 (Double)</option>
+              </select>
+            </div>
+          </div>
+
+          {/* Add Page Numbers Switch */}
+          <div className="sw" style={{ marginTop: '4px' }}>
+            <span>
+              Page numbers
+              <small>Centered at bottom of each page</small>
+            </span>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={includePageNumbers}
+              aria-label="Add page numbers"
+              className={`tg ${includePageNumbers ? 'on' : ''}`}
+              onClick={() => setIncludePageNumbers(!includePageNumbers)}
+            />
+          </div>
+        </ToolSettingsDisclosure>
 
         {/* Output filename input */}
         <div className="opts-filename">
