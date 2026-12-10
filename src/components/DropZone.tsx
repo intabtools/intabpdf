@@ -18,6 +18,8 @@ interface DropZoneProps {
   onMultipleRejected?: (count: number) => void;
   onFileRejected?: (message: string) => void;
   className?: string;
+  artwork?: ReactNode;
+  showDropHint?: boolean;
 }
 
 export default function DropZone({
@@ -31,6 +33,8 @@ export default function DropZone({
   onMultipleRejected,
   onFileRejected,
   className = '',
+  artwork,
+  showDropHint = false,
 }: DropZoneProps): ReactNode {
   const [isDragging, setIsDragging] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -130,12 +134,15 @@ export default function DropZone({
         }}
       />
       <span className="di">
-        <FileText size={22} />
-        <u><Plus size={11} strokeWidth={2.5} /></u>
+        {artwork ?? <>
+          <FileText size={22} />
+          <u><Plus size={11} strokeWidth={2.5} /></u>
+        </>}
       </span>
       <span className="dt">
         <b>{title}</b>
         <small>{subtitle}</small>
+        {showDropHint && <small className="dz-drop-hint">or drag and drop here</small>}
       </span>
       <span className="go">{ctaText}</span>
     </button>

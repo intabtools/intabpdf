@@ -3,6 +3,8 @@ import type { ReactNode } from 'react';
 export interface SegmentedControlOption<T extends string | number = string> {
   value: T;
   label: ReactNode;
+  icon?: ReactNode;
+  description?: ReactNode;
   ariaLabel?: string;
   disabled?: boolean;
   title?: string;

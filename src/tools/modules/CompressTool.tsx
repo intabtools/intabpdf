@@ -232,205 +232,31 @@ export default function CompressTool({
       <div
         role="tablist"
         aria-label="Compression preset modes"
-        style={{
-          display: 'grid',
-          gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 105px), 1fr))',
-          gap: '6px',
-          background: 'var(--surface-2)',
-          padding: '4px',
-          borderRadius: 'var(--radius-md)',
-          marginBottom: '14px',
-          width: '100%',
-          boxSizing: 'border-box',
-        }}
+        className="compress-mode-grid"
       >
-        <button
-          type="button"
-          role="tab"
-          aria-selected={mode === 'recommended'}
-          onClick={() => setMode('recommended')}
-          style={{
-            padding: '8px 6px',
-            fontSize: '12px',
-            fontWeight: mode === 'recommended' ? 600 : 500,
-            borderRadius: 'var(--radius-sm)',
-            border: 0,
-            cursor: 'pointer',
-            background: mode === 'recommended' ? 'var(--background)' : 'transparent',
-            color: mode === 'recommended' ? 'var(--text)' : 'var(--text-muted)',
-            boxShadow: mode === 'recommended' ? '0 1px 3px rgba(0,0,0,0.1)' : 'none',
-            display: 'flex',
-            flexDirection: 'column',
-            alignItems: 'center',
-            justifyContent: 'center',
-            gap: '3px',
-            minHeight: '44px',
-            minWidth: 0,
-            boxSizing: 'border-box',
-            transition: 'all 0.12s',
-          }}
-        >
-          <div style={{ display: 'flex', alignItems: 'center', gap: '4px', minWidth: 0, maxWidth: '100%' }}>
-            <Gauge size={13} style={{ flexShrink: 0 }} />
-            <span style={{ minWidth: 0, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>Recommended</span>
-          </div>
-          <span
-            style={{
-              fontSize: '10px',
-              opacity: mode === 'recommended' ? 0.9 : 0.7,
-              textTransform: 'uppercase',
-              letterSpacing: '0.04em',
-              minWidth: 0,
-              whiteSpace: 'nowrap',
-              overflow: 'hidden',
-              textOverflow: 'ellipsis',
-              maxWidth: '100%',
-            }}
+        {(
+          [
+            { id: 'recommended', label: 'Recommended', badge: 'Balanced', icon: <Gauge size={14} style={{ flexShrink: 0 }} /> },
+            { id: 'smaller', label: 'Smaller file', badge: 'Smallest', icon: <Zap size={14} style={{ flexShrink: 0 }} /> },
+            { id: 'high-quality', label: 'High quality', badge: 'Fidelity', icon: <Sparkles size={14} style={{ flexShrink: 0 }} /> },
+            { id: 'target', label: 'Target size', badge: 'Custom', icon: <Target size={14} style={{ flexShrink: 0 }} /> },
+          ] as const
+        ).map((item) => (
+          <button
+            key={item.id}
+            type="button"
+            role="tab"
+            aria-selected={mode === item.id}
+            className="compress-mode-card"
+            onClick={() => setMode(item.id)}
           >
-            Balanced
-          </span>
-        </button>
-
-        <button
-          type="button"
-          role="tab"
-          aria-selected={mode === 'smaller'}
-          onClick={() => setMode('smaller')}
-          style={{
-            padding: '8px 6px',
-            fontSize: '12px',
-            fontWeight: mode === 'smaller' ? 600 : 500,
-            borderRadius: 'var(--radius-sm)',
-            border: 0,
-            cursor: 'pointer',
-            background: mode === 'smaller' ? 'var(--background)' : 'transparent',
-            color: mode === 'smaller' ? 'var(--text)' : 'var(--text-muted)',
-            boxShadow: mode === 'smaller' ? '0 1px 3px rgba(0,0,0,0.1)' : 'none',
-            display: 'flex',
-            flexDirection: 'column',
-            alignItems: 'center',
-            justifyContent: 'center',
-            gap: '3px',
-            minHeight: '44px',
-            minWidth: 0,
-            boxSizing: 'border-box',
-            transition: 'all 0.12s',
-          }}
-        >
-          <div style={{ display: 'flex', alignItems: 'center', gap: '4px', minWidth: 0, maxWidth: '100%' }}>
-            <Zap size={13} style={{ flexShrink: 0 }} />
-            <span style={{ minWidth: 0, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>Smaller file</span>
-          </div>
-          <span
-            style={{
-              fontSize: '10px',
-              opacity: mode === 'smaller' ? 0.9 : 0.7,
-              textTransform: 'uppercase',
-              letterSpacing: '0.04em',
-              minWidth: 0,
-              whiteSpace: 'nowrap',
-              overflow: 'hidden',
-              textOverflow: 'ellipsis',
-              maxWidth: '100%',
-            }}
-          >
-            Smallest
-          </span>
-        </button>
-
-        <button
-          type="button"
-          role="tab"
-          aria-selected={mode === 'high-quality'}
-          onClick={() => setMode('high-quality')}
-          style={{
-            padding: '8px 6px',
-            fontSize: '12px',
-            fontWeight: mode === 'high-quality' ? 600 : 500,
-            borderRadius: 'var(--radius-sm)',
-            border: 0,
-            cursor: 'pointer',
-            background: mode === 'high-quality' ? 'var(--background)' : 'transparent',
-            color: mode === 'high-quality' ? 'var(--text)' : 'var(--text-muted)',
-            boxShadow: mode === 'high-quality' ? '0 1px 3px rgba(0,0,0,0.1)' : 'none',
-            display: 'flex',
-            flexDirection: 'column',
-            alignItems: 'center',
-            justifyContent: 'center',
-            gap: '3px',
-            minHeight: '44px',
-            minWidth: 0,
-            boxSizing: 'border-box',
-            transition: 'all 0.12s',
-          }}
-        >
-          <div style={{ display: 'flex', alignItems: 'center', gap: '4px', minWidth: 0, maxWidth: '100%' }}>
-            <Sparkles size={13} style={{ flexShrink: 0 }} />
-            <span style={{ minWidth: 0, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>High quality</span>
-          </div>
-          <span
-            style={{
-              fontSize: '10px',
-              opacity: mode === 'high-quality' ? 0.9 : 0.7,
-              textTransform: 'uppercase',
-              letterSpacing: '0.04em',
-              minWidth: 0,
-              whiteSpace: 'nowrap',
-              overflow: 'hidden',
-              textOverflow: 'ellipsis',
-              maxWidth: '100%',
-            }}
-          >
-            Fidelity
-          </span>
-        </button>
-
-        <button
-          type="button"
-          role="tab"
-          aria-selected={mode === 'target'}
-          onClick={() => setMode('target')}
-          style={{
-            padding: '8px 6px',
-            fontSize: '12px',
-            fontWeight: mode === 'target' ? 600 : 500,
-            borderRadius: 'var(--radius-sm)',
-            border: 0,
-            cursor: 'pointer',
-            background: mode === 'target' ? 'var(--background)' : 'transparent',
-            color: mode === 'target' ? 'var(--text)' : 'var(--text-muted)',
-            boxShadow: mode === 'target' ? '0 1px 3px rgba(0,0,0,0.1)' : 'none',
-            display: 'flex',
-            flexDirection: 'column',
-            alignItems: 'center',
-            justifyContent: 'center',
-            gap: '3px',
-            minHeight: '44px',
-            minWidth: 0,
-            boxSizing: 'border-box',
-            transition: 'all 0.12s',
-          }}
-        >
-          <div style={{ display: 'flex', alignItems: 'center', gap: '4px', minWidth: 0, maxWidth: '100%' }}>
-            <Target size={13} style={{ flexShrink: 0 }} />
-            <span style={{ minWidth: 0, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>Target size</span>
-          </div>
-          <span
-            style={{
-              fontSize: '10px',
-              opacity: mode === 'target' ? 0.9 : 0.7,
-              textTransform: 'uppercase',
-              letterSpacing: '0.04em',
-              minWidth: 0,
-              whiteSpace: 'nowrap',
-              overflow: 'hidden',
-              textOverflow: 'ellipsis',
-              maxWidth: '100%',
-            }}
-          >
-            Custom
-          </span>
-        </button>
+            <div className="compress-mode-title">
+              {item.icon}
+              <span>{item.label}</span>
+            </div>
+            <span className="compress-mode-badge">{item.badge}</span>
+          </button>
+        ))}
       </div>
 
       {/* Target Size Configuration Mode */}

@@ -296,6 +296,7 @@ test.describe('Phase 3: PasswordInput Shared Component Verification', () => {
     const fileInputProtect = page.locator('input[type="file"]').first();
     await fileInputProtect.setInputFiles(samplePdf);
 
+    await page.locator('summary', { hasText: 'Encryption and permissions' }).click();
     const algoGroup = page.getByRole('radiogroup', { name: 'Encryption Algorithm' });
     await algoGroup.scrollIntoViewIfNeeded();
     const aesRadio = page.getByRole('radio', { name: 'AES-256 (Modern)' });

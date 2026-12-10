@@ -1,9 +1,10 @@
 // Tool module for converting image files (JPEG, PNG, WebP) to a single PDF document.
 import { useMemo, useState } from 'react';
 import type { ReactNode } from 'react';
-import { FileImage, Info } from 'lucide-react';
+import { FileImage, Info, RectangleHorizontal, RectangleVertical, Sparkles } from 'lucide-react';
 import OutputFilenameInput from '../../components/OutputFilenameInput';
 import SegmentedControl from '../../components/SegmentedControl';
+import ToolSettingsDisclosure from '../../components/ToolSettingsDisclosure';
 import type { ToolComponentProps } from '../types';
 import type {
   ImageFit,
@@ -278,9 +279,9 @@ export default function ImagesToPdfTool({
             value={orientation}
             onChange={setOrientation}
             options={[
-              { value: 'portrait', label: 'Portrait' },
-              { value: 'landscape', label: 'Landscape' },
-              { value: 'auto', label: `Auto (${resolvedAutoOrientation})` },
+              { value: 'portrait', label: 'Portrait', icon: <RectangleVertical size={14} /> },
+              { value: 'landscape', label: 'Landscape', icon: <RectangleHorizontal size={14} /> },
+              { value: 'auto', label: `Auto (${resolvedAutoOrientation})`, icon: <Sparkles size={13} /> },
             ]}
           />
         </div>
@@ -303,17 +304,79 @@ export default function ImagesToPdfTool({
         <SegmentedControl<ImageFit>
           ariaLabelledBy="images-fit-label"
           size="sm"
+          variant="cards"
           value={imageFit}
           onChange={setImageFit}
           options={[
-            { value: 'contain', label: 'Contain (Full photo)' },
-            { value: 'cover', label: 'Cover (Fill page)' },
+            {
+              value: 'contain',
+              label: 'Contain',
+              description: 'Full photo',
+              ariaLabel: 'Contain (Full photo)',
+              icon: (
+                <svg width="22" height="22" viewBox="0 0 22 22" fill="none" stroke="currentColor" strokeWidth="1.6">
+                  <rect x="2.5" y="2.5" width="17" height="17" rx="3" strokeOpacity="0.45" />
+                  <rect x="5.5" y="6" width="11" height="10" rx="1.5" fill="currentColor" fillOpacity="0.16" />
+                </svg>
+              ),
+            },
+            {
+              value: 'cover',
+              label: 'Cover',
+              description: 'Fill page',
+              ariaLabel: 'Cover (Fill page)',
+              icon: (
+                <svg width="22" height="22" viewBox="0 0 22 22" fill="none" stroke="currentColor" strokeWidth="1.6">
+                  <rect x="2.5" y="2.5" width="17" height="17" rx="3" fill="currentColor" fillOpacity="0.18" />
+                  <path d="M7 14l2.8-3 2.4 2.4 2-2.2L16.5 14" strokeLinecap="round" strokeLinejoin="round" />
+                </svg>
+              ),
+            },
           ]}
         />
       </div>
 
-      {/* Page Background (active in Contain mode) */}
-      {imageFit === 'contain' && (
+      <ToolSettingsDisclosure
+        title="Advanced image and page settings"
+        description="Set the background, margins, filters and page numbering."
+      >
+        {/* Page Background (active in Contain mode) */}
+        {imageFit === 'contain' && (
+          <div
+            className="sw"
+            style={{
+              flexDirection: 'column',
+              alignItems: 'flex-start',
+              gap: '8px',
+              marginTop: '6px',
+            }}
+          >
+            <span id="images-bg-label">
+              Page background
+              <small>Color for margins and unused space</small>
+            </span>
+            <SegmentedControl<PageBackground>
+              ariaLabelledBy="images-bg-label"
+              size="sm"
+              value={backgroundColor}
+              onChange={setBackgroundColor}
+              options={[
+                {
+                  value: 'white',
+                  label: 'White',
+                  icon: <span className="bg-swatch" style={{ background: '#ffffff' }} />,
+                },
+                {
+                  value: 'black',
+                  label: 'Black',
+                  icon: <span className="bg-swatch" style={{ background: '#141824' }} />,
+                },
+              ]}
+            />
+          </div>
+        )}
+
+        {/* Margin Presets */}
         <div
           className="sw"
           style={{
@@ -323,113 +386,87 @@ export default function ImagesToPdfTool({
             marginTop: '6px',
           }}
         >
-          <span id="images-bg-label">
-            Page background
-            <small>Color for margins and unused space</small>
+          <span id="images-margins-label">
+            Page margins
+            <small>Padding around each photo</small>
           </span>
-          <SegmentedControl<PageBackground>
-            ariaLabelledBy="images-bg-label"
+          <SegmentedControl<MarginPreset>
+            ariaLabelledBy="images-margins-label"
             size="sm"
-            value={backgroundColor}
-            onChange={setBackgroundColor}
+            value={margin}
+            onChange={setMargin}
             options={[
-              { value: 'white', label: 'White' },
-              { value: 'black', label: 'Black' },
+              { value: 'none', label: 'None' },
+              { value: 'small', label: 'Small' },
+              { value: 'standard', label: 'Standard' },
             ]}
           />
         </div>
-      )}
 
-      {/* Margin Presets */}
-      <div
-        className="sw"
-        style={{
-          flexDirection: 'column',
-          alignItems: 'flex-start',
-          gap: '8px',
-          marginTop: '6px',
-        }}
-      >
-        <span id="images-margins-label">
-          Page margins
-          <small>Padding around each photo</small>
-        </span>
-        <SegmentedControl<MarginPreset>
-          ariaLabelledBy="images-margins-label"
-          size="sm"
-          value={margin}
-          onChange={setMargin}
-          options={[
-            { value: 'none', label: 'None' },
-            { value: 'small', label: 'Small' },
-            { value: 'standard', label: 'Standard' },
-          ]}
-        />
-      </div>
+        {/* Document Filters */}
+        <div
+          className="sw"
+          style={{
+            flexDirection: 'column',
+            alignItems: 'flex-start',
+            gap: '8px',
+            marginTop: '6px',
+          }}
+        >
+          <span id="images-filter-label">
+            Document filter
+            <small>Enhance readability for notes, receipts, and scans</small>
+          </span>
+          <SegmentedControl<DocumentFilter>
+            ariaLabelledBy="images-filter-label"
+            size="sm"
+            value={filter}
+            onChange={setFilter}
+            options={[
+              { value: 'none', label: 'Original color' },
+              { value: 'grayscale', label: 'Grayscale' },
+              { value: 'clean-bw', label: 'Clean B&W' },
+            ]}
+          />
+        </div>
 
-      {/* Document Filters */}
-      <div
-        className="sw"
-        style={{
-          flexDirection: 'column',
-          alignItems: 'flex-start',
-          gap: '8px',
-          marginTop: '6px',
-        }}
-      >
-        <span id="images-filter-label">
-          Document filter
-          <small>Enhance readability for notes, receipts, and scans</small>
-        </span>
-        <SegmentedControl<DocumentFilter>
-          ariaLabelledBy="images-filter-label"
-          size="sm"
-          value={filter}
-          onChange={setFilter}
-          options={[
-            { value: 'none', label: 'Original color' },
-            { value: 'grayscale', label: 'Grayscale' },
-            { value: 'clean-bw', label: 'Clean B&W' },
-          ]}
-        />
-      </div>
+        {/* Page Numbers Switch */}
+        <div className="sw" style={{ marginTop: '8px' }}>
+          <span>
+            Add page numbers
+            <small>Prints centered page numbers (1 / {fileCount || 'N'}) at the bottom</small>
+          </span>
+          <button
+            type="button"
+            role="switch"
+            aria-checked={addPageNumbers}
+            aria-label="Add page numbers"
+            className={`tg ${addPageNumbers ? 'on' : ''}`}
+            onClick={() => setAddPageNumbers((prev) => !prev)}
+          />
+        </div>
 
-      {/* Page Numbers Switch */}
-      <div className="sw" style={{ marginTop: '8px' }}>
-        <span>
-          Add page numbers
-          <small>Prints centered page numbers (1 / {fileCount || 'N'}) at the bottom</small>
-        </span>
-        <button
-          type="button"
-          role="switch"
-          aria-checked={addPageNumbers}
-          aria-label="Add page numbers"
-          className={`tg ${addPageNumbers ? 'on' : ''}`}
-          onClick={() => setAddPageNumbers((prev) => !prev)}
-        />
-      </div>
-
-      {/* Tool Definition Options (e.g. shrink large photos, disabled by default) */}
-      {tool.options.map((opt) => {
-        const checked = optionsState[opt.id] ?? opt.defaultValue;
-        return (
-          <div key={opt.id} className="sw">
-            <span>
-              {opt.label}
-              <small>{opt.description}</small>
-            </span>
-            <button
-              type="button"
-              role="switch"
-              aria-checked={checked}
-              aria-label={opt.label}
-              className={`tg ${checked ? 'on' : ''}`}
-              onClick={() => toggleOption(opt.id)}
-            />
-          </div>
-        );
-      })}
+        {/* Tool Definition Options (e.g. shrink large photos, disabled by default) */}
+        {tool.options.map((opt) => {
+          const checked = optionsState[opt.id] ?? opt.defaultValue;
+          return (
+            <div key={opt.id} className="sw">
+              <span>
+                {opt.label}
+                <small>{opt.description}</small>
+              </span>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={checked}
+                aria-label={opt.label}
+                className={`tg ${checked ? 'on' : ''}`}
+                onClick={() => toggleOption(opt.id)}
+              />
+            </div>
+          );
+        })}
+      </ToolSettingsDisclosure>
 
       {fileCount > 0 && (
         <div

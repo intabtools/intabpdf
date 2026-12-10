@@ -1,10 +1,11 @@
 // Tool module for stamping a visual signature and optional date onto a PDF document.
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { ChangeEvent, MouseEvent as ReactMouseEvent, ReactNode, TouchEvent as ReactTouchEvent } from 'react';
-import { AlertCircle, Calendar, Check, Edit3, Image, RotateCcw, Type } from 'lucide-react';
+import { AlertCircle, Calendar, Check, Edit3, FileText, Image, RotateCcw, Type } from 'lucide-react';
 import OutputFilenameInput from '../../components/OutputFilenameInput';
 import NoticeBanner from '../../components/NoticeBanner';
 import SegmentedControl from '../../components/SegmentedControl';
+import SelectField from '../../components/SelectField';
 import type { ToolComponentProps } from '../types';
 import { getPdfPageCount } from '../../core/split';
 import type { SignaturePosition, SignOptions } from '../../core/sign';
@@ -292,7 +293,8 @@ export default function SignTool({
           <div
             role="tablist"
             aria-label="Signature creation modes"
-            style={{ display: 'flex', gap: '4px', flexWrap: 'wrap' }}
+            className="segmented-control sm"
+            style={{ width: 'auto' }}
             onKeyDown={(e) => {
               const modes: SignatureMode[] = ['draw', 'type', 'upload'];
               const idx = modes.indexOf(mode);
@@ -323,10 +325,10 @@ export default function SignTool({
               aria-selected={mode === 'draw'}
               aria-controls="sign-panel-draw"
               tabIndex={mode === 'draw' ? 0 : -1}
-              className={`btn btn-secondary sm ${mode === 'draw' ? 'active' : ''}`}
+              className={`segmented-control-item ${mode === 'draw' ? 'active' : ''}`}
               onClick={() => setMode('draw')}
             >
-              <Edit3 size={12} />
+              <Edit3 size={13} aria-hidden="true" />
               Draw
             </button>
             <button
@@ -339,10 +341,10 @@ export default function SignTool({
               aria-selected={mode === 'type'}
               aria-controls="sign-panel-type"
               tabIndex={mode === 'type' ? 0 : -1}
-              className={`btn btn-secondary sm ${mode === 'type' ? 'active' : ''}`}
+              className={`segmented-control-item ${mode === 'type' ? 'active' : ''}`}
               onClick={() => setMode('type')}
             >
-              <Type size={12} />
+              <Type size={13} aria-hidden="true" />
               Type
             </button>
             <button
@@ -355,10 +357,10 @@ export default function SignTool({
               aria-selected={mode === 'upload'}
               aria-controls="sign-panel-upload"
               tabIndex={mode === 'upload' ? 0 : -1}
-              className={`btn btn-secondary sm ${mode === 'upload' ? 'active' : ''}`}
+              className={`segmented-control-item ${mode === 'upload' ? 'active' : ''}`}
               onClick={() => setMode('upload')}
             >
-              <Image size={12} />
+              <Image size={13} aria-hidden="true" />
               Upload
             </button>
           </div>
@@ -556,30 +558,22 @@ export default function SignTool({
           <label htmlFor="sign-page-select" style={{ fontSize: '13px', fontWeight: 600, display: 'block', marginBottom: '6px' }}>
             Sign Page
           </label>
-          <select
+          <SelectField<string>
             id="sign-page-select"
             value={targetPage}
-            onChange={(e) => setTargetPage(e.target.value)}
-            style={{
-              width: '100%',
-              minHeight: '38px',
-              padding: '6px 8px',
-              borderRadius: 'var(--radius-sm)',
-              border: '1px solid var(--border)',
-              background: 'var(--surface)',
-              color: 'var(--text)',
-              fontSize: '12px',
-            }}
-          >
-            <option value="last">Last page {pageCount ? `(Page ${pageCount})` : ''}</option>
-            <option value="first">First page (Page 1)</option>
-            {pageCount && pageCount > 2 &&
-              Array.from({ length: pageCount - 2 }, (_, i) => i + 2).map((p) => (
-                <option key={p} value={String(p)}>
-                  Page {p}
-                </option>
-              ))}
-          </select>
+            onChange={setTargetPage}
+            icon={<FileText size={15} />}
+            options={[
+              { value: 'last', label: pageCount ? `Last page (Page ${pageCount})` : 'Last page' },
+              { value: 'first', label: 'First page (Page 1)' },
+              ...(pageCount && pageCount > 2
+                ? Array.from({ length: pageCount - 2 }, (_, i) => ({
+                    value: String(i + 2),
+                    label: `Page ${i + 2}`,
+                  }))
+                : []),
+            ]}
+          />
         </div>
 
         {/* Position Preset */}
@@ -590,14 +584,51 @@ export default function SignTool({
           <SegmentedControl<SignaturePosition>
             ariaLabelledBy="sign-position-label"
             size="sm"
+            variant="cards"
             columns={2}
             value={position}
             onChange={setPosition}
             options={[
-              { value: 'bottom-right', label: 'Bottom Right' },
-              { value: 'bottom-left', label: 'Bottom Left' },
-              { value: 'bottom-center', label: 'Bottom Center' },
-              { value: 'top-right', label: 'Top Right' },
+              {
+                value: 'bottom-right',
+                label: 'Bottom Right',
+                icon: (
+                  <svg width="20" height="22" viewBox="0 0 20 22" fill="none" stroke="currentColor" strokeWidth="1.5">
+                    <rect x="2" y="1.5" width="16" height="19" rx="2.5" strokeOpacity="0.45" />
+                    <rect x="10" y="14" width="5.5" height="3.5" rx="1" fill="currentColor" stroke="none" />
+                  </svg>
+                ),
+              },
+              {
+                value: 'bottom-left',
+                label: 'Bottom Left',
+                icon: (
+                  <svg width="20" height="22" viewBox="0 0 20 22" fill="none" stroke="currentColor" strokeWidth="1.5">
+                    <rect x="2" y="1.5" width="16" height="19" rx="2.5" strokeOpacity="0.45" />
+                    <rect x="4.5" y="14" width="5.5" height="3.5" rx="1" fill="currentColor" stroke="none" />
+                  </svg>
+                ),
+              },
+              {
+                value: 'bottom-center',
+                label: 'Bottom Center',
+                icon: (
+                  <svg width="20" height="22" viewBox="0 0 20 22" fill="none" stroke="currentColor" strokeWidth="1.5">
+                    <rect x="2" y="1.5" width="16" height="19" rx="2.5" strokeOpacity="0.45" />
+                    <rect x="6.75" y="14" width="6.5" height="3.5" rx="1" fill="currentColor" stroke="none" />
+                  </svg>
+                ),
+              },
+              {
+                value: 'top-right',
+                label: 'Top Right',
+                icon: (
+                  <svg width="20" height="22" viewBox="0 0 20 22" fill="none" stroke="currentColor" strokeWidth="1.5">
+                    <rect x="2" y="1.5" width="16" height="19" rx="2.5" strokeOpacity="0.45" />
+                    <rect x="10" y="4.5" width="5.5" height="3.5" rx="1" fill="currentColor" stroke="none" />
+                  </svg>
+                ),
+              },
             ]}
           />
         </div>

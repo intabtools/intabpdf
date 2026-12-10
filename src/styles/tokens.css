@@ -14,6 +14,23 @@
   --text-muted: #5A6180;
   --border: #D9DDEC;
 
+  --settings-track: #F5F6FB;
+  --settings-card: #FFFFFF;
+  --settings-selected: #ECE9FE;
+  --settings-selected-border: #B3B0E8;
+
+  /* Tool identity */
+  --tool-create-surface: #E4EBFC;
+  --tool-create-ink: #2856B3;
+  --tool-organize-surface: #EAE3F8;
+  --tool-organize-ink: #7046B0;
+  --tool-compress-surface: #E0F1E6;
+  --tool-compress-ink: #287B50;
+  --tool-secure-surface: #DFF1F4;
+  --tool-secure-ink: #24798A;
+  --tool-convert-surface: #FBEADD;
+  --tool-convert-ink: #AD632C;
+
   /* accent and buttons */
   --accent: #0B2EA8;
   --button: #0B2EA8;
@@ -75,6 +92,22 @@
 }
 
 :root[data-theme="dark"] {
+  --settings-track: #181D2B;
+  --settings-card: #191F31;
+  --settings-selected: #2B3358;
+  --settings-selected-border: #5C6BB3;
+
+  --tool-create-surface: #1C2A47;
+  --tool-create-ink: #A7BFFF;
+  --tool-organize-surface: #302447;
+  --tool-organize-ink: #CCAFF7;
+  --tool-compress-surface: #18362A;
+  --tool-compress-ink: #92DCB3;
+  --tool-secure-surface: #153440;
+  --tool-secure-ink: #93D7E1;
+  --tool-convert-surface: #3A281F;
+  --tool-convert-ink: #F4BB90;
+
   --header: #141826;
   --background: #0C0E18;
   --surface: #141824;

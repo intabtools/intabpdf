@@ -16,6 +16,7 @@ import NavigationRail from './NavigationRail';
 import Sidebar from './Sidebar';
 import StatusBar from './StatusBar';
 import { getPlatformType } from '../platform';
+import { getToolById } from '../tools/registry';
 
 interface AppShellProps {
   children: ReactNode;
@@ -198,7 +199,7 @@ export default function AppShell({ children, onSwitchToWeb, showAppLayout = true
     subTitle = 'About';
   } else if (location.pathname.startsWith('/tool/')) {
     const toolId = location.pathname.replace('/tool/', '');
-    subTitle = toolId
+    subTitle = getToolById(toolId)?.name ?? toolId
       .split('-')
       .map((word) => word.charAt(0).toUpperCase() + word.slice(1))
       .join(' ');
