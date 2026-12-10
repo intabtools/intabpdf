@@ -1,10 +1,11 @@
 // Tool module for converting plain text or .txt files into styled PDF documents.
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import type { ChangeEvent, DragEvent, ReactNode } from 'react';
-import { AlertCircle, FileText, RotateCcw, Upload } from 'lucide-react';
+import { AlertCircle, FileText, RectangleHorizontal, RectangleVertical, RotateCcw, Upload } from 'lucide-react';
 import OutputFilenameInput from '../../components/OutputFilenameInput';
 import NoticeBanner from '../../components/NoticeBanner';
 import SegmentedControl from '../../components/SegmentedControl';
+import SelectField from '../../components/SelectField';
 import ToolSettingsDisclosure from '../../components/ToolSettingsDisclosure';
 import type { ToolComponentProps } from '../types';
 import type {
@@ -382,8 +383,8 @@ export default function TextToPdfTool({
             value={orientation}
             onChange={setOrientation}
             options={[
-              { value: 'portrait', label: 'Portrait' },
-              { value: 'landscape', label: 'Landscape' },
+              { value: 'portrait', label: 'Portrait', icon: <RectangleVertical size={14} /> },
+              { value: 'landscape', label: 'Landscape', icon: <RectangleHorizontal size={14} /> },
             ]}
           />
         </div>
@@ -391,7 +392,6 @@ export default function TextToPdfTool({
         <ToolSettingsDisclosure
           title="Advanced text formatting"
           description="Adjust margins, font, spacing and page numbering."
-          icon={<FileText size={19} />}
         >
           {/* Margins */}
           <div style={{ marginBottom: '10px' }}>
@@ -430,40 +430,37 @@ export default function TextToPdfTool({
           </div>
 
           {/* Font Size & Line Spacing */}
-          <div style={{ display: 'flex', gap: '10px' }}>
-            <div style={{ flex: 1 }}>
+          <div className="text-typography-row">
+            <div style={{ minWidth: 0 }}>
               <label htmlFor="text-font-size" style={{ fontSize: '12px', fontWeight: 600, display: 'block', marginBottom: '4px' }}>
                 Size (pt)
               </label>
-              <select
+              <SelectField<number>
                 id="text-font-size"
                 value={fontSize}
-                onChange={(e) => setFontSize(Number(e.target.value))}
-                className="tool-select"
-              >
-                {[9, 10, 11, 12, 14, 16, 18].map((s) => (
-                  <option key={s} value={s}>
-                    {s} pt
-                  </option>
-                ))}
-              </select>
+                onChange={setFontSize}
+                options={[9, 10, 11, 12, 14, 16, 18].map((s) => ({
+                  value: s,
+                  label: `${s} pt`,
+                }))}
+              />
             </div>
 
-            <div style={{ flex: 1 }}>
+            <div style={{ minWidth: 0 }}>
               <label htmlFor="text-line-spacing" style={{ fontSize: '12px', fontWeight: 600, display: 'block', marginBottom: '4px' }}>
                 Spacing
               </label>
-              <select
+              <SelectField<number>
                 id="text-line-spacing"
                 value={lineSpacing}
-                onChange={(e) => setLineSpacing(Number(e.target.value))}
-                className="tool-select"
-              >
-                <option value={1.15}>1.15 (Tight)</option>
-                <option value={1.3}>1.3 (Normal)</option>
-                <option value={1.5}>1.5 (Relaxed)</option>
-                <option value={2.0}>2.0 (Double)</option>
-              </select>
+                onChange={setLineSpacing}
+                options={[
+                  { value: 1.15, label: '1.15 (Tight)' },
+                  { value: 1.3, label: '1.3 (Normal)' },
+                  { value: 1.5, label: '1.5 (Relaxed)' },
+                  { value: 2.0, label: '2.0 (Double)' },
+                ]}
+              />
             </div>
           </div>
 

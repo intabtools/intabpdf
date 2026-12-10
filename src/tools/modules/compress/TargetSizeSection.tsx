@@ -1,6 +1,7 @@
 // Sub-component for target-size inputs and quick preset buttons in PDF compression.
 import type { ReactNode } from 'react';
 import { AlertCircle, Info } from 'lucide-react';
+import SelectField from '../../../components/SelectField';
 import type { StagedFile } from '../../types';
 import { formatBytes } from '../../../core/formatBytes';
 import { TARGET_PRESETS, type TargetPreset } from './compressConfig';
@@ -73,27 +74,16 @@ export default function TargetSizeSection({
               boxSizing: 'border-box',
             }}
           />
-          <select
-            aria-label="Target size unit"
+          <SelectField<'KB' | 'MB'>
+            ariaLabel="Target size unit"
+            variant="compact"
             value={targetUnit}
-            onChange={(e) => onTargetUnitChange(e.target.value as 'KB' | 'MB')}
-            style={{
-              padding: '9px 12px',
-              borderRadius: 'var(--radius-sm)',
-              border: '1px solid var(--border)',
-              background: 'var(--surface-2)',
-              color: 'var(--text)',
-              fontSize: '13px',
-              fontWeight: 600,
-              cursor: 'pointer',
-              minHeight: '42px',
-              flexShrink: 0,
-              boxSizing: 'border-box',
-            }}
-          >
-            <option value="KB">KB</option>
-            <option value="MB">MB</option>
-          </select>
+            onChange={onTargetUnitChange}
+            options={[
+              { value: 'KB', label: 'KB' },
+              { value: 'MB', label: 'MB' },
+            ]}
+          />
         </div>
 
         {/* Validation error message */}
@@ -137,22 +127,10 @@ export default function TargetSizeSection({
               <button
                 key={p.label}
                 type="button"
+                className="preset-chip"
                 aria-pressed={isActive}
                 aria-label={`Set target to ${p.label}`}
                 onClick={() => onApplyPreset(p)}
-                style={{
-                  padding: '7px 12px',
-                  borderRadius: 'var(--radius-pill)',
-                  border: isActive ? '1px solid var(--text)' : '1px solid var(--border)',
-                  background: isActive ? 'var(--text)' : 'var(--surface-2)',
-                  color: isActive ? 'var(--background)' : 'var(--text)',
-                  fontSize: '12px',
-                  fontWeight: isActive ? 600 : 500,
-                  cursor: 'pointer',
-                  minHeight: '34px',
-                  boxSizing: 'border-box',
-                  transition: 'all 0.12s',
-                }}
               >
                 {p.label}
               </button>

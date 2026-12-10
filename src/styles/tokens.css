@@ -14,8 +14,10 @@
   --text-muted: #5A6180;
   --border: #D9DDEC;
 
-  --settings-selected: #DDE4FF;
-  --settings-selected-border: #C1CBEF;
+  --settings-track: #F5F6FB;
+  --settings-card: #FFFFFF;
+  --settings-selected: #ECE9FE;
+  --settings-selected-border: #B3B0E8;
 
   /* Tool identity */
   --tool-create-surface: #E4EBFC;
@@ -90,8 +92,10 @@
 }
 
 :root[data-theme="dark"] {
-  --settings-selected: #333D69;
-  --settings-selected-border: #4B5888;
+  --settings-track: #181D2B;
+  --settings-card: #191F31;
+  --settings-selected: #2B3358;
+  --settings-selected-border: #5C6BB3;
 
   --tool-create-surface: #1C2A47;
   --tool-create-ink: #A7BFFF;

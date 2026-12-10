@@ -286,7 +286,6 @@ export default function ProtectTool({
         <ToolSettingsDisclosure
           title="Encryption and permissions"
           description="Choose how the PDF is encrypted and what recipients can do."
-          icon={<ShieldCheck size={19} />}
         >
           {/* Encryption Algorithm Selection */}
           <div>

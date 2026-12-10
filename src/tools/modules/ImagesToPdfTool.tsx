@@ -1,7 +1,7 @@
 // Tool module for converting image files (JPEG, PNG, WebP) to a single PDF document.
 import { useMemo, useState } from 'react';
 import type { ReactNode } from 'react';
-import { FileImage, Info } from 'lucide-react';
+import { FileImage, Info, RectangleHorizontal, RectangleVertical, Sparkles } from 'lucide-react';
 import OutputFilenameInput from '../../components/OutputFilenameInput';
 import SegmentedControl from '../../components/SegmentedControl';
 import ToolSettingsDisclosure from '../../components/ToolSettingsDisclosure';
@@ -279,9 +279,9 @@ export default function ImagesToPdfTool({
             value={orientation}
             onChange={setOrientation}
             options={[
-              { value: 'portrait', label: 'Portrait' },
-              { value: 'landscape', label: 'Landscape' },
-              { value: 'auto', label: `Auto (${resolvedAutoOrientation})` },
+              { value: 'portrait', label: 'Portrait', icon: <RectangleVertical size={14} /> },
+              { value: 'landscape', label: 'Landscape', icon: <RectangleHorizontal size={14} /> },
+              { value: 'auto', label: `Auto (${resolvedAutoOrientation})`, icon: <Sparkles size={13} /> },
             ]}
           />
         </div>
@@ -304,11 +304,34 @@ export default function ImagesToPdfTool({
         <SegmentedControl<ImageFit>
           ariaLabelledBy="images-fit-label"
           size="sm"
+          variant="cards"
           value={imageFit}
           onChange={setImageFit}
           options={[
-            { value: 'contain', label: 'Contain (Full photo)' },
-            { value: 'cover', label: 'Cover (Fill page)' },
+            {
+              value: 'contain',
+              label: 'Contain',
+              description: 'Full photo',
+              ariaLabel: 'Contain (Full photo)',
+              icon: (
+                <svg width="22" height="22" viewBox="0 0 22 22" fill="none" stroke="currentColor" strokeWidth="1.6">
+                  <rect x="2.5" y="2.5" width="17" height="17" rx="3" strokeOpacity="0.45" />
+                  <rect x="5.5" y="6" width="11" height="10" rx="1.5" fill="currentColor" fillOpacity="0.16" />
+                </svg>
+              ),
+            },
+            {
+              value: 'cover',
+              label: 'Cover',
+              description: 'Fill page',
+              ariaLabel: 'Cover (Fill page)',
+              icon: (
+                <svg width="22" height="22" viewBox="0 0 22 22" fill="none" stroke="currentColor" strokeWidth="1.6">
+                  <rect x="2.5" y="2.5" width="17" height="17" rx="3" fill="currentColor" fillOpacity="0.18" />
+                  <path d="M7 14l2.8-3 2.4 2.4 2-2.2L16.5 14" strokeLinecap="round" strokeLinejoin="round" />
+                </svg>
+              ),
+            },
           ]}
         />
       </div>
@@ -316,7 +339,6 @@ export default function ImagesToPdfTool({
       <ToolSettingsDisclosure
         title="Advanced image and page settings"
         description="Set the background, margins, filters and page numbering."
-        icon={<FileImage size={19} />}
       >
         {/* Page Background (active in Contain mode) */}
         {imageFit === 'contain' && (
@@ -339,8 +361,16 @@ export default function ImagesToPdfTool({
               value={backgroundColor}
               onChange={setBackgroundColor}
               options={[
-                { value: 'white', label: 'White' },
-                { value: 'black', label: 'Black' },
+                {
+                  value: 'white',
+                  label: 'White',
+                  icon: <span className="bg-swatch" style={{ background: '#ffffff' }} />,
+                },
+                {
+                  value: 'black',
+                  label: 'Black',
+                  icon: <span className="bg-swatch" style={{ background: '#141824' }} />,
+                },
               ]}
             />
           </div>

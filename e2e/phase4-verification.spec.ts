@@ -238,7 +238,8 @@ test.describe('Phase 4 Full-Project Visual Consistency & Accessibility Audit', (
     const fileInput = page.locator('input[type="file"]').first();
     await fileInput.setInputFiles(samplePng);
 
-    // Wait for staged file and all 6 SegmentedControl radiogroups
+    // Wait for staged file and expand advanced settings so all 6 SegmentedControl radiogroups are active
+    await page.locator('summary', { hasText: 'Advanced image and page settings' }).click();
     const radioGroups = page.getByRole('radiogroup');
     await expect(radioGroups.first()).toBeVisible({ timeout: 10000 });
     expect(await radioGroups.count()).toBe(6);
