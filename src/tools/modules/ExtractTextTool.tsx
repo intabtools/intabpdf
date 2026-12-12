@@ -31,7 +31,7 @@ export default function ExtractTextTool({
   const handleRun = async () => {
     if (stagedFiles.length === 0) return;
 
-    await onExecute(async (signal, updateMessage) => {
+    await onExecute(async (signal, updateMessage, updateProgress) => {
       const keepLineBreaks = optionsState['line-breaks'] ?? true;
 
       if (stagedFiles.length === 1) {
@@ -49,6 +49,7 @@ export default function ExtractTextTool({
         actionVerb: 'Extracting text',
         stagedFiles,
         updateMessage,
+        updateProgress,
         onExtraStateChange,
         signal,
         processFile: async (curFile) => {

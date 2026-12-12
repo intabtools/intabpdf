@@ -1,20 +1,31 @@
 // Full-screen file-processing loader for heavy operations (merging, compressing, image conversion, etc.).
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
+import { normalizeLoadingProgress, type LoadingProgress } from './loadingOperations';
 import './processing.css';
 
-interface ProcessingLoadingScreenProps {
+export interface ProcessingLoadingScreenProps {
   message?: string;
+  description?: string;
+  progress?: LoadingProgress | null;
   className?: string;
   onCancel?: () => void;
 }
 
 export default function ProcessingLoadingScreen({
   message = 'Processing PDF…',
+  description,
+  progress,
   className = '',
   onCancel,
 }: ProcessingLoadingScreenProps): ReactNode {
   const [isCancelling, setIsCancelling] = useState(false);
+  const normalizedProgress = normalizeLoadingProgress(progress);
+  const screenRef = useRef<HTMLDivElement>(null);
+  const cancelRef = useRef<HTMLButtonElement>(null);
+  useLayoutEffect(() => {
+    (isCancelling ? screenRef.current : cancelRef.current ?? screenRef.current)?.focus();
+  }, [isCancelling, onCancel]);
 
   const handleCancel = useCallback(() => {
     if (isCancelling || !onCancel) return;
@@ -44,6 +55,13 @@ export default function ProcessingLoadingScreen({
   return (
     <div
       className={`processing-full-loading-screen ${className}`}
+      ref={screenRef}
+      tabIndex={-1}
+      onKeyDown={(event) => {
+        if (event.key !== 'Tab') return;
+        event.preventDefault();
+        if (!isCancelling) cancelRef.current?.focus();
+      }}
       role="status"
       aria-live="polite"
     >
@@ -79,10 +97,35 @@ export default function ProcessingLoadingScreen({
             />
           </svg>
         </div>
-        <span className="processing-loading-text">{message}</span>
+        <div className="processing-loading-copy">
+          <span className="processing-loading-text">{message}</span>
+          {description && <p className="processing-loading-description">{description}</p>}
+        </div>
+        {normalizedProgress && (
+          <div className="processing-progress">
+            <div
+              className="processing-progress-track"
+              role="progressbar"
+              aria-valuemin={0}
+              aria-valuemax={100}
+              aria-valuenow={normalizedProgress.percent}
+              aria-label={message}
+            >
+              <div
+                className="processing-progress-fill"
+                style={{ width: `${normalizedProgress.percent}%` }}
+              />
+            </div>
+            <div className="processing-progress-meta">
+              <span>{normalizedProgress.label ?? `${normalizedProgress.current} of ${normalizedProgress.total}`}</span>
+              <span className="processing-progress-percent">{normalizedProgress.percent}%</span>
+            </div>
+          </div>
+        )}
         {onCancel && (
           <button
             type="button"
+            ref={cancelRef}
             className="processing-cancel-btn"
             onClick={handleCancel}
             disabled={isCancelling}

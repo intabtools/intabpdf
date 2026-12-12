@@ -1,5 +1,6 @@
 // Hook managing scroll synchronization, viewport width measurement, and page jumping in the PDF viewer.
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { getPrefersReducedMotion } from '../hooks/useFloatingScrollVisibility';
 import type { RefObject } from 'react';
 import type { PageSize, PdfDocument } from './renderPage';
 
@@ -172,7 +173,7 @@ export function useViewerScrollSync({
     if (!showThumbnails || !pdfDoc) return;
     const activeThumb = document.querySelector<HTMLElement>('.tn.on');
     if (activeThumb) {
-      activeThumb.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+      activeThumb.scrollIntoView({ behavior: getPrefersReducedMotion() ? 'instant' : 'smooth', block: 'nearest' });
     }
   }, [currentPage, showThumbnails, pdfDoc]);
 

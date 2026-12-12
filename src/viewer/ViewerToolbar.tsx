@@ -15,6 +15,7 @@ import {
   Share2,
   X,
 } from 'lucide-react';
+import { getPlatformType } from '../platform';
 import type { PdfDocument } from './renderPage';
 import ViewerPageNavigation from './ViewerPageNavigation';
 
@@ -212,7 +213,7 @@ export default function ViewerToolbar({
             type="button"
             className="ib sm vtb-desktop-toggle"
             onClick={onZoomIn}
-            disabled={zoom >= 400 && !isFitToWidth}
+            disabled={isFitToWidth ? Math.round(fitScale * 100) >= 400 : zoom >= 400}
             aria-label="Zoom in"
             title="Zoom in"
           >
@@ -231,7 +232,7 @@ export default function ViewerToolbar({
             <Search size={16} strokeWidth={1.8} />
           </button>
 
-          {onSharePdf && (
+          {onSharePdf && getPlatformType() !== 'electron' && (
             <button
               type="button"
               className="ib sm"

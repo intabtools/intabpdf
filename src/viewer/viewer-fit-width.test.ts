@@ -93,14 +93,19 @@ describe('Fit to Width Calculation & Responsiveness', () => {
       expect(scaleNarrow).toBe(120 / 595);
     });
 
-    it('clamps scale between 0.15 (15%) and 3.0 (300%) bounds', () => {
-      // Huge container that would exceed 3.0
-      const hugeContainerScale = calculateFitScale(4000, PORTRAIT_A4.width);
-      expect(hugeContainerScale).toBe(3.0);
+    it('scales beyond the 400% manual zoom ceiling for ultrawide displays while enforcing a 0.15 floor', () => {
+      // Ultrawide container exceeds 4.0x without being capped by manual zoom limit
+      const ultrawideScale = calculateFitScale(3408, PORTRAIT_A4.width);
+      expect(ultrawideScale).toBeCloseTo(3408 / 595, 4);
+      expect(Math.round(PORTRAIT_A4.width * ultrawideScale)).toBe(3408);
 
-      // Tiny page width that would exceed 3.0
+      // Large 4000px container scales proportionally
+      const hugeContainerScale = calculateFitScale(4000, PORTRAIT_A4.width);
+      expect(hugeContainerScale).toBeCloseTo(4000 / 595, 4);
+
+      // Tiny page width scales to usable width
       const tinyPageScale = calculateFitScale(600, 50);
-      expect(tinyPageScale).toBe(3.0);
+      expect(tinyPageScale).toBe(12);
 
       // Giant page width that would drop below 0.15
       const giantPageScale = calculateFitScale(200, 5000);

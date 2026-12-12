@@ -98,7 +98,7 @@ export default function PdfToImagesTool({
       return;
     }
 
-    await onExecute(async (signal, updateMessage) => {
+    await onExecute(async (signal, updateMessage, updateProgress) => {
       try {
         if (!isMultiFile) {
           const result = await renderPdfToImages(file.bytes, {
@@ -111,6 +111,12 @@ export default function PdfToImagesTool({
               updateMessage?.(
                 `Converting page ${progress.current} of ${progress.total} (${progress.percent}%)…`
               );
+              updateProgress?.({
+                current: progress.current,
+                total: progress.total,
+                percent: progress.percent,
+                label: `Page ${progress.current} of ${progress.total}`,
+              });
             },
           });
 
@@ -131,6 +137,7 @@ export default function PdfToImagesTool({
           pageSelectionMode,
           rangeInput,
           updateMessage,
+          updateProgress,
           onExtraStateChange,
           signal,
         });

@@ -28,8 +28,37 @@ describe('PDF Viewer Contextual Selection Menu', () => {
     vi.unstubAllGlobals();
   });
 
-  it('renders Copy, Select All on Page, Share, and Search Web buttons on desktop when text is selected', () => {
+  it('renders Copy, Select All on Page, and Search Web on Electron desktop while hiding Share', () => {
     vi.spyOn(platformModule, 'getPlatformType').mockReturnValue('electron');
+
+    const containerRef = { current: null };
+    const html = renderToString(
+      <ToastProvider>
+        <ViewerSelectionMenu
+          containerRef={containerRef}
+          currentPage={1}
+          initialSelection={{
+            text: 'InTabPDF selected text',
+            top: 200,
+            left: 100,
+            visible: true,
+          }}
+        />
+      </ToastProvider>
+    );
+
+    expect(html).toContain('class="viewer-selection-menu"');
+    expect(html).toContain('Copy');
+    expect(html).toContain('Select All on Page');
+    expect(html).not.toContain('>Share<');
+    expect(html).not.toContain('aria-label="Share text"');
+    expect(html).toContain('Search Web');
+    expect(html).toContain('top:200px');
+    expect(html).toContain('left:100px');
+  });
+
+  it('renders Share alongside Copy, Select All on Page, and Search Web on Website', () => {
+    vi.spyOn(platformModule, 'getPlatformType').mockReturnValue('web');
 
     const containerRef = { current: null };
     const html = renderToString(
@@ -52,8 +81,6 @@ describe('PDF Viewer Contextual Selection Menu', () => {
     expect(html).toContain('Select All on Page');
     expect(html).toContain('Share');
     expect(html).toContain('Search Web');
-    expect(html).toContain('top:200px');
-    expect(html).toContain('left:100px');
   });
 
   it('suppresses the React selection bar on Android so only the native Android ActionMode menu appears', () => {

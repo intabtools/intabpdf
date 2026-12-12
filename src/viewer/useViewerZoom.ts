@@ -9,7 +9,7 @@ export const DEFAULT_PAGE_SIZE: PageSize = { width: 595, height: 842 };
 export function calculateFitScale(usableWidth: number, pageWidth: number): number {
   if (usableWidth <= 0 || pageWidth <= 0) return 1;
   const clampedWidth = Math.max(120, usableWidth);
-  return Math.min(3.0, Math.max(0.15, clampedWidth / pageWidth));
+  return Math.max(0.15, clampedWidth / pageWidth);
 }
 
 export interface UseViewerZoomOptions {
@@ -156,6 +156,7 @@ export function useViewerZoom({
 
   const zoomIn = useCallback(() => {
     const currentPercent = Math.round(effectiveScale * 100);
+    if (currentPercent >= 400) return;
     const next = ZOOM_STEPS.find((step) => step > currentPercent);
     const targetZoom = next ?? Math.min(400, currentPercent + 25);
     const newScale = targetZoom / 100;

@@ -72,6 +72,10 @@ export default function ViewerFullscreenControls({
   onToggleFitOrZoom,
 }: ViewerFullscreenControlsProps): ReactNode {
   const pageDigits = Math.max(2, String(numPages).length);
+  const parsedInput = parseInt(pageInputValue.trim(), 10);
+  const isInvalidInput =
+    pageInputValue.trim().length > 0 &&
+    (isNaN(parsedInput) || parsedInput < 1 || parsedInput > numPages);
 
   return (
     <>
@@ -167,6 +171,7 @@ export default function ViewerFullscreenControls({
               className="vtb-page-input"
               style={{ '--vtb-page-digits': pageDigits } as CSSProperties}
               aria-label={`Jump to page number (1 to ${numPages})`}
+              aria-invalid={isInvalidInput || undefined}
               onKeyDown={(e) => {
                 if (e.key === 'Escape') {
                   setIsEditingPage(false);
@@ -240,7 +245,7 @@ export default function ViewerFullscreenControls({
           type="button"
           className="viewer-pill-btn"
           onClick={onZoomIn}
-          disabled={zoom >= 400 && !isFitToWidth}
+          disabled={isFitToWidth ? Math.round(fitScale * 100) >= 400 : zoom >= 400}
           aria-label="Zoom in"
           title="Zoom in"
         >

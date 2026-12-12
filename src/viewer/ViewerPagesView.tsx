@@ -4,6 +4,7 @@ import { AlertTriangle } from 'lucide-react';
 import DropZone from '../components/DropZone';
 import { getPlatformType, notifyFileOpenError, type OpenedFile } from '../platform';
 import VisiblePage from './VisiblePage';
+import { useViewerDragPan } from './useViewerDragPan';
 import type { PageSize, PdfDocument } from './renderPage';
 import type { PdfLinkService } from './pdfLinks';
 import type { SearchMatch } from './types';
@@ -57,10 +58,19 @@ export default function ViewerPagesView({
   linkService,
   allowCopying = true,
 }: ViewerPagesViewProps): ReactNode {
+  const { canPan, isPanning } = useViewerDragPan({
+    scrollRootRef,
+    pagesWrapperRef,
+    enabled: Boolean(pdfDoc && !error),
+    allowCopying,
+    scale: effectiveScale,
+    numPages,
+  });
+
   return (
     <main
       ref={scrollRootRef}
-      className={`cvs ${isFitToWidth ? 'fit-mode' : 'manual-zoom-mode'}`}
+      className={`cvs ${isFitToWidth ? 'fit-mode' : 'manual-zoom-mode'} ${canPan ? 'can-pan' : ''} ${isPanning ? 'is-panning' : ''}`.trim()}
       onScroll={onScroll}
     >
       {isLoading && !pdfDoc && (

@@ -290,7 +290,7 @@ export default function TextToPdfTool({
           rows={16}
           style={{
             width: '100%',
-            minHeight: '340px',
+            minHeight: 'clamp(340px, 38dvh, 540px)',
             padding: '12px',
             fontSize: '13px',
             lineHeight: 1.5,

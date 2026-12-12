@@ -56,9 +56,19 @@ export default function WebShell({
     }
   }, [isDark]);
 
+  const viewer = useContext(ViewerContext);
+  const processing = useContext(ProcessingContext);
+  const isViewerLoading = viewer?.isLoading ?? false;
+  const isProcessingActive = processing?.isProcessing ?? false;
+  const isFullScreenOverlay = isViewerLoading || isProcessingActive;
+
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       const isMod = e.ctrlKey || e.metaKey;
+      if (isProcessingActive) {
+        if (isMod && ['k', 'b'].includes(e.key.toLowerCase())) e.preventDefault();
+        return;
+      }
       if (isMod && e.key.toLowerCase() === 'k') {
         e.preventDefault();
         setIsPaletteOpen((prev) => !prev);
@@ -73,15 +83,11 @@ export default function WebShell({
 
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isPaletteOpen, showAppLayout, setShowAppLayout]);
+  }, [isProcessingActive, isPaletteOpen, showAppLayout, setShowAppLayout]);
 
   const isHomeActive = location.pathname === '/' || location.pathname.startsWith('/tool/');
   const isAboutActive = location.pathname === '/about';
-  const viewer = useContext(ViewerContext);
-  const processing = useContext(ProcessingContext);
-  const isViewerLoading = viewer?.isLoading ?? false;
-  const isProcessingActive = processing?.isProcessing ?? false;
-  const isFullScreenOverlay = isViewerLoading || isProcessingActive;
+
 
   return (
     <div
@@ -94,6 +100,8 @@ export default function WebShell({
       {!isViewerLoading && isProcessingActive && (
         <ProcessingLoadingScreen
           message={processing?.message || 'Processing PDF…'}
+          description={processing?.description}
+          progress={processing?.progress}
           onCancel={processing?.cancelHandler ?? undefined}
         />
       )}
@@ -224,7 +232,7 @@ export default function WebShell({
       </div>
 
       <CommandPalette
-        isOpen={isPaletteOpen}
+        isOpen={isPaletteOpen && !isProcessingActive}
         onClose={() => setIsPaletteOpen(false)}
       />
     </div>

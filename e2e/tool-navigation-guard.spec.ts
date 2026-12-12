@@ -203,3 +203,63 @@ test('Android Back opens and dismisses the dialog without cancelling the job', a
   await page.evaluate(() => window.dispatchEvent(new Event('release-test-encoder')));
   await expect(result(page)).toBeVisible();
 });
+
+for (const platform of ['web', 'electron', 'android']) {
+  for (const height of [450, 844]) {
+    test(`keyboard submission reveals the completed result on ${platform} at 390×${height}`, async ({ page }) => {
+      await page.setViewportSize({ width: 390, height });
+      await page.emulateMedia({ reducedMotion: 'reduce' });
+      await page.goto(`/tool/text-to-pdf?platform=${platform}`);
+      await text(page).fill('A draft that should become a visible result.');
+      await page.getByRole('button', { name: /Create PDF/i }).press('Enter');
+
+      const completed = result(page);
+      await expect(completed).toBeFocused();
+      await expect(completed.getByRole('button', { name: /^Save/ })).toBeInViewport();
+      const bounds = await completed.evaluate((el) => ({
+        top: el.getBoundingClientRect().top,
+        headerBottom: document.querySelector('.wh, .hdr')?.getBoundingClientRect().bottom ?? 0,
+      }));
+      expect(bounds.top).toBeGreaterThanOrEqual(bounds.headerBottom);
+      await page.keyboard.press('Tab');
+      await expect(completed.getByRole('textbox')).toBeFocused();
+    });
+  }
+}
+
+test('processing owns keyboard focus until cancellation returns it to the submit button', async ({ page }) => {
+  await holdEncoder(page);
+  await page.goto('/tool/pdf-to-images');
+  await stagePdf(page);
+  const run = page.getByRole('button', { name: /^Convert / });
+  await run.press('Enter');
+  await expect(page.locator('html')).toHaveAttribute('data-encode-pending', 'yes');
+  await expect(cancel(page)).toBeFocused();
+  await page.keyboard.press('Tab');
+  await expect(cancel(page)).toBeFocused();
+  await page.keyboard.press('Shift+Tab');
+  await expect(cancel(page)).toBeFocused();
+  await page.keyboard.press('Control+k');
+  await expect(page.getByRole('dialog', { name: 'Search tools' })).toHaveCount(0);
+  await page.keyboard.press('Escape');
+  await page.evaluate(() => window.dispatchEvent(new Event('release-test-encoder')));
+  await expect(cancel(page)).toBeHidden();
+  await expect(result(page)).toHaveCount(0);
+  await expect(run).toBeFocused();
+});
+
+test('failed conversion restores focus and lets the user dismiss the error', async ({ page }) => {
+  await page.goto('/tool/pdf-to-images');
+  await stagePdf(page);
+  await page.evaluate(() => {
+    HTMLCanvasElement.prototype.toBlob = () => { throw new Error('Test encoding failure'); };
+  });
+  const run = page.getByRole('button', { name: /^Convert / });
+  await run.press('Enter');
+  await expect(page.getByText('Operation failed', { exact: true })).toBeVisible();
+  const retry = page.getByRole('button', { name: 'Try again' });
+  await expect(retry).toBeFocused();
+  await retry.click();
+  await expect(page.getByText('Operation failed', { exact: true })).toBeHidden();
+  await expect(run).toBeFocused();
+});

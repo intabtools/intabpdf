@@ -3,6 +3,7 @@ import { getPdfPageCount } from '../../../core/split';
 import { MAX_ZIP32_ENTRY_COUNT } from '../../../core/zip';
 import { BatchLimitError, executeBatchOperation } from '../../batchOperation';
 import { getCleanBaseName } from '../../filename';
+import type { LoadingProgress } from '../../../components/loadingOperations';
 import type { StagedFile } from '../../types';
 import { parseImagePageSelection } from './pageSelection';
 import {
@@ -24,6 +25,7 @@ export interface PdfBatchToImagesOptions {
   pageSelectionMode: 'all' | 'range';
   rangeInput: string;
   updateMessage?: (message: string) => void;
+  updateProgress?: (progress: LoadingProgress | null) => void;
   onExtraStateChange?: (key: string, value: unknown) => void;
   signal?: AbortSignal;
   maxCumulativeBytes?: number;
@@ -48,6 +50,7 @@ export async function convertPdfBatchToImages({
   pageSelectionMode,
   rangeInput,
   updateMessage,
+  updateProgress,
   onExtraStateChange,
   signal,
   maxCumulativeBytes = MAX_CUMULATIVE_BYTES,
@@ -62,6 +65,7 @@ export async function convertPdfBatchToImages({
     actionVerb: 'Converting',
     stagedFiles,
     updateMessage,
+    updateProgress,
     onExtraStateChange,
     signal,
     processFile: async (curFile, fileIndex) => {
@@ -99,6 +103,13 @@ export async function convertPdfBatchToImages({
           updateMessage?.(
             `[${fileIndex + 1}/${stagedFiles.length}] Converting page ${progress.current} of ${progress.total} (${progress.percent}%)…`
           );
+          const overallFraction = (fileIndex + progress.current / Math.max(1, progress.total)) / stagedFiles.length;
+          updateProgress?.({
+            current: fileIndex + 1,
+            total: stagedFiles.length,
+            percent: Math.round(overallFraction * 100),
+            label: `File ${fileIndex + 1}/${stagedFiles.length} • Page ${progress.current} of ${progress.total}`,
+          });
         },
       });
 

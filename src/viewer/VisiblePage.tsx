@@ -1,5 +1,6 @@
 // Component for rendering a single visible PDF page with canvas, text layer, search highlights, and annotation links.
 import { useEffect, useRef, useState } from 'react';
+import { getPrefersReducedMotion } from '../hooks/useFloatingScrollVisibility';
 import type { MouseEvent as ReactMouseEvent, ReactNode } from 'react';
 import {
   beginSelectionRestorationGuard,
@@ -90,6 +91,7 @@ export default function VisiblePage({
     return () => document.removeEventListener('selectionchange', handleSelectionChange);
   }, [preserveSelectionLayer]);
 
+  const appliedMatchRange = useRef('');
   const appliedQueryRef = useRef<string>('');
   const appliedLayerReadyRef = useRef<number>(-1);
 
@@ -250,9 +252,13 @@ export default function VisiblePage({
       return;
     }
 
+    // Search batches can assign or renumber IDs after the query was painted.
+    const pageMatches = matches.filter((m) => m.pageNumber === pageNumber);
+    const matchRange = `${pageMatches[0]?.id}:${pageMatches.length}`;
     // Fast-path: if the highlights for this query and text layer are already rendered,
     // only update the active-match class without destroying or re-creating DOM nodes
     if (
+      appliedMatchRange.current === matchRange &&
       appliedQueryRef.current === q &&
       appliedLayerReadyRef.current === textLayerReady
     ) {
@@ -268,7 +274,7 @@ export default function VisiblePage({
         if (nextActive && !nextActive.classList.contains('active-match')) {
           nextActive.classList.add('active-match');
           try {
-            nextActive.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+            nextActive.scrollIntoView({ block: 'nearest', behavior: getPrefersReducedMotion() ? 'instant' : 'smooth' });
           } catch {
             // ignore
           }
@@ -277,7 +283,7 @@ export default function VisiblePage({
       return;
     }
 
-    const pageMatches = matches.filter((m) => m.pageNumber === pageNumber);
+    let activeMark: HTMLElement | undefined;
     let pageMatchCounter = 0;
     const savedSelection = snapshotActiveTextSelectionForLayer(container);
     const releaseGuard = savedSelection ? beginSelectionRestorationGuard() : null;
@@ -314,11 +320,7 @@ export default function VisiblePage({
             mark.dataset.matchId = String(currentMatch.id);
             if (currentMatch.id === currentMatchIndex) {
               mark.classList.add('active-match');
-              try {
-                mark.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
-              } catch {
-                // ignore
-              }
+              activeMark = mark;
             }
           }
           pageMatchCounter++;
@@ -340,6 +342,8 @@ export default function VisiblePage({
       releaseGuard?.();
     }
 
+    activeMark?.scrollIntoView?.({ block: 'nearest', behavior: getPrefersReducedMotion() ? 'instant' : 'smooth' });
+    appliedMatchRange.current = matchRange;
     appliedQueryRef.current = q;
     appliedLayerReadyRef.current = textLayerReady;
   }, [searchQuery, matches, currentMatchIndex, pageNumber, textLayerReady]);

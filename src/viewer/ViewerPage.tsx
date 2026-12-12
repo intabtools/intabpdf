@@ -5,6 +5,7 @@ import { useNavigate } from 'react-router-dom';
 import { ShieldAlert } from 'lucide-react';
 import { useShell } from '../hooks/useShell';
 import { useToast } from '../hooks/useToast';
+import { getPlatformType } from '../platform';
 import { sharePdfDocument } from '../platform/share';
 import './viewer.css';
 
@@ -71,6 +72,7 @@ export default function ViewerPage(): ReactNode {
     updateReadingState,
   } = useViewer();
   const { showToast } = useToast();
+  const isElectron = getPlatformType() === 'electron';
 
   const handlePageChange = useCallback(
     (page: number) => {
@@ -420,7 +422,7 @@ export default function ViewerPage(): ReactNode {
           onToggleFitOrZoom={toggleFitOrZoom}
           isSearchOpen={isSearchOpen}
           onToggleSearch={handleToggleSearch}
-          onSharePdf={pdfDoc ? () => void handleSharePdf() : undefined}
+          onSharePdf={!isElectron && pdfDoc ? () => void handleSharePdf() : undefined}
           isFullscreen={isFullscreen}
           onToggleFullscreen={() => void toggleFullscreen()}
           autoHideControls={autoHideControls}

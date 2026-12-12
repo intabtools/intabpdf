@@ -110,23 +110,44 @@
 .vtb .vtb-page-badge {
   font-style: normal;
   font-size: 12px;
+  font-weight: 500;
   min-width: 48px;
-  padding: 3px 6px;
+  padding: 3px 8px;
   border-radius: var(--radius-sm);
-  border: 1px solid transparent;
-  background: transparent;
+  border: 1px solid color-mix(in srgb, var(--text) 10%, var(--border));
+  background: var(--surface-2);
   color: var(--text);
   font-family: var(--font-mono);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
   cursor: pointer;
   text-align: center;
-  transition: background-color 0.12s, border-color 0.12s;
+  box-shadow: inset 0 1px 1px rgba(10, 15, 40, 0.03);
+  transition: background-color 0.14s, border-color 0.14s, color 0.14s, transform 0.12s;
+}
+
+:root[data-theme="dark"] .vtb .vtb-page-badge {
+  border-color: rgba(255, 255, 255, 0.12);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.04);
 }
 
 .vtb .vtb-page-badge:hover {
-  background-color: var(--surface-2);
-  border-color: var(--border);
+  background-color: var(--surface);
+  border-color: color-mix(in srgb, var(--accent) 48%, var(--border));
+  color: var(--accent);
+}
+
+.vtb .vtb-page-badge:active {
+  background-color: var(--accent-soft);
+  border-color: var(--accent);
+  color: var(--accent);
+  transform: scale(0.98);
+}
+
+.vtb .vtb-page-badge:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+  border-color: var(--accent);
 }
 
 .vtb .vtb-page-input,
@@ -363,10 +384,39 @@
   overflow-x: auto;
 }
 
+.cvs.can-pan .cvs-pages-wrap,
+.cvs.can-pan .pg-item,
+.cvs.can-pan .textLayer,
+.cvs.can-pan .textLayer .endOfContent {
+  cursor: grab;
+}
+
+.cvs.can-pan .textLayer :is(span, br):not([role="img"]) {
+  cursor: text;
+}
+
+.cvs.can-pan .textLayer.copy-restricted,
+.cvs.can-pan .textLayer.copy-restricted * {
+  cursor: grab !important;
+}
+
+.cvs.can-pan .annotationLayer a {
+  cursor: pointer;
+}
+
+.cvs.is-panning,
+.cvs.is-panning * {
+  cursor: grabbing !important;
+  -webkit-user-select: none !important;
+  user-select: none !important;
+}
+
 .cvs-pages-wrap {
-  width: 100%;
+  min-width: 100%;
+  width: max-content;
   display: flex;
   flex-direction: column;
+  align-items: center;
   transform-origin: 0 0;
   will-change: transform;
 }
@@ -930,9 +980,12 @@
     flex: 1;
     min-width: 0;
   }
+  .cvs {
+    padding: 12px 8px 48px;
+  }
   .vtb .vtb-page-badge {
     min-width: 0;
-    padding: 3px clamp(3px, 1vw, 5px);
+    padding: 3px clamp(4px, 1.2vw, 7px);
     font-size: clamp(11px, 3vw, 12px);
   }
   .vtb .vtb-page-form {
@@ -978,9 +1031,12 @@
     flex: 1;
     min-width: 0;
   }
+  .cvs {
+    padding: 12px 8px 48px;
+  }
   .vtb .vtb-page-badge {
     min-width: 0;
-    padding: 3px clamp(3px, 1vw, 5px);
+    padding: 3px clamp(4px, 1.2vw, 7px);
     font-size: clamp(11px, 3vw, 12px);
   }
   .vtb .vtb-page-form {
@@ -1264,7 +1320,7 @@ html[data-platform="android"] .mobile-thm-list::-webkit-scrollbar {
   height: 24px;
   padding: 0 9px;
   border-radius: 9999px;
-  border: 1px solid transparent;
+  border: 1px solid color-mix(in srgb, var(--text) 10%, var(--border));
   background: var(--surface-2);
   color: var(--text);
   font-size: 12px;
@@ -1274,10 +1330,25 @@ html[data-platform="android"] .mobile-thm-list::-webkit-scrollbar {
   line-height: 1;
   white-space: nowrap;
   cursor: pointer;
+  transition: background-color 0.14s, border-color 0.14s, color 0.14s, transform 0.12s;
 }
 
 .viewer-pill-badge:hover {
-  border-color: var(--border);
+  border-color: color-mix(in srgb, var(--accent) 48%, var(--border));
+  color: var(--accent);
+}
+
+.viewer-pill-badge:active {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+  color: var(--accent);
+  transform: scale(0.98);
+}
+
+.viewer-pill-badge:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+  border-color: var(--accent);
 }
 
 .viewer-pill-label {
@@ -1438,6 +1509,95 @@ html[data-platform="android"] .mobile-thm-list::-webkit-scrollbar {
   font-weight: 500;
   text-align: center;
   flex-shrink: 0;
+}
+
+/* Android 17-Inspired Frosted Glass Floating Viewer Surfaces */
+@supports (((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) and (color: color-mix(in srgb, #000 50%, transparent))) {
+  .viewer-search-bar {
+    background-color: color-mix(in srgb, var(--surface) 82%, transparent);
+    backdrop-filter: blur(18px) saturate(1.38);
+    -webkit-backdrop-filter: blur(18px) saturate(1.38);
+    border-color: color-mix(in srgb, var(--text) 9%, var(--border));
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.72), 0 3px 10px rgba(10, 15, 40, 0.08), 0 10px 26px rgba(10, 20, 60, 0.14);
+  }
+
+  :root[data-theme="dark"] .viewer-search-bar {
+    border-color: rgba(255, 255, 255, 0.11);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08), 0 4px 12px rgba(0, 0, 0, 0.28), 0 12px 28px rgba(0, 0, 0, 0.48);
+  }
+
+  .viewer-search-bar input {
+    background: color-mix(in srgb, var(--surface-2) 82%, transparent);
+  }
+
+  .viewer-selection-menu {
+    background: color-mix(in srgb, var(--surface) 82%, transparent);
+    backdrop-filter: blur(18px) saturate(1.38);
+    -webkit-backdrop-filter: blur(18px) saturate(1.38);
+    border-color: color-mix(in srgb, var(--text) 9%, var(--border));
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.72), 0 3px 10px rgba(10, 15, 40, 0.08), 0 10px 26px rgba(10, 20, 60, 0.14);
+  }
+
+  :root[data-theme="dark"] .viewer-selection-menu {
+    border-color: rgba(255, 255, 255, 0.11);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08), 0 10px 28px rgba(0, 0, 0, 0.45);
+  }
+
+  .viewer-pill {
+    background: color-mix(in srgb, var(--surface) 82%, transparent);
+    backdrop-filter: blur(18px) saturate(1.38);
+    -webkit-backdrop-filter: blur(18px) saturate(1.38);
+    border-color: color-mix(in srgb, var(--text) 9%, var(--border));
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.72), 0 3px 10px rgba(10, 15, 40, 0.08), 0 10px 26px rgba(10, 20, 60, 0.14);
+  }
+
+  [data-theme="dark"] .viewer-pill {
+    background: color-mix(in srgb, var(--surface) 82%, transparent);
+    border-color: rgba(255, 255, 255, 0.12);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08), 0 10px 28px rgba(0, 0, 0, 0.45);
+  }
+
+  .mobile-thm-backdrop {
+    background-color: rgba(0, 0, 0, 0.44);
+    backdrop-filter: blur(4px);
+    -webkit-backdrop-filter: blur(4px);
+  }
+
+  .mobile-thm-sheet,
+  .viewer-shell.is-fullscreen .thm {
+    background-color: color-mix(in srgb, var(--surface) 86%, transparent);
+    backdrop-filter: blur(22px) saturate(1.3);
+    -webkit-backdrop-filter: blur(22px) saturate(1.3);
+  }
+
+  .mobile-thm-header {
+    background: color-mix(in srgb, var(--surface) 55%, transparent);
+  }
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  .viewer-search-bar,
+  .viewer-selection-menu,
+  .viewer-pill,
+  [data-theme="dark"] .viewer-pill,
+  .mobile-thm-sheet,
+  .mobile-thm-header,
+  .viewer-shell.is-fullscreen .thm {
+    background: var(--surface);
+    background-color: var(--surface);
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+  }
+
+  .viewer-search-bar input {
+    background: var(--surface-2);
+  }
+
+  .mobile-thm-backdrop {
+    background-color: rgba(0, 0, 0, 0.55);
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+  }
 }
 
 

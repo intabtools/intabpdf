@@ -100,6 +100,10 @@ export default function AppShell({ children, onSwitchToWeb, showAppLayout = true
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       const isMod = e.ctrlKey || e.metaKey;
+      if (isProcessingActive) {
+        if (isMod && ['k', 'b'].includes(e.key.toLowerCase())) e.preventDefault();
+        return;
+      }
 
       if (isMod && e.key.toLowerCase() === 'k') {
         e.preventDefault();
@@ -122,7 +126,7 @@ export default function AppShell({ children, onSwitchToWeb, showAppLayout = true
 
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isPaletteOpen, isDrawerOpen, toggleSidebarCollapse, showAppLayout, setShowAppLayout]);
+  }, [isProcessingActive, isPaletteOpen, isDrawerOpen, toggleSidebarCollapse, showAppLayout, setShowAppLayout]);
 
   // Android hardware back button integration
   useEffect(() => {
@@ -217,6 +221,8 @@ export default function AppShell({ children, onSwitchToWeb, showAppLayout = true
       {!isViewerLoading && isProcessingActive && (
         <ProcessingLoadingScreen
           message={processing?.message || 'Processing PDF…'}
+          description={processing?.description}
+          progress={processing?.progress}
           onCancel={processing?.cancelHandler ?? undefined}
         />
       )}
@@ -259,7 +265,7 @@ export default function AppShell({ children, onSwitchToWeb, showAppLayout = true
       )}
 
       <CommandPalette
-        isOpen={isPaletteOpen}
+        isOpen={isPaletteOpen && !isProcessingActive}
         onClose={() => setIsPaletteOpen(false)}
       />
     </div>

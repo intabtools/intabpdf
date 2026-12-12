@@ -14,6 +14,8 @@ export type ToolCategory =
   | 'Shrink and secure'
   | 'Sign and convert';
 
+import type { LoadingProgress } from '../components/loadingOperations';
+
 export type ToolFileType = 'pdf' | 'img' | 'txt';
 
 export type ToolAvailability = 'available' | 'coming-soon';
@@ -38,7 +40,13 @@ export interface ToolComponentProps {
   onFilesChange?: (files: StagedFile[]) => void;
   optionsState: Record<string, boolean>;
   onOptionsChange: (options: Record<string, boolean>) => void;
-  onExecute: (runner: (signal: AbortSignal, updateMessage?: (message: string) => void) => Promise<Uint8Array>) => Promise<void>;
+  onExecute: (
+    runner: (
+      signal: AbortSignal,
+      updateMessage?: (message: string) => void,
+      updateProgress?: (progress: LoadingProgress | null) => void,
+    ) => Promise<Uint8Array>,
+  ) => Promise<void>;
   onDraftChange?: (hasDraft: boolean) => void;
   isProcessing: boolean;
   extraState?: Record<string, unknown>;

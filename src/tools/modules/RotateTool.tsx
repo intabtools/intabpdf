@@ -81,7 +81,7 @@ export default function RotateTool({
   const handleRun = async () => {
     if (!canExecute || stagedFiles.length === 0) return;
 
-    await onExecute(async (signal, updateMessage) => {
+    await onExecute(async (signal, updateMessage, updateProgress) => {
       if (stagedFiles.length === 1) {
         const pageIndices = !allPages && validation ? validation.indices : undefined;
         return await pdfProcessingService.execute(
@@ -102,6 +102,7 @@ export default function RotateTool({
         actionVerb: 'Rotating',
         stagedFiles,
         updateMessage,
+        updateProgress,
         onExtraStateChange,
         signal,
         processFile: async (curFile) => {
