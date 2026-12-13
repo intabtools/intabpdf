@@ -1,18 +1,19 @@
 // Tool module for rotating PDF pages in 90-degree increments.
-import { useEffect, useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import type { ReactNode } from 'react';
 import { AlertCircle, CheckCircle2, Info, RotateCw } from 'lucide-react';
 import OutputFilenameInput from '../../components/OutputFilenameInput';
 import type { ToolComponentProps } from '../types';
 import { parseRotatePageInput } from '../../core/rotate';
 import { getPdfPageCount } from '../../core/split';
+import { useEditablePdfs } from './useEditablePdfs';
 import { pdfProcessingService } from '../../core/worker/service';
 import { executeBatchOperation } from '../batchOperation';
 import { getCleanBaseName } from '../filename';
 
 export default function RotateTool({
   tool,
-  stagedFiles,
+  stagedFiles: originals,
   optionsState,
   onOptionsChange,
   onExecute,
@@ -23,35 +24,8 @@ export default function RotateTool({
   defaultBaseName,
   outputExtension,
 }: ToolComponentProps): ReactNode {
+  const { files: stagedFiles, ready, controls, pageCount } = useEditablePdfs(originals);
   const [pagesInput, setPagesInput] = useState('');
-  const [pageCount, setPageCount] = useState<number | null>(null);
-  const [pageError, setPageError] = useState<string | null>(null);
-
-  const file = stagedFiles[0];
-  const isMultiFile = stagedFiles.length > 1;
-
-  useEffect(() => {
-    let active = true;
-
-    if (file?.bytes) {
-      void getPdfPageCount(file.bytes).then(
-        (count) => {
-          if (!active) return;
-          setPageCount(count);
-          setPageError(null);
-        },
-        (err: unknown) => {
-          if (!active) return;
-          setPageError(err instanceof Error ? err.message : 'Failed to inspect PDF');
-          setPageCount(null);
-        }
-      );
-    }
-
-    return () => {
-      active = false;
-    };
-  }, [file]);
 
   const allPages = optionsState['all-pages'] ?? true;
   const isCw = optionsState['cw'] ?? true;
@@ -73,8 +47,7 @@ export default function RotateTool({
     (Boolean(validation) && !validation?.error && (validation?.indices.length ?? 0) > 0);
 
   const canExecute =
-    stagedFiles.length > 0 &&
-    (isMultiFile || !pageError) &&
+    ready &&
     !isProcessing &&
     isSelectionValid;
 
@@ -157,6 +130,7 @@ export default function RotateTool({
 
   return (
     <div className="card opts">
+      {controls}
       <div
         style={{
           display: 'flex',
@@ -243,26 +217,7 @@ export default function RotateTool({
             }}
           />
 
-          {pageError && (
-            <div
-              style={{
-                display: 'flex',
-                gap: '6px',
-                alignItems: 'flex-start',
-                color: 'var(--danger)',
-                fontSize: '12px',
-                lineHeight: '1.4',
-                width: '100%',
-                minWidth: 0,
-              }}
-              role="alert"
-            >
-              <AlertCircle size={14} style={{ marginTop: '2px', flexShrink: 0 }} />
-              <span style={{ minWidth: 0, wordBreak: 'break-word' }}>{pageError}</span>
-            </div>
-          )}
-
-          {!pageError && pageCount !== null && (
+          {pageCount !== null && (
             <>
               {validation?.error ? (
                 <div

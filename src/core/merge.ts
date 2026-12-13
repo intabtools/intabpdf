@@ -11,6 +11,7 @@ import {
   rgb,
   degrees,
 } from 'pdf-lib';
+import { loadEditablePdf } from './editablePdf';
 
 export interface MergeOptions {
   /**
@@ -266,7 +267,7 @@ export async function mergePdfs(
   const loadedSources: { doc: PDFDocument; pageOffset: number; pageCount: number }[] = [];
   let currentOffset = 0;
 
-  for (const buffer of pdfBuffers) {
+  for (const [index, buffer] of pdfBuffers.entries()) {
     if (signal?.aborted) {
       throw signal.reason || new DOMException('Operation was aborted.', 'AbortError');
     }
@@ -276,7 +277,11 @@ export async function mergePdfs(
       throw signal.reason || new DOMException('Operation was aborted.', 'AbortError');
     }
 
-    const srcDoc = await PDFDocument.load(buffer, { ignoreEncryption: true });
+    const srcDoc = await loadEditablePdf(buffer).catch((error: unknown) => {
+      const reason = error instanceof Error ? error.message : 'Failed to read PDF.';
+      throw new Error(`File ${index + 1} — ${reason}`);
+    });
+    signal?.throwIfAborted();
     const pageIndices = srcDoc.getPageIndices();
     const copiedPages = await mergedDoc.copyPages(srcDoc, pageIndices);
 

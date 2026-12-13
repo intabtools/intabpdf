@@ -1,6 +1,7 @@
 // Pure core operation for stamping a visual signature and optional date onto a PDF document.
 // Zero DOM or browser dependencies: accepts typed byte arrays (Uint8Array) and returns transformed byte array.
-import { PDFDocument, StandardFonts, rgb } from 'pdf-lib';
+import { PDFDict, PDFName, StandardFonts, rgb } from 'pdf-lib';
+import { loadEditablePdf } from './editablePdf';
 
 export type SignaturePosition = 'bottom-right' | 'bottom-left' | 'bottom-center' | 'top-right' | 'top-left';
 
@@ -37,11 +38,13 @@ export async function signPdf(
     throw new Error('Sign operation requires a valid signature image.');
   }
 
-  const doc = await PDFDocument.load(buffer, { ignoreEncryption: true });
+  const doc = await loadEditablePdf(buffer);
   const pageCount = doc.getPageCount();
 
-  if (pageCount === 0) {
-    throw new Error('Cannot sign an empty PDF document.');
+  signal?.throwIfAborted();
+  if (doc.catalog.has(PDFName.of('Perms')) || doc.context.enumerateIndirectObjects().some(([, obj]) =>
+    obj instanceof PDFDict && obj.has(PDFName.of('ByteRange')) && obj.has(PDFName.of('Contents')))) {
+    throw new Error('A visual stamp could invalidate this document’s digital signature or certification.');
   }
 
   const targetPageIndex =
@@ -134,5 +137,12 @@ export async function signPdf(
     throw signal.reason || new DOMException('Operation was aborted.', 'AbortError');
   }
 
-  return await doc.save({ useObjectStreams: true });
+  const bytes = await doc.save({ useObjectStreams: true });
+  signal?.throwIfAborted();
+  const saved = await loadEditablePdf(bytes);
+  const images = saved.getPage(targetPageIndex).node.Resources()?.lookupMaybe(PDFName.XObject, PDFDict);
+  if (saved.getPageCount() !== pageCount || !images?.values().includes(embeddedImage.ref)) {
+    throw new Error('The signed PDF failed validation.');
+  }
+  return bytes;
 }
