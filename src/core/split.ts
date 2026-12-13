@@ -1,5 +1,6 @@
 // Pure core PDF operation for splitting documents into distinct page ranges.
 import { PDFDocument } from 'pdf-lib';
+import { preparePageCopy } from './pageCopy';
 import { createZip } from './zip';
 
 export interface PageRange {
@@ -213,6 +214,7 @@ export async function splitPdfPages(
 
   const baseName = options?.baseName ? options.baseName.replace(/\.pdf$/i, '') : 'split';
   const outputs: SplitOutput[] = [];
+  const copyPages = preparePageCopy(srcDoc);
 
   for (let i = 0; i < ranges.length; i++) {
     if (signal?.aborted) {
@@ -233,8 +235,7 @@ export async function splitPdfPages(
       pageIndices.push(p - 1);
     }
 
-    const copiedPages = await newDoc.copyPages(srcDoc, pageIndices);
-    copiedPages.forEach((page) => newDoc.addPage(page));
+    copyPages(newDoc, pageIndices, signal);
 
     const bytes = await newDoc.save({ useObjectStreams: true });
     const name =

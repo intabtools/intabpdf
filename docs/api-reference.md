@@ -84,6 +84,16 @@ export interface ExecuteOptions {
 - `pdfProcessingService.terminateWorker()` terminates only the currently active dispatched worker.
 - Multi-file batch jobs (`executeBatchOperation` in `src/tools/batchOperation.ts`) and `PdfToImagesTool` report per-item progress via `ProcessingContext.updateMessage`.
 
+### Interactive forms in page operations
+
+Merge, Reorder, Split and Remove Pages preserve standard AcroForm fields with identifiable page widgets. Tested controls include text fields, checkboxes, radio groups and dropdowns. Page annotations determine widget ownership. Existing values, appearance streams and form resources travel with the fields.
+
+Merge keeps the first input's field names. If a later input uses the same top-level name, Merge appends an available suffix such as `_2` to that input's root. For example, `client.name` becomes `client_2.name`. Consumers that look up fields by name should account for this change. Incompatible appearance settings or conflicting default resources can prevent a merge.
+
+Split and Remove Pages keep a shared field's value while any of its widgets survive. Keep all pages of a radio group or button with indexed export options together. Removing an entire group is supported. A partial group or a field without an assignable widget can prevent page filtering. A failed range cancels the whole Split archive. Page removal does not guarantee redaction of data duplicated elsewhere.
+
+These operations reject XFA, including hybrid XFA/AcroForm files, because XFA can store independent form data. No download is offered on rejection. Other rejected cases include signature fields, calculation order entries, field actions, duplicate sibling names, orphan widgets and ambiguous ownership. Document-level scripts, external data bindings and arbitrary custom form behavior are outside the preservation guarantee.
+
 ### Editing protected PDFs
 
 Merge, Sign and Rotate require unencrypted inputs. The tools inspect each selected PDF and keep the action disabled until every file is ready. For a supported protected input, **Unlock for editing** runs the local `unlock` worker with `options.forEditing` set to `true` and a nonempty password. The tool uses the resulting temporary copy in the original selection order. Removing the input or leaving the tool releases the copy.
