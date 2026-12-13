@@ -3,12 +3,12 @@ import type { CSSProperties, Dispatch, FocusEvent, ReactNode, RefObject, SetStat
 import {
   ChevronLeft,
   ChevronRight,
-  LayoutGrid,
   Minimize2,
   Minus,
   Plus,
   Search,
 } from 'lucide-react';
+import ThumbnailPanelIcon from './ThumbnailPanelIcon';
 
 interface ViewerFullscreenControlsProps {
   controlsVisible: boolean;
@@ -20,6 +20,7 @@ interface ViewerFullscreenControlsProps {
   isSearchOpen: boolean;
   onToggleSearch: () => void;
   showThumbnails: boolean;
+  usesThumbnailDrawer?: boolean;
   mobileThumbnailsOpen: boolean;
   setShowThumbnails: Dispatch<SetStateAction<boolean>>;
   setMobileThumbnailsOpen: Dispatch<SetStateAction<boolean>>;
@@ -51,6 +52,7 @@ export default function ViewerFullscreenControls({
   isSearchOpen,
   onToggleSearch,
   showThumbnails,
+  usesThumbnailDrawer = false,
   mobileThumbnailsOpen,
   setShowThumbnails,
   setMobileThumbnailsOpen,
@@ -72,6 +74,10 @@ export default function ViewerFullscreenControls({
   onToggleFitOrZoom,
 }: ViewerFullscreenControlsProps): ReactNode {
   const pageDigits = Math.max(2, String(numPages).length);
+  const parsedInput = parseInt(pageInputValue.trim(), 10);
+  const isInvalidInput =
+    pageInputValue.trim().length > 0 &&
+    (isNaN(parsedInput) || parsedInput < 1 || parsedInput > numPages);
 
   return (
     <>
@@ -116,16 +122,17 @@ export default function ViewerFullscreenControls({
           type="button"
           className={`viewer-pill-btn ${showThumbnails || mobileThumbnailsOpen ? 'active' : ''}`}
           onClick={() => {
-            if (typeof window !== 'undefined' && window.innerWidth < 520) {
+            if (usesThumbnailDrawer) {
               setMobileThumbnailsOpen((prev) => !prev);
             } else {
               setShowThumbnails((prev) => !prev);
             }
           }}
+          aria-expanded={showThumbnails || mobileThumbnailsOpen}
           aria-label="Toggle thumbnails"
           title="Toggle thumbnails"
         >
-          <LayoutGrid size={15} strokeWidth={1.8} />
+          <ThumbnailPanelIcon size={15} right={usesThumbnailDrawer} />
         </button>
       </div>
 
@@ -167,6 +174,7 @@ export default function ViewerFullscreenControls({
               className="vtb-page-input"
               style={{ '--vtb-page-digits': pageDigits } as CSSProperties}
               aria-label={`Jump to page number (1 to ${numPages})`}
+              aria-invalid={isInvalidInput || undefined}
               onKeyDown={(e) => {
                 if (e.key === 'Escape') {
                   setIsEditingPage(false);
@@ -240,7 +248,7 @@ export default function ViewerFullscreenControls({
           type="button"
           className="viewer-pill-btn"
           onClick={onZoomIn}
-          disabled={zoom >= 400 && !isFitToWidth}
+          disabled={isFitToWidth ? Math.round(fitScale * 100) >= 400 : zoom >= 400}
           aria-label="Zoom in"
           title="Zoom in"
         >

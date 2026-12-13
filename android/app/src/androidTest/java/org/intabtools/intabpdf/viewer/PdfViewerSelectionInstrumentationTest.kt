@@ -272,7 +272,7 @@ class PdfViewerSelectionInstrumentationTest {
         while (SystemClock.uptimeMillis() < readyDeadline) {
             var uiReady = false
             scenario.onActivity { activity ->
-                if (activity.isWebUiReadyForTest() && !activity.isSplashOverlayAttachedForTest()) {
+                if (activity.isWebUiReadyForTest()) {
                     webViewRef.compareAndSet(null, activity.bridge?.webView)
                     uiReady = true
                 }

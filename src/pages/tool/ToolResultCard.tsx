@@ -1,7 +1,7 @@
 // Result card displayed when a PDF tool completes execution, with stats, download, and viewing options.
-import { useMemo, useState } from 'react';
+import { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
-import { Check, Copy, Download, Eye, RefreshCw, XCircle } from 'lucide-react';
+import { Check, Copy, Download, Eye, RefreshCw, Share2, XCircle } from 'lucide-react';
 import OutputFilenameInput from '../../components/OutputFilenameInput';
 import NoticeBanner from '../../components/NoticeBanner';
 import { formatBytes } from '../../core/formatBytes';
@@ -23,6 +23,8 @@ interface ToolResultCardProps {
   platformType: PlatformType;
   onDownload: () => void;
   onViewPdf: () => void;
+  onSharePdf?: () => void;
+  isSharing?: boolean;
   onStartOver: () => void;
   onClearFiles?: () => void;
 }
@@ -41,6 +43,8 @@ export default function ToolResultCard({
   platformType,
   onDownload,
   onViewPdf,
+  onSharePdf,
+  isSharing = false,
   onStartOver,
   onClearFiles,
 }: ToolResultCardProps): ReactNode {
@@ -84,8 +88,26 @@ export default function ToolResultCard({
     typeof extraState.presetName === 'string' ? extraState.presetName : undefined;
 
   const [isCopied, setIsCopied] = useState(false);
+  const resultRef = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const result = resultRef.current;
+    if (!result) return;
+
+    result.focus({ preventScroll: true });
+    const workspace = result.closest<HTMLElement>('.main, .wscroll');
+    if (workspace) {
+      const header = workspace.querySelector('.wh');
+      const inset = (header?.getBoundingClientRect().height ?? 0) + 12;
+      const resultTop = result.getBoundingClientRect().top - workspace.getBoundingClientRect().top;
+      // Keep the Website breadcrumb and title when the result fits below them.
+      const absoluteTop = workspace.scrollTop + resultTop;
+      const fits = absoluteTop + result.offsetHeight <= workspace.clientHeight;
+      workspace.scrollTop = header && fits ? 0 : absoluteTop - inset;
+    }
+  }, []);
 
   const isTextOutput = !isZipOutput && (outputExtension === '.txt' || tool.id === 'extract-text');
+  const isPdfOutput = !isZipOutput && !isTextOutput && outputExtension === '.pdf';
   const textPreview = useMemo(() => {
     if (!isTextOutput || !outputBytes) return '';
     try {
@@ -133,6 +155,8 @@ export default function ToolResultCard({
 
   return (
     <div
+      ref={resultRef}
+      tabIndex={-1}
       className="card done"
       role="region"
       aria-label="Processing results"
@@ -416,7 +440,7 @@ export default function ToolResultCard({
           </span>
         </button>
 
-        {!isZipOutput && !isTextOutput && outputExtension !== '.png' && outputExtension !== '.jpg' && outputExtension !== '.jpeg' && (
+        {isPdfOutput && (
           <button
             type="button"
             className="btn btn-secondary"
@@ -426,6 +450,22 @@ export default function ToolResultCard({
             <Eye size={16} style={{ flexShrink: 0 }} />
             <span style={{ minWidth: 0, textAlign: 'center', lineHeight: 1.25 }}>
               {platformType === 'web' ? 'View on Web' : 'Open in Viewer'}
+            </span>
+          </button>
+        )}
+
+        {platformType === 'android' && isPdfOutput && onSharePdf && (
+          <button
+            type="button"
+            className="btn btn-secondary"
+            onClick={onSharePdf}
+            disabled={isSharing}
+            aria-label="Share PDF"
+            style={{ minHeight: '44px' }}
+          >
+            <Share2 size={16} style={{ flexShrink: 0 }} />
+            <span style={{ minWidth: 0, textAlign: 'center', lineHeight: 1.25 }}>
+              {isSharing ? 'Sharing…' : 'Share PDF'}
             </span>
           </button>
         )}

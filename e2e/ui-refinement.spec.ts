@@ -1,3 +1,4 @@
+import { createCanvas, loadImage } from '@napi-rs/canvas';
 import { expect, test } from '@playwright/test';
 
 test('Android empty picker balances within the workspace and returns after clearing', async ({ page }) => {
@@ -418,5 +419,204 @@ test('320px Android Text to PDF spacing stacks cleanly without overlap and Elect
   expect(darkThemeMeta.theme).toBe('dark');
   expect(darkThemeMeta.platform).toBe('electron');
   expect(darkThemeMeta.dzShadowVar).toContain('0.34');
-  expect(darkThemeMeta.boxShadow).toContain('rgba(0, 0, 0, 0.34)');
+  // At rest the picker uses both dark material shadows. Hover keeps the picker token.
+  expect(darkThemeMeta.boxShadow).toContain('rgba(0, 0, 0, 0.31)');
+  expect(darkThemeMeta.boxShadow).toContain('rgba(0, 0, 0, 0.32)');
+  await darkPicker.hover();
+  await expect(darkPicker).toHaveCSS('box-shadow', /rgba\(0, 0, 0, 0\.34\)/);
+});
+
+test.describe('Android scanner return', () => {
+  test.use({ hasTouch: true, viewport: { width: 390, height: 844 } });
+
+  test('Android tool presses scale the icon immediately while the card still animates', async ({ page }) => {
+    await page.goto('/?platform=android');
+    const card = page.locator('.main a[href$="/tool/text-to-pdf"]');
+    await card.hover();
+    await page.mouse.down();
+    try {
+      const icon = card.locator('svg');
+      await expect(icon).toHaveCSS('transition-duration', '0s');
+      await expect(icon).toHaveCSS('transform', 'matrix(0.98, 0, 0, 0.98, 0, 0)');
+      await expect(card).toHaveCSS('transition-property', 'background-color, box-shadow');
+    } finally {
+      await page.mouse.up();
+    }
+  });
+
+  for (const theme of ['light', 'dark'] as const) {
+    test(`rounded Android workspace corners match the header after navigation in ${theme} mode`, async ({ page }) => {
+      await page.addInitScript(value => localStorage.setItem('intab.theme', value), theme);
+      await page.goto('/?platform=android');
+      await page.locator('.hdr .mn').tap();
+      const scrim = page.locator('.scr');
+      await expect(scrim).toHaveCSS('opacity', '1');
+      await scrim.tap({ position: { x: 380, y: 200 } });
+      await expect(scrim).toHaveCSS('opacity', '0');
+      await page.locator('.main a[href$="/tool/text-to-pdf"]').tap();
+      await expect(page.locator('.main textarea').first()).toBeVisible();
+      const checkCorners = async () => {
+        const { y, width } = (await page.locator('.main').boundingBox())!;
+        const clip = { x: 0, y: Math.round(y) - 4, width, height: 8 };
+        const ctx = createCanvas(width, clip.height).getContext('2d');
+        ctx.drawImage(await loadImage(await page.screenshot({ clip })), 0, 0);
+        const pixel = (x: number, row: number) => Array.from(ctx.getImageData(x, row, 1, 1).data);
+        expect(pixel(1, 5)).toEqual(pixel(1, 1));
+        expect(pixel(width - 2, 5)).toEqual(pixel(width - 2, 1));
+      };
+      await checkCorners();
+      await page.goBack();
+      await expect(page.getByTestId('scan-document-fab')).toBeVisible();
+      await checkCorners();
+    });
+  }
+
+  test('cancel releases touch feedback and the floating pill preserves catalog reachability', async ({ page }) => {
+    await page.addInitScript(() => {
+      Object.assign(window, {
+        androidBridge: {},
+        Capacitor: {
+          PluginHeaders: [{ name: 'DocumentScanner', methods: [{ name: 'startScan', rtype: 'promise' }] }],
+          nativePromise: async (_plugin: string, method: string) => {
+            if (method === 'startScan') {
+              await new Promise(resolve => window.addEventListener('cancel-scan', resolve, { once: true }));
+              return { status: 'cancelled' };
+            }
+          },
+        },
+      });
+    });
+    await page.goto('/#/');
+    const pill = page.getByTestId('scan-document-fab');
+    const tile = page.locator('button.cell');
+    const main = page.locator('#main-content');
+    const bounds = (await main.boundingBox())!;
+    const nav = (await page.locator('.vt').boundingBox())!;
+    expect(bounds.y + bounds.height).toBeCloseTo(nav.y, 0);
+    const dock = page.getByTestId('scan-document-fab-dock');
+    await expect(dock).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+    // With zero emulated safe-area insets, the catalog uses normal phone padding.
+    await expect(main).toHaveCSS('padding-bottom', '36px');
+    for (const button of [tile, pill]) {
+      const shadow = await button.evaluate(el => getComputedStyle(el).boxShadow);
+      await button.tap();
+      await expect(pill).toBeDisabled();
+      await page.evaluate(() => window.dispatchEvent(new Event('cancel-scan')));
+      await expect(pill).toBeEnabled();
+      await expect(button).toHaveCSS('box-shadow', shadow);
+    }
+    await main.evaluate(el => { el.scrollTop = el.scrollHeight; });
+    await expect(pill).toHaveAttribute('data-visible', 'false');
+    expect(await main.boundingBox()).toEqual(bounds);
+    await expect(pill).not.toBeInViewport();
+    const last = (await main.locator('.cell').last().boundingBox())!;
+    expect(nav.y - last.y - last.height).toBeCloseTo(36, 0);
+    await main.evaluate(el => { el.scrollTop -= 14; });
+    await expect(pill).toHaveAttribute('data-visible', 'true');
+    await expect(pill).toBeInViewport();
+    expect(await main.boundingBox()).toEqual(bounds);
+    await page.setViewportSize({ width: 768, height: 1024 });
+    await expect(main).toHaveCSS('padding-bottom', '28px');
+  });
+});
+
+test('app header and Open PDF switch colors with the catalog in the first theme paint', async ({ page }) => {
+  for (const platform of ['android', 'electron']) {
+    await page.setViewportSize({ width: platform === 'android' ? 390 : 1280, height: 800 });
+    await page.goto('/?platform=' + platform);
+    await page.locator('.idx').first().waitFor();
+    for (const reducedMotion of ['no-preference', 'reduce'] as const) {
+      await page.emulateMedia({ reducedMotion });
+      for (let i = 0; i < 2; i++) {
+        // Catch transitions at the attribute change, before a locator assertion can miss them.
+        const lagging = await page.evaluate(() => new Promise<string[]>(resolve => {
+          const observer = new MutationObserver(() => {
+            observer.disconnect();
+            const surfaces = document.querySelectorAll('.hdr, .hdr .ib, .hdr .hs, .cnt > .dz');
+            resolve(Array.from(surfaces).flatMap(el => el.getAnimations()
+              .filter((a): a is CSSTransition => a instanceof CSSTransition)
+              .filter(a => Number(a.effect?.getComputedTiming().endTime) > 1)
+              .map(a => el.className + ' ' + a.transitionProperty)));
+          });
+          observer.observe(document.documentElement, { attributeFilter: ['data-theme'] });
+          document.querySelector<HTMLButtonElement>('.theme-toggle')!.click();
+        }));
+        expect(lagging).toEqual([]);
+      }
+    }
+  }
+});
+
+test('Open File cards keep a solid edge and highlight the active drop target', async ({ page }) => {
+  for (const path of ['/?platform=android', '/viewer?platform=electron', '/tool/merge?platform=web']) {
+    await page.goto(path);
+    const card = page.locator('.dz');
+    await expect(card).toHaveCSS('border-style', 'solid');
+    const restingColor = await card.evaluate(el => getComputedStyle(el).borderColor);
+    await card.dispatchEvent('dragover');
+    await expect(card).not.toHaveCSS('border-color', restingColor);
+    await expect(card).toHaveCSS('border-style', 'solid');
+    await card.dispatchEvent('dragleave');
+    await expect(card).toHaveCSS('border-color', restingColor);
+  }
+});
+
+test('staged Add card retains its material, keyboard ring and drop feedback without motion', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.goto('/tool/pdf-to-images');
+  await page.locator('.tool-file-picker input').setInputFiles('e2e/fixtures/sample.pdf');
+  const add = page.getByRole('button', { name: /Add more files/ });
+  await expect(add).toBeVisible();
+  await expect(add).not.toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+  await expect(add).not.toHaveCSS('box-shadow', 'none');
+  await add.focus();
+  await page.keyboard.press('Tab');
+  await page.keyboard.press('Shift+Tab');
+  await expect(add).toBeFocused();
+  await expect(add).toHaveCSS('outline-style', 'solid');
+  const box = await add.boundingBox();
+  await add.dispatchEvent('dragover');
+  await expect(add).toHaveCSS('border-style', 'solid');
+  expect(await add.evaluate(el => getComputedStyle(el, '::before').opacity)).toBe('0.09');
+  expect(await add.evaluate(el => el.getAnimations().length)).toBe(0);
+  await add.dispatchEvent('dragleave');
+  await expect(add).toHaveCSS('border-style', 'dashed');
+  expect(await add.boundingBox()).toEqual(box);
+});
+
+test.describe('Android staged file selection', () => {
+  test.use({ hasTouch: true, viewport: { width: 390, height: 844 } });
+
+  test('dismissing the picker clears touch feedback even if Chromium retains hover', async ({ page }) => {
+    await page.goto('/tool/merge?platform=android');
+    await page.locator('.tool-file-picker input').setInputFiles('e2e/fixtures/sample.pdf');
+    const add = page.locator('.dz.add');
+    const material = () => add.evaluate(el => {
+      const style = getComputedStyle(el);
+      return [style.backgroundColor, style.borderColor, style.color, getComputedStyle(el, '::before').opacity];
+    });
+    const rest = await material();
+    const chooser = page.waitForEvent('filechooser');
+    await add.tap();
+    await (await chooser).setFiles([]);
+    await expect.poll(material).toEqual(rest);
+    await expect(page.locator('.fi')).toHaveCount(1);
+  });
+});
+
+test('Protect recesses valid inputs and preserves the password mismatch state', async ({ page }) => {
+  await page.goto('/tool/protect');
+  await page.locator('.tool-file-picker input').setInputFiles('e2e/fixtures/sample.pdf');
+  const fields = page.locator('.password-input-control');
+  await expect(fields).toHaveCount(2);
+  await expect(fields.first()).toHaveCSS('box-shadow', /inset/);
+  await fields.first().fill('example');
+  await fields.last().fill('different');
+  await expect(fields.last()).toHaveAttribute('aria-invalid', 'true');
+  await expect(fields.last()).toHaveCSS('box-shadow', 'none');
+  await fields.last().fill('example');
+  await expect(fields.last()).toHaveCSS('box-shadow', /inset/);
+  await page.getByRole('button', { name: 'Show confirm password' }).click();
+  await expect(fields.last()).toHaveAttribute('type', 'text');
+  await expect(fields.last()).toHaveCSS('box-shadow', /inset/);
 });

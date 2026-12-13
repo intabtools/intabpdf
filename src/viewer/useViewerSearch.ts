@@ -1,5 +1,5 @@
 // Custom hook managing in-document text search and match cycling in the PDF viewer.
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { KeyboardEvent as ReactKeyboardEvent, RefObject } from 'react';
 import type { PdfDocument } from './renderPage';
 import type { SearchMatch } from './types';
@@ -7,17 +7,19 @@ import { extractPagesBatch } from './textCache';
 
 export interface UseViewerSearchOptions {
   pdfDoc: PdfDocument | null;
-  jumpToPage: (page: number) => void;
   currentPage?: number;
+  scrollRootRef: RefObject<HTMLElement | null>;
 }
 
 export interface UseViewerSearchResult {
   isSearchOpen: boolean;
-  setIsSearchOpen: (open: boolean | ((prev: boolean) => boolean)) => void;
+  setIsSearchOpen: (open: boolean) => void;
+  cancelSearchReveal: () => void;
   searchQuery: string;
   setSearchQuery: (query: string) => void;
   matches: SearchMatch[];
   currentMatchIndex: number;
+  selectedMatch: SearchMatch | null;
   isSearching: boolean;
   setIsSearching: (searching: boolean) => void;
   searchInputRef: RefObject<HTMLInputElement | null>;
@@ -46,35 +48,78 @@ export function buildPageSequence(numPages: number, startPage: number): number[]
 
 export function useViewerSearch({
   pdfDoc,
-  jumpToPage,
   currentPage,
+  scrollRootRef,
 }: UseViewerSearchOptions): UseViewerSearchResult {
-  const [isSearchOpen, setIsSearchOpen] = useState(false);
-  const [searchQuery, setSearchQuery] = useState('');
+  const [isSearchOpen, setOpen] = useState(false);
+  // A page jump or direct manipulation supersedes even a still-pending search.
+  // Keep the query and match counter so Enter can explicitly resume navigation.
+  const [revealRequested, setRevealRequested] = useState(false);
+  const cancelSearchReveal = useCallback(() => setRevealRequested(false), []);
+  const setIsSearchOpen = useCallback((open: boolean) => {
+    setOpen(open);
+    if (!open) cancelSearchReveal();
+  }, [cancelSearchReveal]);
+
+  useLayoutEffect(() => {
+    const root = scrollRootRef.current;
+    if (!root || !revealRequested) return;
+    root.addEventListener('wheel', cancelSearchReveal, { passive: true });
+    root.addEventListener('pointerdown', cancelSearchReveal);
+    return () => {
+      root.removeEventListener('wheel', cancelSearchReveal);
+      root.removeEventListener('pointerdown', cancelSearchReveal);
+    };
+  }, [revealRequested, scrollRootRef, cancelSearchReveal]);
+
+  const [searchQuery, updateQuery] = useState('');
   const [matches, setMatches] = useState<SearchMatch[]>([]);
-  const [currentMatchIndex, setCurrentMatchIndex] = useState(-1);
+  // Published IDs can move when extraction wraps around to earlier pages.
+  const [selectedMatch, selectMatch] = useState<SearchMatch | null>(null);
+  const currentMatchIndex = useMemo(() => {
+    if (!selectedMatch) return -1;
+    return matches.findIndex((match) =>
+      match.pageNumber === selectedMatch.pageNumber &&
+      match.matchIndexOnPage === selectedMatch.matchIndexOnPage
+    );
+  }, [matches, selectedMatch]);
   const [isSearching, setIsSearching] = useState(false);
   const searchInputRef = useRef<HTMLInputElement>(null);
+
+  const [searchDoc, setSearchDoc] = useState(pdfDoc);
+  if (searchDoc !== pdfDoc) {
+    setSearchDoc(pdfDoc);
+    setIsSearchOpen(false);
+    updateQuery('');
+    setMatches([]);
+    selectMatch(null);
+    setIsSearching(false);
+  }
 
   const currentPageRef = useRef(currentPage ?? 1);
   useEffect(() => {
     currentPageRef.current = currentPage ?? 1;
   }, [currentPage]);
 
-  const userNavigatedRef = useRef(false);
+  const setSearchQuery = (value: string) => {
+    if (value === searchQuery) return;
+    updateQuery(value);
+    setRevealRequested(Boolean(value.trim()));
+    setMatches([]);
+    selectMatch(null);
+  };
 
   // Text search asynchronously across loaded document pages with batched extraction starting from current reading page,
   // progressive match streaming, and responsive event-loop yielding
   useEffect(() => {
     const q = searchQuery.trim().toLowerCase();
     let active = true;
-    userNavigatedRef.current = false;
 
     const timer = setTimeout(async () => {
       if (!q || !pdfDoc) {
         if (active) {
           setMatches([]);
-          setCurrentMatchIndex(-1);
+          selectMatch(null);
           setIsSearching(false);
         }
         return;
@@ -84,8 +129,22 @@ export function useViewerSearch({
       setIsSearching(true);
       try {
         const foundMatches: SearchMatch[] = [];
-        let initialMatchPublished = false;
-        let lastPublishTime = performance.now();
+        let publishedCount = 0;
+        let lastPublishTime = 0;
+        const publish = () => {
+          if (foundMatches.length === publishedCount) return;
+          // Copy before sorting so later batches cannot mutate a rendered snapshot.
+          const snapshot = [...foundMatches]
+            .sort((a, b) => a.pageNumber - b.pageNumber || a.matchIndexOnPage - b.matchIndexOnPage)
+            .map((match, id) => ({ ...match, id }));
+          setMatches(snapshot);
+          if (publishedCount === 0) {
+            // Extraction starts at the reading page, before sorting into document order.
+            selectMatch(foundMatches[0]);
+          }
+          publishedCount = snapshot.length;
+          lastPublishTime = performance.now();
+        };
         const BATCH_SIZE = 6;
 
         const pageSequence = buildPageSequence(pdfDoc.numPages, readingPage);
@@ -96,8 +155,6 @@ export function useViewerSearch({
           const batchPages = pageSequence.slice(batchIdx, batchIdx + BATCH_SIZE);
           const pageTexts = await extractPagesBatch(pdfDoc, batchPages);
           if (!active) return;
-
-          let batchFoundMatches = false;
 
           for (const pageText of pageTexts) {
             // Fast rejection: skip pages that do not contain the query string
@@ -113,41 +170,11 @@ export function useViewerSearch({
                   matchIndexOnPage: matchOnPage++,
                 });
                 pos += q.length;
-                batchFoundMatches = true;
               }
             }
           }
 
-          // Sort matches in natural document order (page 1..N) to preserve total document count and sequential navigation
-          if (batchFoundMatches && active) {
-            foundMatches.sort((a, b) => {
-              if (a.pageNumber !== b.pageNumber) return a.pageNumber - b.pageNumber;
-              return a.matchIndexOnPage - b.matchIndexOnPage;
-            });
-            foundMatches.forEach((m, idx) => {
-              m.id = idx;
-            });
-
-            const targetIdx = foundMatches.findIndex((m) => m.pageNumber >= readingPage);
-            const activeIdx = targetIdx !== -1 ? targetIdx : 0;
-
-            if (!initialMatchPublished && foundMatches.length > 0) {
-              initialMatchPublished = true;
-              setMatches([...foundMatches]);
-              setCurrentMatchIndex(activeIdx);
-              jumpToPage(foundMatches[activeIdx].pageNumber);
-              lastPublishTime = performance.now();
-            } else if (performance.now() - lastPublishTime > 150) {
-              setMatches([...foundMatches]);
-              setCurrentMatchIndex((prev) => {
-                if (userNavigatedRef.current && prev >= 0 && prev < foundMatches.length) {
-                  return prev;
-                }
-                return activeIdx;
-              });
-              lastPublishTime = performance.now();
-            }
-          }
+          if (!publishedCount || performance.now() - lastPublishTime > 150) publish();
 
           // Yield to event loop between batches so Android WebView remains fluid at 60 FPS
           if (batchIdx + BATCH_SIZE < pageSequence.length) {
@@ -158,33 +185,13 @@ export function useViewerSearch({
 
         if (!active) return;
 
-        foundMatches.sort((a, b) => {
-          if (a.pageNumber !== b.pageNumber) return a.pageNumber - b.pageNumber;
-          return a.matchIndexOnPage - b.matchIndexOnPage;
-        });
-        foundMatches.forEach((m, idx) => {
-          m.id = idx;
-        });
-
-        const finalTargetIdx = foundMatches.findIndex((m) => m.pageNumber >= readingPage);
-        const finalActiveIdx = finalTargetIdx !== -1 ? finalTargetIdx : 0;
-
-        setMatches(foundMatches);
-        setCurrentMatchIndex((prev) => {
-          if (userNavigatedRef.current && prev >= 0 && prev < foundMatches.length) {
-            return prev;
-          }
-          return foundMatches.length > 0 ? finalActiveIdx : -1;
-        });
+        publish();
         setIsSearching(false);
-
-        if (!initialMatchPublished && foundMatches.length > 0) {
-          jumpToPage(foundMatches[finalActiveIdx].pageNumber);
-        }
       } catch (err) {
         if (!active) return;
         console.warn('Text search encountered an error:', err);
         setMatches([]);
+        selectMatch(null);
         setIsSearching(false);
       }
     }, 150);
@@ -193,33 +200,25 @@ export function useViewerSearch({
       active = false;
       clearTimeout(timer);
     };
-  }, [searchQuery, pdfDoc, jumpToPage]);
+  }, [searchQuery, pdfDoc]);
 
-  const goToNextMatch = () => {
-    if (matches.length === 0) return;
-    userNavigatedRef.current = true;
-    const nextIdx = (currentMatchIndex + 1) % matches.length;
-    setCurrentMatchIndex(nextIdx);
-    jumpToPage(matches[nextIdx].pageNumber);
+  const moveMatch = (direction: number) => {
+    if (!matches.length) return;
+    const index = (currentMatchIndex + direction + matches.length) % matches.length;
+    // A new request also allows Enter to revisit a single result after manual scrolling.
+    setRevealRequested(true);
+    selectMatch({ ...matches[index] });
   };
-
-  const goToPrevMatch = () => {
-    if (matches.length === 0) return;
-    userNavigatedRef.current = true;
-    const prevIdx = (currentMatchIndex - 1 + matches.length) % matches.length;
-    setCurrentMatchIndex(prevIdx);
-    jumpToPage(matches[prevIdx].pageNumber);
-  };
+  const goToNextMatch = () => moveMatch(1);
+  const goToPrevMatch = () => moveMatch(-1);
 
   const handleToggleSearch = () => {
-    setIsSearchOpen((prev) => {
-      const next = !prev;
-      if (next) {
-        setTimeout(() => searchInputRef.current?.focus(), 50);
-      }
-      return next;
-    });
+    setIsSearchOpen(!isSearchOpen);
   };
+
+  useLayoutEffect(() => {
+    if (isSearchOpen) searchInputRef.current?.focus();
+  }, [isSearchOpen]);
 
   const handleSearchInputKeyDown = (e: ReactKeyboardEvent<HTMLInputElement>) => {
     if (e.key === 'Enter') {
@@ -242,6 +241,8 @@ export function useViewerSearch({
     setSearchQuery,
     matches,
     currentMatchIndex,
+    selectedMatch: revealRequested ? selectedMatch : null,
+    cancelSearchReveal,
     isSearching,
     setIsSearching,
     searchInputRef,

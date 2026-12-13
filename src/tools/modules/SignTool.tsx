@@ -1,5 +1,5 @@
 // Tool module for stamping a visual signature and optional date onto a PDF document.
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import type { ChangeEvent, MouseEvent as ReactMouseEvent, ReactNode, TouchEvent as ReactTouchEvent } from 'react';
 import { AlertCircle, Calendar, Check, Edit3, FileText, Image, RotateCcw, Type } from 'lucide-react';
 import OutputFilenameInput from '../../components/OutputFilenameInput';
@@ -7,14 +7,14 @@ import NoticeBanner from '../../components/NoticeBanner';
 import SegmentedControl from '../../components/SegmentedControl';
 import SelectField from '../../components/SelectField';
 import type { ToolComponentProps } from '../types';
-import { getPdfPageCount } from '../../core/split';
 import type { SignaturePosition, SignOptions } from '../../core/sign';
+import { useEditablePdfs } from './useEditablePdfs';
 import { pdfProcessingService } from '../../core/worker/service';
 
 type SignatureMode = 'draw' | 'type' | 'upload';
 
 export default function SignTool({
-  stagedFiles,
+  stagedFiles: originals,
   optionsState,
   onOptionsChange,
   onExecute,
@@ -24,7 +24,7 @@ export default function SignTool({
   defaultBaseName,
   outputExtension,
 }: ToolComponentProps): ReactNode {
-  const [pageCount, setPageCount] = useState<number | null>(null);
+  const { files: stagedFiles, ready, controls, pageCount } = useEditablePdfs(originals);
   const [targetPage, setTargetPage] = useState<string>('last');
   const [position, setPosition] = useState<SignaturePosition>('bottom-right');
   const [mode, setMode] = useState<SignatureMode>('draw');
@@ -41,36 +41,6 @@ export default function SignTool({
     upload: null,
   });
   const file = stagedFiles[0];
-  const [prevFileId, setPrevFileId] = useState<string | undefined>(file?.id);
-
-  if (file?.id !== prevFileId) {
-    setPrevFileId(file?.id);
-    if (!file?.bytes) {
-      setPageCount(null);
-    }
-  }
-
-  // Inspect page count whenever the staged file changes
-  useEffect(() => {
-    let active = true;
-
-    if (file?.bytes) {
-      void getPdfPageCount(file.bytes).then(
-        (count) => {
-          if (!active) return;
-          setPageCount(count);
-        },
-        () => {
-          if (!active) return;
-          setPageCount(null);
-        }
-      );
-    }
-
-    return () => {
-      active = false;
-    };
-  }, [file]);
 
   const toggleOption = (id: string) => {
     const nextVal = !(optionsState[id] ?? (id === 'add-date' ? addDate : false));
@@ -240,7 +210,7 @@ export default function SignTool({
   }, [mode, hasDrawn, typedName, uploadedImageBytes]);
 
   const handleRun = async () => {
-    if (!file?.bytes || !isSignatureReady || isProcessing) return;
+    if (!ready || !file?.bytes || !isSignatureReady || isProcessing) return;
 
     const signatureBytes = await getSignatureBytes();
     if (!signatureBytes) return;
@@ -249,7 +219,7 @@ export default function SignTool({
       targetPage === 'first'
         ? 0
         : targetPage === 'last'
-        ? (pageCount ? pageCount - 1 : 0)
+        ? undefined
         : Math.max(0, parseInt(targetPage, 10) - 1);
 
     const signOptions: SignOptions = {
@@ -553,6 +523,7 @@ export default function SignTool({
 
       {/* Right Column: Placement Options & Action */}
       <div className="card opts">
+        {controls}
         {/* Target Page Selector */}
         <div style={{ marginBottom: '10px' }}>
           <label htmlFor="sign-page-select" style={{ fontSize: '13px', fontWeight: 600, display: 'block', marginBottom: '6px' }}>
@@ -663,7 +634,7 @@ export default function SignTool({
           type="button"
           className="cta"
           onClick={handleRun}
-          disabled={isProcessing || !file || !isSignatureReady}
+          disabled={isProcessing || !ready || !isSignatureReady}
         >
           <Calendar size={16} style={{ flexShrink: 0 }} />
           <span>{isProcessing ? 'Signing...' : 'Sign PDF'}</span>

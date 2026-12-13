@@ -5,6 +5,7 @@ import { useNavigate } from 'react-router-dom';
 import { ShieldAlert } from 'lucide-react';
 import { useShell } from '../hooks/useShell';
 import { useToast } from '../hooks/useToast';
+import { getPlatformType } from '../platform';
 import { sharePdfDocument } from '../platform/share';
 import './viewer.css';
 
@@ -18,6 +19,7 @@ import PasswordDialog from '../components/PasswordDialog';
 import { createPdfLinkService, notifyPdfExternalLinkOutcome } from './pdfLinks';
 import { useViewer } from '../hooks/useViewer';
 import { useViewerFullscreen } from './useViewerFullscreen';
+import { useViewerWheelZoom } from './useViewerWheelZoom';
 import { useViewerZoom } from './useViewerZoom';
 import { useViewerSearch } from './useViewerSearch';
 import { useViewerShortcuts } from './useViewerShortcuts';
@@ -39,6 +41,22 @@ export default function ViewerPage(): ReactNode {
 
   const [showThumbnails, setShowThumbnails] = useState(true);
   const [mobileThumbnailsOpen, setMobileThumbnailsOpen] = useState(false);
+  // Keep the desktop rail preference when the compact layout uses a drawer.
+  const [usesThumbnailDrawer, setUsesThumbnailDrawer] = useState(
+    () => typeof window !== 'undefined' && window.innerWidth < 520
+  );
+  const railVisible = !usesThumbnailDrawer && showThumbnails;
+
+  useEffect(() => {
+    const rail = window.matchMedia('(min-width: 520px)');
+    const syncLayout = () => {
+      setUsesThumbnailDrawer(!rail.matches);
+      if (rail.matches) setMobileThumbnailsOpen(false);
+    };
+    rail.addEventListener('change', syncLayout);
+    return () => rail.removeEventListener('change', syncLayout);
+  }, []);
+
   const [selectAllSignal, setSelectAllSignal] = useState(0);
 
   const shellRef = useRef<HTMLDivElement>(null);
@@ -71,6 +89,7 @@ export default function ViewerPage(): ReactNode {
     updateReadingState,
   } = useViewer();
   const { showToast } = useToast();
+  const isElectron = getPlatformType() === 'electron';
 
   const handlePageChange = useCallback(
     (page: number) => {
@@ -108,6 +127,28 @@ export default function ViewerPage(): ReactNode {
   });
 
   const {
+    isSearchOpen,
+    setIsSearchOpen,
+    searchQuery,
+    setSearchQuery,
+    matches,
+    currentMatchIndex,
+    selectedMatch,
+    cancelSearchReveal,
+    isSearching,
+    setIsSearching,
+    searchInputRef,
+    goToNextMatch,
+    goToPrevMatch,
+    handleToggleSearch,
+    handleSearchInputKeyDown,
+  } = useViewerSearch({
+    pdfDoc,
+    currentPage,
+    scrollRootRef,
+  });
+
+  const {
     cvsWidth,
     jumpToPage,
     handleScroll,
@@ -119,13 +160,14 @@ export default function ViewerPage(): ReactNode {
     handleStartPageEdit,
     handlePageJumpSubmit,
   } = useViewerScrollSync({
+    cancelSearchReveal,
     pdfDoc,
     pageSizes,
     currentPage,
     setCurrentPage: handlePageChange,
     numPages,
     isFullscreen,
-    showThumbnails,
+    showThumbnails: railVisible,
     revealControlsTemporarily,
     scrollRootRef,
   });
@@ -151,6 +193,8 @@ export default function ViewerPage(): ReactNode {
 
   const {
     zoom,
+    setZoom,
+    setIsFitToWidth,
     isFitToWidth,
     fitScale,
     effectiveScale,
@@ -169,24 +213,13 @@ export default function ViewerPage(): ReactNode {
     },
   });
 
-  const {
-    isSearchOpen,
-    setIsSearchOpen,
-    searchQuery,
-    setSearchQuery,
-    matches,
-    currentMatchIndex,
-    isSearching,
-    setIsSearching,
-    searchInputRef,
-    goToNextMatch,
-    goToPrevMatch,
-    handleToggleSearch,
-    handleSearchInputKeyDown,
-  } = useViewerSearch({
-    pdfDoc,
-    jumpToPage,
-    currentPage,
+  useViewerWheelZoom({
+    doc: isElectron ? pdfDoc : null,
+    scrollRootRef,
+    pagesWrapperRef,
+    effectiveScale,
+    setZoom,
+    setIsFitToWidth,
   });
 
   const handleOpenPalette = () => {
@@ -196,8 +229,8 @@ export default function ViewerPage(): ReactNode {
   };
 
   const handleCloseDocument = useCallback(async () => {
-    await resetDocumentState();
     setIsSearchOpen(false);
+    await resetDocumentState();
     setSearchQuery('');
     setIsEditingPage(false);
     if (isDistractionFree) {
@@ -359,7 +392,7 @@ export default function ViewerPage(): ReactNode {
   return (
     <div
       ref={shellRef}
-      className={`viewer-shell ${isFullscreen ? 'is-fullscreen' : ''} ${showThumbnails ? 'thm-open' : ''}`}
+      className={`viewer-shell ${isFullscreen ? 'is-fullscreen' : ''} ${railVisible ? 'thm-open' : ''}`}
       onCopy={handleShellCopyOrCut}
       onCut={handleShellCopyOrCut}
       onMouseMove={() => {
@@ -378,7 +411,10 @@ export default function ViewerPage(): ReactNode {
         }
       }}
       onDragOver={(e) => e.preventDefault()}
-      onDrop={(e) => void handleDrop(e)}
+      onDrop={(e) => {
+        cancelSearchReveal();
+        void handleDrop(e);
+      }}
     >
       {!isFullscreen && (
         <ViewerToolbar
@@ -387,10 +423,11 @@ export default function ViewerPage(): ReactNode {
           onOpenClick={() => void handleOpenClick()}
           onOpenPalette={handleOpenPalette}
           onCloseDocument={() => void handleCloseDocument()}
-          showThumbnails={showThumbnails}
+          showThumbnails={railVisible}
+          usesThumbnailDrawer={usesThumbnailDrawer}
           mobileThumbnailsOpen={mobileThumbnailsOpen}
           onToggleThumbnails={() => {
-            if (typeof window !== 'undefined' && window.innerWidth < 520) {
+            if (usesThumbnailDrawer) {
               setMobileThumbnailsOpen((prev) => !prev);
             } else {
               setShowThumbnails((prev) => {
@@ -420,7 +457,7 @@ export default function ViewerPage(): ReactNode {
           onToggleFitOrZoom={toggleFitOrZoom}
           isSearchOpen={isSearchOpen}
           onToggleSearch={handleToggleSearch}
-          onSharePdf={pdfDoc ? () => void handleSharePdf() : undefined}
+          onSharePdf={!isElectron && pdfDoc ? () => void handleSharePdf() : undefined}
           isFullscreen={isFullscreen}
           onToggleFullscreen={() => void toggleFullscreen()}
           autoHideControls={autoHideControls}
@@ -440,7 +477,8 @@ export default function ViewerPage(): ReactNode {
           onExitFullscreen={() => void exitFullscreen()}
           isSearchOpen={isSearchOpen}
           onToggleSearch={handleToggleSearch}
-          showThumbnails={showThumbnails}
+          showThumbnails={railVisible}
+          usesThumbnailDrawer={usesThumbnailDrawer}
           mobileThumbnailsOpen={mobileThumbnailsOpen}
           setShowThumbnails={setShowThumbnails}
           setMobileThumbnailsOpen={setMobileThumbnailsOpen}
@@ -470,23 +508,23 @@ export default function ViewerPage(): ReactNode {
         </div>
       )}
 
-      {isSearchOpen && pdfDoc && (
-        <ViewerSearchBar
-          searchInputRef={searchInputRef}
-          searchQuery={searchQuery}
-          setSearchQuery={setSearchQuery}
-          isSearching={isSearching}
-          setIsSearching={setIsSearching}
-          matches={matches}
-          currentMatchIndex={currentMatchIndex}
-          onKeyDown={handleSearchInputKeyDown}
-          onPrevMatch={goToPrevMatch}
-          onNextMatch={goToNextMatch}
-          onClose={() => setIsSearchOpen(false)}
-        />
-      )}
-
       <div className="vwr">
+        {isSearchOpen && pdfDoc && (
+          <ViewerSearchBar
+            searchInputRef={searchInputRef}
+            searchQuery={searchQuery}
+            setSearchQuery={setSearchQuery}
+            isSearching={isSearching}
+            setIsSearching={setIsSearching}
+            matches={matches}
+            currentMatchIndex={currentMatchIndex}
+            onKeyDown={handleSearchInputKeyDown}
+            onPrevMatch={goToPrevMatch}
+            onNextMatch={goToNextMatch}
+            onClose={() => setIsSearchOpen(false)}
+          />
+        )}
+
         {pdfDoc && !error && (
           <ViewerThumbnails
             pdfDoc={pdfDoc}
@@ -494,7 +532,7 @@ export default function ViewerPage(): ReactNode {
             numPages={numPages}
             pageSizes={pageSizes}
             currentPage={currentPage}
-            showThumbnails={showThumbnails}
+            showThumbnails={railVisible}
             mobileThumbnailsOpen={mobileThumbnailsOpen}
             setMobileThumbnailsOpen={setMobileThumbnailsOpen}
             jumpToPage={jumpToPage}
@@ -530,6 +568,7 @@ export default function ViewerPage(): ReactNode {
           searchQuery={searchQuery}
           matches={matches}
           currentMatchIndex={currentMatchIndex}
+          selectedMatch={selectedMatch}
           linkService={linkService}
           allowCopying={allowCopying}
         />

@@ -2,8 +2,10 @@
 import { decryptPDF } from '@pdfsmaller/pdf-decrypt';
 import { PDFDocument } from 'pdf-lib';
 import { inspectPdfEncryption } from './pdfEncryptionStatus';
+import { unlockForEditing } from './editablePdf';
 
 export interface UnlockPdfOptions {
+  forEditing?: boolean;
   password: string;
 }
 
@@ -35,6 +37,8 @@ export async function unlockPdf(
   if (typeof options?.password !== 'string') {
     throw new Error('Password must be provided to unlock.');
   }
+
+  if (options.forEditing) return unlockForEditing(pdfBytes, options.password, signal);
 
   // Check if document is encrypted (distinguishing unsupported variants and corrupt files)
   const inspection = await inspectPdfEncryption(pdfBytes);

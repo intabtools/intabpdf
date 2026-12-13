@@ -4,7 +4,7 @@ import { PDFDocument } from 'pdf-lib';
 async function createBlankPdf(pageCount: number): Promise<Buffer> {
   const doc = await PDFDocument.create();
   for (let i = 0; i < pageCount; i++) {
-    doc.addPage([200, 280]);
+    doc.addPage([595, 842]);
   }
   return Buffer.from(await doc.save());
 }
@@ -133,6 +133,14 @@ test.describe('Viewer Toolbar Large Page Counts & Fullscreen Controls', () => {
       await page.click('.viewer-pill-br [aria-label="Zoom in"]');
       await expect(page.locator('.viewer-pill-br .viewer-pill-badge')).toContainText('%');
 
+      await page.locator('.viewer-pill-bc .viewer-pill-badge').click();
+      const pageInput = page.getByRole('textbox', { name: 'Jump to page number (1 to 500)' });
+      await pageInput.fill('501');
+      await expect(pageInput).toHaveAttribute('aria-invalid', 'true');
+      await pageInput.fill('2');
+      await expect(pageInput).not.toHaveAttribute('aria-invalid');
+      await pageInput.press('Enter');
+
       // Verify compact pill dimensions and non-overlapping layout within viewport
       const layout = await page.evaluate(() => {
         const tl = document.querySelector('.viewer-pill-tl')!.getBoundingClientRect();
@@ -170,4 +178,236 @@ test.describe('Viewer Toolbar Large Page Counts & Fullscreen Controls', () => {
       await expect(page.locator('.vtb [aria-label="Share PDF"]')).toBeVisible();
     }
   });
+
+  test('separates Fit Width from 400% manual zoom ceiling on ultrawide and supports drag-to-pan without breaking text selection', async ({
+    page,
+  }) => {
+    const doc = await PDFDocument.create();
+    const p1 = doc.addPage([595, 842]);
+    p1.drawText('Selectable Text Run For Drag Check', { x: 72, y: 740, size: 18 });
+    const pdfBuffer = Buffer.from(await doc.save());
+
+    // 1. Ultrawide (3440x1440) Fullscreen Fit Width scales beyond 400% without horizontal overflow
+    await page.setViewportSize({ width: 3440, height: 1440 });
+    await page.goto('/viewer?platform=electron');
+    await page.locator('input[type="file"]').first().setInputFiles({
+      name: 'ultrawide-fit.pdf',
+      mimeType: 'application/pdf',
+      buffer: pdfBuffer,
+    });
+    await page.waitForSelector('.pg-item[data-page="1"] .textLayer span', { timeout: 15000 });
+    await page.click('[aria-label="Enter full screen (F)"]');
+    await page.waitForSelector('.viewer-shell.is-fullscreen');
+    await page.waitForTimeout(250);
+
+    const fitMetrics = await page.evaluate(() => {
+      const cvs = document.querySelector('.cvs') as HTMLElement;
+      const pg = document.querySelector('.pg-item') as HTMLElement;
+      const badge = document.querySelector('.viewer-pill-br .viewer-pill-badge');
+      const zoomInBtn = document.querySelector('.viewer-pill-br [aria-label="Zoom in"]') as HTMLButtonElement;
+      return {
+        pgW: Math.round(pg.getBoundingClientRect().width),
+        cvsW: Math.round(cvs.getBoundingClientRect().width),
+        overflowX: cvs.scrollWidth > cvs.clientWidth + 1,
+        zoomLabel: badge?.textContent?.trim(),
+        zoomInDisabled: zoomInBtn.disabled,
+      };
+    });
+    expect(fitMetrics.pgW).toBe(3408);
+    expect(fitMetrics.overflowX).toBe(false);
+    expect(fitMetrics.zoomLabel).toBe('Fit (573%)');
+    expect(fitMetrics.zoomInDisabled).toBe(true);
+
+    // Zoom Out exits Fit Width cleanly to 400% manual zoom ceiling
+    await page.click('.viewer-pill-br [aria-label="Zoom out"]');
+    await expect(page.locator('.viewer-pill-br .viewer-pill-badge')).toHaveText('400%');
+
+    // 2. At 1440x900 and 400% manual zoom, drag-to-pan scrolls both axes and leaves text selection intact
+    await page.click('.viewer-pill-tl [aria-label="Exit full screen (Esc or F)"]');
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.waitForSelector('.vtb .zoom-badge');
+    await page.waitForTimeout(200);
+
+    const zoomedScroll = await page.evaluate(() => {
+      const cvs = document.querySelector('.cvs') as HTMLElement;
+      cvs.scrollLeft = 0;
+      cvs.scrollTop = 0;
+      return {
+        canPan: cvs.classList.contains('can-pan'),
+        scrollW: cvs.scrollWidth,
+        clientW: cvs.clientWidth,
+        scrollH: cvs.scrollHeight,
+        clientH: cvs.clientHeight,
+      };
+    });
+    expect(zoomedScroll.canPan).toBe(true);
+    expect(zoomedScroll.scrollW).toBeGreaterThan(zoomedScroll.clientW);
+    expect(zoomedScroll.scrollH).toBeGreaterThan(zoomedScroll.clientH);
+
+    // Grab empty whitespace lower-right of text on .pg-item and drag diagonally
+    const pgBox = await page.locator('.pg-item[data-page="1"]').boundingBox();
+    expect(pgBox).toBeTruthy();
+    const startX = pgBox!.x + 400;
+    const startY = pgBox!.y + 520;
+    await page.mouse.move(startX, startY);
+    await page.mouse.down();
+    await page.mouse.move(startX - 180, startY - 220, { steps: 8 });
+    const duringPan = await page.evaluate(() => ({
+      isPanning: document.querySelector('.cvs')?.classList.contains('is-panning'),
+      selLen: (window.getSelection()?.toString() || '').trim().length,
+    }));
+    await page.mouse.up();
+
+    const afterPan = await page.evaluate(() => {
+      const cvs = document.querySelector('.cvs') as HTMLElement;
+      return {
+        isPanning: cvs.classList.contains('is-panning'),
+        scrollLeft: cvs.scrollLeft,
+        scrollTop: cvs.scrollTop,
+      };
+    });
+    expect(duringPan.isPanning).toBe(true);
+    expect(duringPan.selLen).toBe(0);
+    expect(afterPan.isPanning).toBe(false);
+    expect(afterPan.scrollLeft).toBeGreaterThan(100);
+    expect(afterPan.scrollTop).toBeGreaterThan(100);
+
+    // Text selection still works when double-clicking a text span at 400% zoom
+    const spanBox = await page.locator('.pg-item[data-page="1"] .textLayer span').first().boundingBox();
+    expect(spanBox).toBeTruthy();
+    await page.mouse.dblclick(spanBox!.x + 12, spanBox!.y + spanBox!.height / 2);
+    await page.waitForTimeout(150);
+    const selectedText = await page.evaluate(() => (window.getSelection()?.toString() || '').trim());
+    expect(selectedText.length).toBeGreaterThan(0);
+  });
+});
+
+for (const reducedMotion of ['reduce', 'no-preference'] as const) {
+  test(`Viewer search and thumbnail alignment with motion preference ${reducedMotion}`, async ({ page }) => {
+    const behavior = reducedMotion === 'reduce' ? 'instant' : 'smooth';
+    await page.emulateMedia({ reducedMotion });
+    await page.addInitScript(() => {
+      const scrollIntoView = Element.prototype.scrollIntoView;
+      Element.prototype.scrollIntoView = function (options) {
+        if (this.matches('.tn.on') && typeof options === 'object') {
+          document.documentElement.dataset.thumbnailScroll = options.behavior;
+        }
+        return scrollIntoView.call(this, options);
+      };
+    });
+    const pdf = await PDFDocument.create();
+    pdf.addPage([595, 842]).drawText('Motion check', { x: 80, y: 380 });
+    await page.goto('/viewer?platform=electron');
+    await page.locator('input[type="file"]').first().setInputFiles({
+      name: 'motion.pdf',
+      mimeType: 'application/pdf',
+      buffer: Buffer.from(await pdf.save()),
+    });
+    await page.getByRole('button', { name: 'Hide page thumbnails' }).click();
+    await page.getByRole('button', { name: 'Show page thumbnails' }).click();
+    await expect(page.locator('html')).toHaveAttribute('data-thumbnail-scroll', behavior);
+    await page.locator('.cvs').evaluate((root) => {
+      root.addEventListener('scroll', () => {
+        root.dataset.moves = String(Number(root.dataset.moves ?? 0) + 1);
+      });
+    });
+    await page.getByRole('button', { name: /Find text in document/ }).click();
+    await page.locator('.viewer-search-bar input').fill('Motion');
+    await expect(page.locator('mark.active-match')).toBeInViewport({ ratio: 0.999 });
+    const moves = () => page.locator('.cvs').evaluate((el) => Number(el.dataset.moves ?? 0));
+    if (reducedMotion === 'reduce') await expect.poll(moves).toBe(1);
+    else await expect.poll(moves).toBeGreaterThan(1);
+  });
+}
+
+test.describe('Viewer thumbnail drawer', () => {
+  test.use({ hasTouch: true, viewport: { width: 320, height: 700 } });
+
+  test('tracks the visible panel through touch dismissal, keyboard focus and rotation', async ({ page }) => {
+    const pdf = await PDFDocument.create();
+    pdf.addPage([595, 842]);
+    pdf.addPage([842, 595]);
+    await page.goto('/viewer?platform=android');
+    await page.locator('input[type="file"]').first().setInputFiles({
+      name: 'mixed.pdf',
+      mimeType: 'application/pdf',
+      buffer: Buffer.from(await pdf.save()),
+    });
+    const toggle = page.locator('.vtb [aria-label$="page thumbnails"]');
+    const drawer = page.getByRole('dialog', { name: 'Document thumbnails' });
+    const expectClosed = async () => {
+      await expect(drawer).toBeHidden();
+      await expect(toggle).toHaveAccessibleName('Show page thumbnails');
+      await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+      await expect(toggle).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+    };
+
+    await expectClosed();
+    await page.getByRole('button', { name: 'Close PDF', exact: true }).focus();
+    await page.keyboard.press('Tab');
+    await expect(toggle).toBeFocused();
+    await expect(toggle).toHaveCSS('outline-style', 'solid');
+
+    for (const [width, dismiss] of [[320, 'close'], [360, 'backdrop'], [390, 'escape'], [430, 'page']] as const) {
+      await page.setViewportSize({ width, height: 700 });
+      await toggle.tap();
+      await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+      await expect(toggle).toHaveAccessibleName('Hide page thumbnails');
+      await expect(toggle).toHaveClass(/active/);
+      const sheet = drawer.locator('.mobile-thm-sheet');
+      await expect(sheet).toBeInViewport({ ratio: 0.999 });
+      await expect(drawer.getByRole('heading')).toHaveText('Pages (2)');
+      expect((await sheet.boundingBox())!.width).toBeCloseTo(width * 0.58, 1);
+      expect(await sheet.evaluate(el => el.scrollWidth - el.clientWidth)).toBe(0);
+      await expect(sheet.locator('.tn.on')).toHaveAccessibleName('Jump to page 1');
+      await expect(sheet.locator('.pg-thumb').last()).toHaveCSS('width', '84px');
+      for (const thumbnail of [sheet.locator('.tn').first(), sheet.locator('.tn').last()]) {
+        await expect(thumbnail.locator('canvas')).toHaveAttribute('width', '84');
+      }
+
+      if (dismiss === 'close') await drawer.getByRole('button', { name: 'Close thumbnails' }).tap();
+      else if (dismiss === 'backdrop') await drawer.tap({ position: { x: 10, y: 200 } });
+      else if (dismiss === 'escape') await page.keyboard.press('Escape');
+      else await drawer.getByRole('button', { name: 'Jump to page 2' }).tap();
+      await expectClosed();
+    }
+    await expect(page.locator('.vtb-page-badge')).toHaveText('2 / 2');
+    await toggle.tap();
+    await expect(drawer).toBeVisible();
+    await page.setViewportSize({ width: 740, height: 360 });
+    await expect(drawer).toBeHidden();
+    await expect(page.locator('.thm')).toBeVisible();
+    await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+    await page.setViewportSize({ width: 360, height: 740 });
+    await expectClosed();
+  });
+});
+
+test('search leaves fullscreen clickable and keeps result navigation available', async ({ page }) => {
+  const pdf = await PDFDocument.create();
+  pdf.addPage().drawText('First result and second result', { x: 40, y: 550 });
+  for (const [platform, width] of [['android', 320], ['electron', 1280]] as const) {
+    await page.setViewportSize({ width, height: 740 });
+    await page.goto('/viewer?platform=' + platform);
+    await page.locator('input[type="file"]').first().setInputFiles({
+      name: 'search.pdf',
+      mimeType: 'application/pdf',
+      buffer: Buffer.from(await pdf.save()),
+    });
+    await page.getByRole('button', { name: /Find text in document/ }).click();
+    const input = page.getByRole('textbox', { name: 'Search document text' });
+    await expect(input).toBeFocused();
+    await input.fill('result');
+    await expect(page.locator('.search-count')).toHaveText('1 of 2');
+    const toolbar = (await page.locator('.vtb').boundingBox())!;
+    expect((await page.locator('.viewer-search-bar').boundingBox())!.y).toBeGreaterThanOrEqual(toolbar.y + toolbar.height);
+    await page.getByRole('button', { name: /Enter full screen/ }).click();
+    await page.getByRole('button', { name: 'Next match' }).click();
+    await expect(page.locator('.search-count')).toHaveText('2 of 2');
+    await page.getByRole('button', { name: /Exit full screen/ }).click();
+    await input.press('Shift+Enter');
+    await expect(page.locator('.search-count')).toHaveText('1 of 2');
+    await input.press('Escape');
+    await expect(input).toBeHidden();
+  }
 });

@@ -110,23 +110,44 @@
 .vtb .vtb-page-badge {
   font-style: normal;
   font-size: 12px;
+  font-weight: 500;
   min-width: 48px;
-  padding: 3px 6px;
+  padding: 3px 8px;
   border-radius: var(--radius-sm);
-  border: 1px solid transparent;
-  background: transparent;
+  border: 1px solid color-mix(in srgb, var(--text) 10%, var(--border));
+  background: var(--surface-2);
   color: var(--text);
   font-family: var(--font-mono);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
   cursor: pointer;
   text-align: center;
-  transition: background-color 0.12s, border-color 0.12s;
+  box-shadow: inset 0 1px 1px rgba(10, 15, 40, 0.03);
+  transition: background-color 0.14s, border-color 0.14s, color 0.14s, transform 0.12s;
+}
+
+:root[data-theme="dark"] .vtb .vtb-page-badge {
+  border-color: rgba(255, 255, 255, 0.12);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.04);
 }
 
 .vtb .vtb-page-badge:hover {
-  background-color: var(--surface-2);
-  border-color: var(--border);
+  background-color: var(--surface);
+  border-color: color-mix(in srgb, var(--accent) 48%, var(--border));
+  color: var(--accent);
+}
+
+.vtb .vtb-page-badge:active {
+  background-color: var(--accent-soft);
+  border-color: var(--accent);
+  color: var(--accent);
+  transform: scale(0.98);
+}
+
+.vtb .vtb-page-badge:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+  border-color: var(--accent);
 }
 
 .vtb .vtb-page-input,
@@ -363,10 +384,39 @@
   overflow-x: auto;
 }
 
+.cvs.can-pan .cvs-pages-wrap,
+.cvs.can-pan .pg-item,
+.cvs.can-pan .textLayer,
+.cvs.can-pan .textLayer .endOfContent {
+  cursor: grab;
+}
+
+.cvs.can-pan .textLayer :is(span, br):not([role="img"]) {
+  cursor: text;
+}
+
+.cvs.can-pan .textLayer.copy-restricted,
+.cvs.can-pan .textLayer.copy-restricted * {
+  cursor: grab !important;
+}
+
+.cvs.can-pan .annotationLayer a {
+  cursor: pointer;
+}
+
+.cvs.is-panning,
+.cvs.is-panning * {
+  cursor: grabbing !important;
+  -webkit-user-select: none !important;
+  user-select: none !important;
+}
+
 .cvs-pages-wrap {
-  width: 100%;
+  min-width: 100%;
+  width: max-content;
   display: flex;
   flex-direction: column;
+  align-items: center;
   transform-origin: 0 0;
   will-change: transform;
 }
@@ -756,65 +806,6 @@
   user-select: none;
 }
 
-.pdf-loading-spinner {
-  width: 40px;
-  height: 40px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-}
-
-.pdf-spinner-svg {
-  width: 100%;
-  height: 100%;
-  animation: pdf-spinner-rotate 1.4s linear infinite;
-  transform-origin: center center;
-}
-
-.pdf-spinner-track {
-  stroke: var(--border);
-  opacity: 0.6;
-}
-
-.pdf-spinner-arc {
-  stroke: var(--accent);
-  stroke-linecap: round;
-  stroke-dasharray: 80, 200;
-  stroke-dashoffset: 0;
-  animation: pdf-spinner-dash 1.4s ease-in-out infinite;
-}
-
-@keyframes pdf-spinner-rotate {
-  100% {
-    transform: rotate(360deg);
-  }
-}
-
-@keyframes pdf-spinner-dash {
-  0% {
-    stroke-dasharray: 1, 200;
-    stroke-dashoffset: 0;
-  }
-  50% {
-    stroke-dasharray: 89, 200;
-    stroke-dashoffset: -35px;
-  }
-  100% {
-    stroke-dasharray: 89, 200;
-    stroke-dashoffset: -124px;
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .pdf-spinner-svg {
-    animation: pdf-spinner-rotate 2.8s linear infinite;
-  }
-  .pdf-spinner-arc {
-    animation: none;
-    stroke-dasharray: 75, 200;
-  }
-}
-
 .pdf-loading-text {
   font-size: 15px;
   font-weight: 500;
@@ -930,9 +921,12 @@
     flex: 1;
     min-width: 0;
   }
+  .cvs {
+    padding: 12px 8px 48px;
+  }
   .vtb .vtb-page-badge {
     min-width: 0;
-    padding: 3px clamp(3px, 1vw, 5px);
+    padding: 3px clamp(4px, 1.2vw, 7px);
     font-size: clamp(11px, 3vw, 12px);
   }
   .vtb .vtb-page-form {
@@ -978,9 +972,12 @@
     flex: 1;
     min-width: 0;
   }
+  .cvs {
+    padding: 12px 8px 48px;
+  }
   .vtb .vtb-page-badge {
     min-width: 0;
-    padding: 3px clamp(3px, 1vw, 5px);
+    padding: 3px clamp(4px, 1.2vw, 7px);
     font-size: clamp(11px, 3vw, 12px);
   }
   .vtb .vtb-page-form {
@@ -1037,7 +1034,6 @@
   position: fixed;
   inset: 0;
   background-color: rgba(0, 0, 0, 0.5);
-  backdrop-filter: blur(2px);
   z-index: 50;
   display: flex;
   justify-content: flex-end;
@@ -1045,7 +1041,7 @@
 }
 
 .mobile-thm-sheet {
-  width: min(300px, 80vw);
+  width: min(100%, clamp(184px, 58%, 300px));
   height: 100%;
   background-color: var(--surface);
   border-left: 1px solid var(--border);
@@ -1155,9 +1151,7 @@ html[data-platform="android"] .mobile-thm-list::-webkit-scrollbar {
   align-items: center;
   gap: 2px;
   padding: 3px 5px;
-  background: rgba(255, 255, 255, 0.84);
-  backdrop-filter: blur(12px);
-  -webkit-backdrop-filter: blur(12px);
+  background: var(--surface);
   border: 1px solid rgba(15, 23, 42, 0.08);
   border-radius: 9999px;
   box-shadow: 0 4px 14px rgba(15, 23, 42, 0.1), 0 1px 2px rgba(15, 23, 42, 0.05);
@@ -1168,7 +1162,6 @@ html[data-platform="android"] .mobile-thm-list::-webkit-scrollbar {
 }
 
 [data-theme="dark"] .viewer-pill {
-  background: rgba(24, 24, 27, 0.84);
   border: 1px solid rgba(255, 255, 255, 0.12);
   box-shadow: 0 4px 16px rgba(0, 0, 0, 0.42), 0 1px 2px rgba(0, 0, 0, 0.25);
 }
@@ -1257,6 +1250,14 @@ html[data-platform="android"] .mobile-thm-list::-webkit-scrollbar {
   color: #fff;
 }
 
+/* Touch can retain :hover on the trigger after Android Back dismisses the drawer. */
+@media (hover: none) {
+  .vtb .ib[aria-expanded="false"]:hover:not(:active),
+  .viewer-pill-btn[aria-expanded="false"]:hover:not(:active) {
+    background: transparent;
+  }
+}
+
 .viewer-pill-badge {
   display: inline-flex;
   align-items: center;
@@ -1264,7 +1265,7 @@ html[data-platform="android"] .mobile-thm-list::-webkit-scrollbar {
   height: 24px;
   padding: 0 9px;
   border-radius: 9999px;
-  border: 1px solid transparent;
+  border: 1px solid color-mix(in srgb, var(--text) 10%, var(--border));
   background: var(--surface-2);
   color: var(--text);
   font-size: 12px;
@@ -1274,10 +1275,25 @@ html[data-platform="android"] .mobile-thm-list::-webkit-scrollbar {
   line-height: 1;
   white-space: nowrap;
   cursor: pointer;
+  transition: background-color 0.14s, border-color 0.14s, color 0.14s, transform 0.12s;
 }
 
 .viewer-pill-badge:hover {
-  border-color: var(--border);
+  border-color: color-mix(in srgb, var(--accent) 48%, var(--border));
+  color: var(--accent);
+}
+
+.viewer-pill-badge:active {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+  color: var(--accent);
+  transform: scale(0.98);
+}
+
+.viewer-pill-badge:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+  border-color: var(--accent);
 }
 
 .viewer-pill-label {
@@ -1439,5 +1455,3 @@ html[data-platform="android"] .mobile-thm-list::-webkit-scrollbar {
   text-align: center;
   flex-shrink: 0;
 }
-
-

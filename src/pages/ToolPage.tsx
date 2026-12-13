@@ -1,8 +1,8 @@
 // Screen component for staging files, executing operations, and downloading results for PDF tools.
-import { Suspense, createElement, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Suspense, createElement, lazy, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { MouseEvent as ReactMouseEvent, ReactNode } from 'react';
 import { useBlocker, useNavigate, useParams } from 'react-router-dom';
-import DropZone from '../components/DropZone';
+import DropZone, { type ReadFailure } from '../components/DropZone';
 import ToolIcon from '../components/ToolIcon';
 import ModalDialog from '../components/ModalDialog';
 import type { Blocker } from 'react-router-dom';
@@ -13,6 +13,12 @@ import { useToast } from '../hooks/useToast';
 import { useViewer } from '../hooks/useViewer';
 import { useProcessing } from '../hooks/useProcessing';
 import { getPlatformType, openPdfInNewTab, platform } from '../platform';
+import { sharePdfDocument } from '../platform/share';
+import {
+  getImportLoadingDescriptor,
+  getLoadingOperationDescriptor,
+  type LoadingProgress,
+} from '../components/loadingOperations';
 import { useSaveRecovery } from '../hooks/useSaveRecovery';
 import type { OpenedFile } from '../platform';
 import {
@@ -35,30 +41,6 @@ function ToolOptions(props: ToolComponentProps) {
   return Component ? createElement(Component, props) : null;
 }
 
-function getOperationMessage(toolId: string, count = 1): string {
-  switch (toolId) {
-    case 'images-to-pdf':
-    case 'text-to-pdf':
-      return 'Creating PDF…';
-    case 'compress':
-      return count > 1 ? `Compressing ${count} PDFs…` : 'Compressing PDF…';
-    case 'merge':
-      return 'Merging PDFs…';
-    case 'split':
-      return 'Splitting PDF…';
-    case 'rotate':
-      return count > 1 ? `Rotating ${count} PDFs…` : 'Rotating pages…';
-    case 'remove-pages':
-      return 'Removing pages…';
-    case 'extract-text':
-      return count > 1 ? `Extracting text from ${count} PDFs…` : 'Extracting text…';
-    case 'pdf-to-images':
-      return count > 1 ? `Converting ${count} PDFs to images…` : 'Converting to images…';
-    default:
-      return 'Processing PDF…';
-  }
-}
-
 export default function ToolPage(): ReactNode {
   const { toolId } = useParams<{ toolId: string }>();
   const navigate = useNavigate();
@@ -69,7 +51,9 @@ export default function ToolPage(): ReactNode {
   const saveRecovery = useSaveRecovery();
   const activeImportReqRef = useRef<number | null>(null);
   const isSavingRef = useRef(false);
+  const isSharingRef = useRef(false);
   const activeOperation = useRef<AbortController | null>(null);
+  const returnFocusTarget = useRef<HTMLElement | null>(null);
   const departing = useRef(false);
   const currentBlocker = useRef<Blocker | null>(null);
   const dismissHistoryPrompt = useRef(false);
@@ -97,7 +81,16 @@ export default function ToolPage(): ReactNode {
   const [previewIndex, setPreviewIndex] = useState<number | null>(null);
   const [hasDraft, setHasDraft] = useState(false);
   const [isImporting, setIsImporting] = useState(false);
+  const [readFailure, setReadFailure] = useState<ReadFailure | null>(null);
+  const [isSharing, setIsSharing] = useState(false);
   const [viewerRequested, setViewerRequested] = useState(false);
+
+  useLayoutEffect(() => {
+    if (status !== 'idle' || errorMessage) return;
+    const target = returnFocusTarget.current;
+    returnFocusTarget.current = null;
+    if (target?.isConnected && !departing.current) target.focus();
+  }, [status, errorMessage]);
 
   const busy = status === 'busy' || isImporting;
   const unsavedResult = outputBytes !== null && !isSaved;
@@ -180,26 +173,23 @@ export default function ToolPage(): ReactNode {
   }
 
   const handleFilesSelectedStart = (files: FileList | File[]) => {
-    if (activeOperation.current || departing.current) return false as const;
+    if (activeOperation.current || activeImportReqRef.current !== null || departing.current) return false as const;
     const isImageTool = tool?.id === 'images-to-pdf' || tool?.fileType === 'img';
-    const message = isImageTool
-      ? files.length > 1
-        ? 'Importing photos…'
-        : 'Preparing images…'
-      : files.length > 1
-      ? 'Importing files…'
-      : 'Preparing file…';
-    const id = startProcessing(message);
+    const id = startProcessing(getImportLoadingDescriptor(isImageTool, files.length));
     activeImportReqRef.current = id;
     setIsImporting(true);
     return id;
   };
 
-  const handleFilesAdded = (files: OpenedFile[], id?: number) => {
+  const handleFilesAdded = (files: OpenedFile[], id?: number, failure?: ReadFailure) => {
     if (id === undefined || id !== activeImportReqRef.current || departing.current) return;
     stopProcessing(id);
     activeImportReqRef.current = null;
     setIsImporting(false);
+    if (failure) {
+      setReadFailure(failure);
+      return;
+    }
     if (files.length === 0 || activeOperation.current) return;
     if (isSingleFileTool && files.length > 1) {
       showToast(`${tool?.name || 'This tool'} accepts only one PDF at a time. Please select a single file.`);
@@ -227,9 +217,14 @@ export default function ToolPage(): ReactNode {
   };
 
   const handleExecuteRunner = async (
-    runner: (signal: AbortSignal, updateMessage?: (message: string) => void) => Promise<Uint8Array>,
+    runner: (
+      signal: AbortSignal,
+      updateMessage?: (message: string) => void,
+      updateProgress?: (progress: LoadingProgress | null) => void,
+    ) => Promise<Uint8Array>,
   ) => {
-    if (activeOperation.current || activeImportReqRef.current !== null || departing.current) return;
+    if (readFailure || activeOperation.current || activeImportReqRef.current !== null || departing.current) return;
+    const initiatingControl = document.activeElement;
     const controller = new AbortController();
     activeOperation.current = controller;
     setStatus('busy');
@@ -237,10 +232,10 @@ export default function ToolPage(): ReactNode {
     setErrorMessage(null);
     setIsSaved(false);
 
-    const message = tool ? getOperationMessage(tool.id, stagedFiles.length) : 'Processing PDF…';
+    const descriptor = getLoadingOperationDescriptor(tool.id, stagedFiles.length);
 
     try {
-      const result = await runWithProcessing(message, runner, controller);
+      const result = await runWithProcessing(descriptor, runner, controller);
       if (departing.current) return;
       setOutputBytes(result);
       setStatus('done');
@@ -253,6 +248,9 @@ export default function ToolPage(): ReactNode {
           err.name === 'RenderingCancelledException' ||
           err.message.toLowerCase().includes('cancel') ||
           err.message.toLowerCase().includes('aborted'));
+      if (initiatingControl instanceof HTMLElement) {
+        returnFocusTarget.current = initiatingControl;
+      }
       if (!isCancelled) {
         setErrorMessage(err instanceof Error ? err.message : 'Processing failed');
       }
@@ -323,6 +321,37 @@ export default function ToolPage(): ReactNode {
     }
   };
 
+  const handleSharePdf = async () => {
+    if (
+      platformType !== 'android' ||
+      !outputBytes ||
+      isZipOutput ||
+      outputExtension !== '.pdf' ||
+      isSharingRef.current
+    ) {
+      return;
+    }
+    isSharingRef.current = true;
+    setIsSharing(true);
+    try {
+      const outcome = await sharePdfDocument({
+        fileName: finalFileName,
+        bytes: outputBytes,
+      });
+      if (outcome.status !== 'canceled' && outcome.status !== 'shared') {
+        showToast(outcome.message);
+      }
+    } catch (err) {
+      console.error('Failed to share output PDF:', err);
+      const message =
+        err instanceof Error && err.message.trim() ? err.message : 'Failed to share PDF.';
+      showToast(message);
+    } finally {
+      isSharingRef.current = false;
+      setIsSharing(false);
+    }
+  };
+
   const stayHere = () => {
     blocker.reset?.();
     setViewerRequested(false);
@@ -381,6 +410,33 @@ export default function ToolPage(): ReactNode {
   const mainToolContent = (
     <>
       <ModalDialog
+        isOpen={!!readFailure}
+        onClose={() => setReadFailure(null)}
+        title="Could not add files"
+        description={
+          <>
+            <p>No files from this selection were added. These files could not be read.</p>
+            <ul style={{ overflowWrap: 'anywhere', maxHeight: '30vh', overflowY: 'auto', marginTop: '8px' }}>
+              {readFailure?.names.map((name, i) => <li key={i}><bdi>{name}</bdi></li>)}
+            </ul>
+          </>
+        }
+        dismissOnBackdrop={false}
+        showCloseButton={false}
+      >
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px', justifyContent: 'flex-end', marginTop: '16px' }}>
+          <button type="button" className="btn btn-secondary" onClick={() => setReadFailure(null)}>
+            Cancel import
+          </button>
+          <button type="button" className="btn btn-primary" onClick={() => {
+            setReadFailure(null);
+            readFailure?.retry();
+          }}>
+            Try again
+          </button>
+        </div>
+      </ModalDialog>
+      <ModalDialog
         isOpen={blocker.state === 'blocked' || viewerRequested}
         onClose={stayHere}
         title={busy ? 'Cancel processing and leave?' : 'Leave this tool?'}
@@ -421,7 +477,7 @@ export default function ToolPage(): ReactNode {
       <ToolStatusCards
         status={status}
         errorMessage={errorMessage}
-        onClearError={() => setStatus('idle')}
+        onClearError={() => setErrorMessage(null)}
       />
 
       {status === 'done' && outputBytes && (
@@ -439,6 +495,12 @@ export default function ToolPage(): ReactNode {
           platformType={platformType}
           onDownload={() => void handleDownload()}
           onViewPdf={() => void handleViewPdf()}
+          onSharePdf={
+            platformType === 'android' && !isZipOutput && outputExtension === '.pdf'
+              ? () => void handleSharePdf()
+              : undefined
+          }
+          isSharing={isSharing}
           onStartOver={() => {
             setStatus('idle');
             setOutputBytes(null);

@@ -203,3 +203,116 @@ test('Android Back opens and dismisses the dialog without cancelling the job', a
   await page.evaluate(() => window.dispatchEvent(new Event('release-test-encoder')));
   await expect(result(page)).toBeVisible();
 });
+
+for (const platform of ['web', 'electron', 'android']) {
+  for (const height of [450, 844]) {
+    test(`keyboard submission reveals the completed result on ${platform} at 390×${height}`, async ({ page }) => {
+      await page.setViewportSize({ width: 390, height });
+      await page.emulateMedia({ reducedMotion: 'reduce' });
+      await page.goto(`/tool/text-to-pdf?platform=${platform}`);
+      await text(page).fill('A draft that should become a visible result.');
+      await page.getByRole('button', { name: /Create PDF/i }).press('Enter');
+
+      const completed = result(page);
+      await expect(completed).toBeFocused();
+      await expect(completed.getByRole('button', { name: /^Save/ })).toBeInViewport();
+      const bounds = await completed.evaluate((el) => ({
+        top: el.getBoundingClientRect().top,
+        headerBottom: document.querySelector('.wh, .hdr')?.getBoundingClientRect().bottom ?? 0,
+      }));
+      expect(bounds.top).toBeGreaterThanOrEqual(bounds.headerBottom);
+      await page.keyboard.press('Tab');
+      await expect(completed.getByRole('textbox')).toBeFocused();
+    });
+  }
+}
+
+test('processing owns keyboard focus until cancellation returns it to the submit button', async ({ page }) => {
+  await holdEncoder(page);
+  await page.goto('/tool/pdf-to-images');
+  await stagePdf(page);
+  const run = page.getByRole('button', { name: /^Convert / });
+  await run.press('Enter');
+  await expect(page.locator('html')).toHaveAttribute('data-encode-pending', 'yes');
+  await expect(cancel(page)).toBeFocused();
+  await page.keyboard.press('Tab');
+  await expect(cancel(page)).toBeFocused();
+  await page.keyboard.press('Shift+Tab');
+  await expect(cancel(page)).toBeFocused();
+  await page.keyboard.press('Control+k');
+  await expect(page.getByRole('dialog', { name: 'Search tools' })).toHaveCount(0);
+  await page.keyboard.press('Escape');
+  await page.evaluate(() => window.dispatchEvent(new Event('release-test-encoder')));
+  await expect(cancel(page)).toBeHidden();
+  await expect(result(page)).toHaveCount(0);
+  await expect(run).toBeFocused();
+});
+
+test('failed conversion restores focus and lets the user dismiss the error', async ({ page }) => {
+  await page.goto('/tool/pdf-to-images');
+  await stagePdf(page);
+  await page.evaluate(() => {
+    HTMLCanvasElement.prototype.toBlob = () => { throw new Error('Test encoding failure'); };
+  });
+  const run = page.getByRole('button', { name: /^Convert / });
+  await run.press('Enter');
+  await expect(page.getByText('Operation failed', { exact: true })).toBeVisible();
+  const retry = page.getByRole('button', { name: 'Try again' });
+  await expect(retry).toBeFocused();
+  await retry.click();
+  await expect(page.getByText('Operation failed', { exact: true })).toBeHidden();
+  await expect(run).toBeFocused();
+});
+
+test('confirmed removal hands focus to processing and back to its durable submit button', async ({ page }) => {
+  await page.goto('/tool/remove-pages');
+  const pdf = await PDFDocument.create();
+  pdf.addPage();
+  pdf.addPage();
+  await page.locator('.dz input').setInputFiles({
+    name: 'two.pdf', mimeType: 'application/pdf', buffer: Buffer.from(await pdf.save()),
+  });
+  await page.getByPlaceholder('e.g. 1-3, 5').fill('1');
+  const run = page.getByRole('button', { name: 'Remove pages from file' });
+  const confirm = page.getByRole('button', { name: 'Confirm removal' });
+  for (const action of ['keyboard', 'pointer', 'failure'] as const) {
+    await run.press('Enter');
+    await page.evaluate(fail => {
+      const post = Worker.prototype.postMessage;
+      Worker.prototype.postMessage = function (message) {
+        Worker.prototype.postMessage = post;
+        if (message.operation !== 'remove-pages') throw new Error('Unexpected worker job');
+        document.documentElement.dataset.removal = 'pending';
+        // Keep the actual job pending so cancellation still has to abort its worker.
+        if (!fail) return;
+        window.addEventListener('fail-removal', () => {
+          this.dispatchEvent(new MessageEvent('message', {
+            data: { id: message.id, ok: false, error: 'Test removal failure' },
+          }));
+        }, { once: true });
+      };
+    }, action === 'failure');
+    await confirm.press('Enter');
+    await expect(page.locator('html')).toHaveAttribute('data-removal', 'pending');
+    await page.evaluate(() => delete document.documentElement.dataset.removal);
+    await expect(cancel(page)).toBeFocused();
+    for (const key of ['Tab', 'Shift+Tab', 'Control+k']) {
+      await page.keyboard.press(key);
+      await expect(cancel(page)).toBeFocused();
+    }
+    if (action === 'keyboard') await page.keyboard.press('Enter');
+    if (action === 'pointer') await cancel(page).click();
+    if (action === 'failure') {
+      await page.evaluate(() => window.dispatchEvent(new Event('fail-removal')));
+      const retry = page.getByRole('button', { name: 'Try again' });
+      await expect(retry).toBeFocused();
+      await retry.click();
+    }
+    await expect(cancel(page)).toBeHidden();
+    await expect(run).toBeFocused();
+    await expect(result(page)).toHaveCount(0);
+  }
+  await run.click();
+  await confirm.click();
+  await expect(result(page)).toBeFocused();
+});

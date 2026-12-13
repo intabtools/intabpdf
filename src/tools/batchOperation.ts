@@ -2,6 +2,7 @@
 import { createZip, MAX_ZIP32_ENTRY_COUNT } from '../core/zip';
 import type { ZipEntry } from '../core/zip';
 import { getCleanBaseName } from './filename';
+import type { LoadingProgress } from '../components/loadingOperations';
 import type { StagedFile } from './types';
 
 /**
@@ -36,6 +37,7 @@ export interface BatchOperationOptions {
     signal?: AbortSignal
   ) => Promise<BatchItemOutput | BatchItemOutput[]>;
   updateMessage?: (message: string) => void;
+  updateProgress?: (progress: LoadingProgress | null) => void;
   onExtraStateChange?: (key: string, value: unknown) => void;
   outputZipBaseName?: string;
   signal?: AbortSignal;
@@ -51,6 +53,7 @@ export async function executeBatchOperation({
   stagedFiles,
   processFile,
   updateMessage,
+  updateProgress,
   onExtraStateChange,
   signal,
 }: BatchOperationOptions): Promise<Uint8Array> {
@@ -74,6 +77,11 @@ export async function executeBatchOperation({
 
     const curFile = stagedFiles[i];
     updateMessage?.(`${actionVerb}: processing file ${i + 1} of ${stagedFiles.length}…`);
+    updateProgress?.({
+      current: i,
+      total: stagedFiles.length,
+      label: `File ${i + 1} of ${stagedFiles.length}`,
+    });
 
     // Micro-pause to yield to event loop so UI loader updates, paints, and receives cancel click
     await new Promise((resolve) => setTimeout(resolve, 10));

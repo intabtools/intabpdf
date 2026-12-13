@@ -140,6 +140,10 @@ test.describe('Phase 9: Page Scroll Isolation Across WebShell and AppShell', () 
     await page.waitForTimeout(150);
     expect(await page.evaluate(() => document.querySelector('.wscroll')!.scrollTop)).toBeGreaterThan(100);
 
+    // The narrow header reveals its navigation row on upward scroll.
+    await expect(page.locator('header.wh .wnav')).toHaveAttribute('inert', '');
+    await page.mouse.wheel(0, -60);
+    await expect(page.locator('header.wh .wnav')).not.toHaveAttribute('inert', '');
     await page.locator('header.wh a[href="/about"]').click();
     await page.getByRole('dialog', { name: 'Leave this tool?' }).getByRole('button', { name: 'Leave tool' }).click();
     await page.waitForSelector('.ab', { timeout: 10000 });

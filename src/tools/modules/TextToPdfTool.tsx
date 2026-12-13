@@ -290,7 +290,7 @@ export default function TextToPdfTool({
           rows={16}
           style={{
             width: '100%',
-            minHeight: '340px',
+            minHeight: 'clamp(340px, 38dvh, 540px)',
             padding: '12px',
             fontSize: '13px',
             lineHeight: 1.5,
@@ -304,7 +304,7 @@ export default function TextToPdfTool({
             border: isDragOver
               ? '2px dashed var(--accent)'
               : '1px solid var(--border)',
-            background: 'var(--surface)',
+            background: 'var(--material-well-color, var(--surface))',
             color: 'var(--text)',
             resize: 'vertical',
             userSelect: 'text',

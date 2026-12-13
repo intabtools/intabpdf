@@ -3,6 +3,7 @@ import type { CompressionPreset } from '../../../core/compress';
 import { pdfProcessingService } from '../../../core/worker/service';
 import { createZip, type ZipEntry } from '../../../core/zip';
 import { getCleanBaseName } from '../../filename';
+import type { LoadingProgress } from '../../../components/loadingOperations';
 import type { StagedFile } from '../../types';
 import type { CompressionMode } from './compressConfig';
 
@@ -16,6 +17,7 @@ export interface BatchCompressionOptions {
 
 export interface BatchCompressionCallbacks {
   updateMessage?: (message: string) => void;
+  updateProgress?: (progress: LoadingProgress | null) => void;
   onExtraStateChange?: (key: string, value: unknown) => void;
   signal?: AbortSignal;
 }
@@ -47,6 +49,11 @@ export async function executeBatchCompression(
     callbacks?.updateMessage?.(
       `Compressing file ${i + 1} of ${stagedFiles.length}…`
     );
+    callbacks?.updateProgress?.({
+      current: i,
+      total: stagedFiles.length,
+      label: `File ${i + 1} of ${stagedFiles.length}`,
+    });
     // Micro-pause to allow UI loader re-render, paint, and cancel click
     await new Promise((resolve) => setTimeout(resolve, 10));
 

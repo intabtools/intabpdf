@@ -325,6 +325,23 @@ test.describe('Phase 4 Full-Project Visual Consistency & Accessibility Audit', (
       },
     ]);
     const mergeBtn = page.locator('button.cta', { hasText: /Merge/i });
+    await expect(page.getByRole('alert').filter({ hasText: /corrupt-[ab]\.pdf/ })).toHaveCount(2);
+    await expect(mergeBtn).toBeDisabled();
+    await page.getByRole('button', { name: 'Remove corrupt-a.pdf' }).click();
+    await page.getByRole('button', { name: 'Remove corrupt-b.pdf' }).click();
+    await page.locator('.dz input').setInputFiles(samplePdf);
+    // Corrupt inputs are now caught during staging. Exercise the runtime error
+    // card by failing the worker after a successful preflight.
+    await page.evaluate(() => {
+      const post = Worker.prototype.postMessage;
+      Worker.prototype.postMessage = function (message) {
+        Worker.prototype.postMessage = post;
+        if (message.operation !== 'merge') throw new Error('Unexpected worker job');
+        this.dispatchEvent(new MessageEvent('message', {
+          data: { id: message.id, ok: false, error: 'Test merge failure' },
+        }));
+      };
+    });
     await expect(mergeBtn).toBeEnabled({ timeout: 5000 });
     await mergeBtn.click();
 

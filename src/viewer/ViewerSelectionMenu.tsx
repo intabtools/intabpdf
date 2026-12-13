@@ -62,7 +62,9 @@ export default function ViewerSelectionMenu({
   const menuRef = useRef<HTMLDivElement>(null);
   const originRef = useRef<SelectionOrigin>(initialSelection?.origin ?? 'range');
   const prevSignalRef = useRef<number>(selectAllSignal);
-  const isAndroid = getPlatformType() === 'android';
+  const platformType = getPlatformType();
+  const isAndroid = platformType === 'android';
+  const isElectron = platformType === 'electron';
 
   const updateSelection = useCallback(() => {
     // Android uses WebView's single native floating ActionMode menu instead of a second React toolbar
@@ -337,16 +339,18 @@ export default function ViewerSelectionMenu({
 
       <div className="viewer-selection-divider" aria-hidden="true" />
 
-      <button
-        type="button"
-        className="viewer-selection-btn"
-        onClick={handleShare}
-        title="Share selected text"
-        aria-label="Share text"
-      >
-        <Share2 size={14} />
-        <span>Share</span>
-      </button>
+      {!isElectron && (
+        <button
+          type="button"
+          className="viewer-selection-btn"
+          onClick={handleShare}
+          title="Share selected text"
+          aria-label="Share text"
+        >
+          <Share2 size={14} />
+          <span>Share</span>
+        </button>
+      )}
 
       <button
         type="button"

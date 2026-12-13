@@ -84,6 +84,14 @@ export interface ExecuteOptions {
 - `pdfProcessingService.terminateWorker()` terminates only the currently active dispatched worker.
 - Multi-file batch jobs (`executeBatchOperation` in `src/tools/batchOperation.ts`) and `PdfToImagesTool` report per-item progress via `ProcessingContext.updateMessage`.
 
+### Editing protected PDFs
+
+Merge, Sign and Rotate require unencrypted inputs. The tools inspect each selected PDF and keep the action disabled until every file is ready. For a supported protected input, **Unlock for editing** runs the local `unlock` worker with `options.forEditing` set to `true` and a nonempty password. The tool uses the resulting temporary copy in the original selection order. Removing the input or leaving the tool releases the copy.
+
+**Output is unencrypted**, including each PDF inside a Rotate ZIP. The original remains protected. Use Protect separately if the result needs password protection.
+
+This editing path accepts standard RC4-40 (V1/R2), RC4-128 (V2/R3) with ASCII passwords and AES-256 (V5/R6, AESV3). It rejects restricted permissions even with an owner password because the decryptor does not identify which credential matched. AES-128, AES-256 revision 5, encrypted object streams, custom security handlers and per-stream crypt filters require an unrestricted, unencrypted copy. Sign adds a visual stamp and rejects detected digital signatures or certifications.
+
 ## 4. Shell context (`src/components/shellContextDef.ts`, `src/hooks/useShell.ts`)
 
 ```typescript

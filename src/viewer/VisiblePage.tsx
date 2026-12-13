@@ -1,5 +1,6 @@
 // Component for rendering a single visible PDF page with canvas, text layer, search highlights, and annotation links.
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { getPrefersReducedMotion } from '../hooks/useFloatingScrollVisibility';
 import type { MouseEvent as ReactMouseEvent, ReactNode } from 'react';
 import {
   beginSelectionRestorationGuard,
@@ -9,7 +10,66 @@ import {
   restoreDocumentSelectionSnapshot,
   snapshotActiveTextSelectionForLayer,
 } from './renderPage';
-import type { VisiblePageProps } from './types';
+import type { SearchMatch, VisiblePageProps } from './types';
+
+function revealSearchMatch(root: HTMLElement, mark: Element) {
+  const view = root.getBoundingClientRect();
+  const box = mark.getBoundingClientRect();
+  const left = box.left < view.left ? box.left - view.left : Math.max(0, box.right - view.right);
+  let top = view.top;
+  let bottom = view.bottom;
+  // Floating controls only obstruct results in their own horizontal range.
+  const controls = root.closest('.viewer-shell')?.querySelectorAll('.viewer-search-bar, .viewer-pill');
+  controls?.forEach((control) => {
+    const rect = control.getBoundingClientRect();
+    if (rect.right <= box.left - left || rect.left >= box.right - left) return;
+    if (rect.top < view.top + view.height / 2) top = Math.max(top, rect.bottom);
+    else bottom = Math.min(bottom, rect.top);
+  });
+  const dy = box.top < top ? box.top - top : Math.max(0, box.bottom - bottom);
+  if (!left && !dy) return;
+
+  const dx = Math.sign(left) * Math.ceil(Math.abs(left));
+  // A distant result at the very edge can leave the previous page at the
+  // reading point. Land on the match itself in the same single jump.
+  const distant = Math.abs(dy) > view.height;
+  const deltaY = distant
+    ? (box.top + box.bottom - view.top - view.bottom) / 2
+    : Math.sign(dy) * Math.ceil(Math.abs(dy));
+  if (getPrefersReducedMotion() || distant) {
+    root.scrollBy({ left: dx, top: deltaY, behavior: 'instant' });
+    return;
+  }
+
+  // A native smooth scroll can consume the first wheel delta even when
+  // interrupted. Own only this short reveal, yielding on any other movement.
+  const x = root.scrollLeft;
+  const y = root.scrollTop;
+  let lastX = x;
+  let lastY = y;
+  const start = performance.now();
+  const duration = Math.min(320, 18 * Math.sqrt(Math.hypot(dx, deltaY)));
+  const cancel = () => {
+    cancelAnimationFrame(frame);
+    root.removeEventListener('wheel', cancel);
+    root.removeEventListener('pointerdown', cancel);
+  };
+  const step = (now: number) => {
+    if (root.scrollLeft !== lastX || root.scrollTop !== lastY) return cancel();
+    const progress = Math.min(1, Math.max(0, now - start) / duration);
+    const eased = 1 - (1 - progress) ** 2;
+    root.scrollTo({ left: x + dx * eased, top: y + deltaY * eased, behavior: 'instant' });
+    lastX = root.scrollLeft;
+    lastY = root.scrollTop;
+    if (progress < 1) frame = requestAnimationFrame(step);
+    else cancel();
+  };
+  let frame = requestAnimationFrame(step);
+  // Stop before the browser applies input, even if React hasn't committed yet.
+  root.addEventListener('wheel', cancel, { passive: true });
+  root.addEventListener('pointerdown', cancel);
+  return cancel;
+}
 
 function selectionIntersectsNode(node: HTMLElement | null): boolean {
   if (!node || typeof window === 'undefined') return false;
@@ -34,6 +94,7 @@ export default function VisiblePage({
   searchQuery = '',
   matches = [],
   currentMatchIndex = -1,
+  selectedMatch,
   linkService,
   allowCopying = true,
 }: VisiblePageProps): ReactNode {
@@ -49,7 +110,11 @@ export default function VisiblePage({
 
   const width = Math.max(1, Math.round(baseSize.width * scale));
   const height = Math.max(1, Math.round(baseSize.height * scale));
-  const isTextLayerMounted = isVisible || preserveSelectionLayer;
+  // A distant result needs its text geometry before scrolling, but no offscreen canvas.
+  const isTextLayerMounted = isVisible || preserveSelectionLayer || Boolean(selectedMatch);
+  const revealed = useRef<SearchMatch | null>(null);
+  const cancelReveal = useRef<(() => void) | undefined>(undefined);
+  const readyLayer = useRef<HTMLElement | null>(null);
 
   // Render canvas/annotations near viewport, while keeping textLayer alive across scroll if selected
   useEffect(() => {
@@ -90,6 +155,7 @@ export default function VisiblePage({
     return () => document.removeEventListener('selectionchange', handleSelectionChange);
   }, [preserveSelectionLayer]);
 
+  const appliedMatchRange = useRef('');
   const appliedQueryRef = useRef<string>('');
   const appliedLayerReadyRef = useRef<number>(-1);
 
@@ -127,6 +193,7 @@ export default function VisiblePage({
     job.promise
       .then(() => {
         if (!active) return;
+        readyLayer.current = textLayer;
         setTextLayerReady((v) => v + 1);
       })
       .catch((error: unknown) => {
@@ -141,6 +208,7 @@ export default function VisiblePage({
 
     return () => {
       active = false;
+      readyLayer.current = null;
       job.cancel();
     };
   }, [doc, pageNumber, scale, isTextLayerMounted]);
@@ -250,9 +318,13 @@ export default function VisiblePage({
       return;
     }
 
+    // Search batches can assign or renumber IDs after the query was painted.
+    const pageMatches = matches.filter((m) => m.pageNumber === pageNumber);
+    const matchRange = `${pageMatches[0]?.id}:${pageMatches.length}`;
     // Fast-path: if the highlights for this query and text layer are already rendered,
     // only update the active-match class without destroying or re-creating DOM nodes
     if (
+      appliedMatchRange.current === matchRange &&
       appliedQueryRef.current === q &&
       appliedLayerReadyRef.current === textLayerReady
     ) {
@@ -267,17 +339,11 @@ export default function VisiblePage({
         );
         if (nextActive && !nextActive.classList.contains('active-match')) {
           nextActive.classList.add('active-match');
-          try {
-            nextActive.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
-          } catch {
-            // ignore
-          }
         }
       }
       return;
     }
 
-    const pageMatches = matches.filter((m) => m.pageNumber === pageNumber);
     let pageMatchCounter = 0;
     const savedSelection = snapshotActiveTextSelectionForLayer(container);
     const releaseGuard = savedSelection ? beginSelectionRestorationGuard() : null;
@@ -314,11 +380,6 @@ export default function VisiblePage({
             mark.dataset.matchId = String(currentMatch.id);
             if (currentMatch.id === currentMatchIndex) {
               mark.classList.add('active-match');
-              try {
-                mark.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
-              } catch {
-                // ignore
-              }
             }
           }
           pageMatchCounter++;
@@ -340,9 +401,26 @@ export default function VisiblePage({
       releaseGuard?.();
     }
 
+    appliedMatchRange.current = matchRange;
     appliedQueryRef.current = q;
     appliedLayerReadyRef.current = textLayerReady;
   }, [searchQuery, matches, currentMatchIndex, pageNumber, textLayerReady]);
+
+  useLayoutEffect(() => () => {
+    cancelReveal.current?.();
+    cancelReveal.current = undefined;
+  }, [doc, selectedMatch, scale]);
+
+  // Only an explicit selection can move the viewport. Repainting highlights on
+  // zoom, virtualization or a later batch must never pull the reader back.
+  useEffect(() => {
+    const root = scrollRootRef.current;
+    if (!root || !selectedMatch || revealed.current === selectedMatch) return;
+    const mark = readyLayer.current?.querySelector('.active-match');
+    if (!mark) return;
+    revealed.current = selectedMatch;
+    cancelReveal.current = revealSearchMatch(root, mark);
+  }, [selectedMatch, currentMatchIndex, textLayerReady, scrollRootRef]);
 
   const handleDoubleClick = (event: ReactMouseEvent<HTMLDivElement>) => {
     const target = event.target instanceof Element ? event.target : null;

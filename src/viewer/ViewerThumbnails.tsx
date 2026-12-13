@@ -85,7 +85,7 @@ export default function ViewerThumbnails({
             onBlur={onBlur}
           >
             <div className="mobile-thm-header">
-              <h3>Thumbnails ({numPages})</h3>
+              <h3>Pages ({numPages})</h3>
               <button
                 type="button"
                 className="ib sm"

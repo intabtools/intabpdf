@@ -1,5 +1,6 @@
 // Pure core operation for removing specified pages from a PDF document.
 import { PDFDocument } from 'pdf-lib';
+import { pruneRemovedPageData } from './remove-page-data';
 
 export interface RemovePagesOptions {
   pageIndicesToRemove: number[];
@@ -170,7 +171,8 @@ export async function removePdfPages(
     throw signal.reason || new DOMException('Operation was aborted.', 'AbortError');
   }
 
-  const pdfDoc = await PDFDocument.load(pdfBuffer, { ignoreEncryption: true });
+  const pdfDoc = await PDFDocument.load(pdfBuffer, { updateMetadata: false, throwOnInvalidObject: true });
+  signal?.throwIfAborted();
   const totalPages = pdfDoc.getPageCount();
 
   if (totalPages === 0) {
@@ -181,19 +183,25 @@ export async function removePdfPages(
     return await pdfDoc.save();
   }
 
-  const toRemove = new Set(
-    pageIndicesToRemove.filter((idx) => idx >= 0 && idx < totalPages)
-  );
+  const toRemove = new Set(pageIndicesToRemove);
+  for (const idx of toRemove) {
+    if (!Number.isInteger(idx) || idx < 0 || idx >= totalPages) {
+      throw new Error('Invalid page index for removal.');
+    }
+  }
 
   if (toRemove.size >= totalPages) {
     throw new Error('Cannot remove all pages from a PDF document. At least one page must remain.');
   }
 
+  // Keep original identities for destinations, annotations and shared resources.
+  const pages = pdfDoc.getPages();
   // Remove from highest index to lowest so page indices do not shift during removal
   const sortedIndices = Array.from(toRemove).sort((a, b) => b - a);
   for (const idx of sortedIndices) {
     pdfDoc.removePage(idx);
   }
+  pruneRemovedPageData(pdfDoc, pages, toRemove);
 
   if (signal?.aborted) {
     throw signal.reason || new DOMException('Operation was aborted.', 'AbortError');

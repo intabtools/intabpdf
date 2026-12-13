@@ -157,12 +157,12 @@ const PasswordInput = forwardRef<HTMLInputElement, PasswordInputProps>(function 
             padding: '8px 44px 8px 10px',
             borderRadius: 'var(--radius-sm)',
             border: `1px solid ${hasError ? 'var(--danger)' : 'var(--border)'}`,
-            background: bgToken,
+            background: `var(--password-fill, ${bgToken})`,
             color: 'var(--text)',
             fontSize: '13px',
             userSelect: 'text',
             boxSizing: 'border-box',
-            transition: 'border-color 0.15s, background-color 0.15s',
+            transition: 'var(--password-transition, border-color 0.15s, background-color 0.15s)',
             ...inputStyle,
           }}
           {...rest}

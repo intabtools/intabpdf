@@ -127,7 +127,7 @@ export default function CompressTool({
         : activePresetCard.strategySummary
     );
 
-    await onExecute(async (signal, updateMessage) => {
+    await onExecute(async (signal, updateMessage, updateProgress) => {
       const corePreset: CompressionPreset | undefined =
         mode === 'target'
           ? undefined
@@ -160,6 +160,7 @@ export default function CompressTool({
         },
         {
           updateMessage,
+          updateProgress,
           onExtraStateChange,
           signal,
         }
