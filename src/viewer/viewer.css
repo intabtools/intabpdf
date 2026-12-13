@@ -1100,7 +1100,7 @@
 }
 
 .mobile-thm-sheet {
-  width: min(300px, 80vw);
+  width: min(100%, clamp(184px, 58%, 300px));
   height: 100%;
   background-color: var(--surface);
   border-left: 1px solid var(--border);
@@ -1307,6 +1307,14 @@ html[data-platform="android"] .mobile-thm-list::-webkit-scrollbar {
 .viewer-pill-btn.active {
   background: var(--accent);
   color: #fff;
+}
+
+/* Touch can retain :hover on the trigger after Android Back dismisses the drawer. */
+@media (hover: none) {
+  .vtb .ib[aria-expanded="false"]:hover:not(:active),
+  .viewer-pill-btn[aria-expanded="false"]:hover:not(:active) {
+    background: transparent;
+  }
 }
 
 .viewer-pill-badge {

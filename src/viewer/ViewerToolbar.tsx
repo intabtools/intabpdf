@@ -4,7 +4,6 @@ import {
   Eye,
   EyeOff,
   FolderOpen,
-  LayoutGrid,
   Lock,
   LockOpen,
   Maximize2,
@@ -17,6 +16,7 @@ import {
 } from 'lucide-react';
 import { getPlatformType } from '../platform';
 import type { PdfDocument } from './renderPage';
+import ThumbnailPanelIcon from './ThumbnailPanelIcon';
 import ViewerPageNavigation from './ViewerPageNavigation';
 
 interface ViewerToolbarProps {
@@ -26,6 +26,7 @@ interface ViewerToolbarProps {
   onOpenPalette: () => void;
   onCloseDocument: () => void;
   showThumbnails: boolean;
+  usesThumbnailDrawer?: boolean;
   mobileThumbnailsOpen?: boolean;
   onToggleThumbnails: () => void;
   currentPage: number;
@@ -62,6 +63,7 @@ export default function ViewerToolbar({
   onOpenPalette,
   onCloseDocument,
   showThumbnails,
+  usesThumbnailDrawer = false,
   mobileThumbnailsOpen = false,
   onToggleThumbnails,
   currentPage,
@@ -90,6 +92,8 @@ export default function ViewerToolbar({
   isDistractionFree,
   onToggleDistractionFree,
 }: ViewerToolbarProps): ReactNode {
+  const thumbnailsVisible = showThumbnails || mobileThumbnailsOpen;
+  const thumbnailsLabel = thumbnailsVisible ? 'Hide page thumbnails' : 'Show page thumbnails';
   return (
     <div className={`vtb${!pdfDoc ? ' vtb-empty' : ''}`}>
       {!pdfDoc ? (
@@ -144,20 +148,13 @@ export default function ViewerToolbar({
 
           <button
             type="button"
-            className={`ib sm ${showThumbnails || mobileThumbnailsOpen ? 'active' : ''}`}
+            className={`ib sm ${thumbnailsVisible ? 'active' : ''}`}
             onClick={onToggleThumbnails}
-            aria-label={
-              showThumbnails || mobileThumbnailsOpen
-                ? 'Hide page thumbnails'
-                : 'Show page thumbnails'
-            }
-            title={
-              showThumbnails || mobileThumbnailsOpen
-                ? 'Hide page thumbnails'
-                : 'Show page thumbnails'
-            }
+            aria-expanded={thumbnailsVisible}
+            aria-label={thumbnailsLabel}
+            title={thumbnailsLabel}
           >
-            <LayoutGrid size={16} strokeWidth={1.8} />
+            <ThumbnailPanelIcon size={16} right={usesThumbnailDrawer} />
           </button>
 
           <i className="sep vtb-desktop-toggle" />
