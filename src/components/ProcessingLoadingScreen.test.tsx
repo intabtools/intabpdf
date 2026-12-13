@@ -36,7 +36,7 @@ describe('ProcessingLoadingScreen Unit & UI Regression Tests', () => {
     expect(html).toContain('role="status"');
     expect(html).toContain('aria-live="polite"');
     expect(html).toContain('Processing PDF…');
-    expect(html).toContain('processing-loading-spinner');
+    expect(html).toContain('paper-orbit');
     expect(html).not.toContain('processing-cancel-btn');
   });
 
@@ -148,7 +148,7 @@ describe('ProcessingLoadingScreen Unit & UI Regression Tests', () => {
     expect(buttonLabel).toBe('Cancelling…');
 
     // Invariant: The loading screen container and spinner remain intact during cancellation
-    expect(normalHtml).toContain('processing-loading-spinner');
+    expect(normalHtml).toContain('paper-orbit');
     expect(normalHtml).toContain('processing-loading-view');
   });
 

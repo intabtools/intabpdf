@@ -1,6 +1,7 @@
 // Main canvas pages viewport for the PDF viewer, with empty, loading, error, and page render states.
 import type { ReactNode, RefObject } from 'react';
 import { AlertTriangle } from 'lucide-react';
+import PaperOrbit from '../components/PaperOrbit';
 import DropZone from '../components/DropZone';
 import { getPlatformType, notifyFileOpenError, type OpenedFile } from '../platform';
 import VisiblePage from './VisiblePage';
@@ -77,26 +78,7 @@ export default function ViewerPagesView({
     >
       {isLoading && !pdfDoc && (
         <div className="pdf-loading-view" role="status" aria-live="polite">
-          <div className="pdf-loading-spinner" aria-hidden="true">
-            <svg viewBox="0 0 48 48" className="pdf-spinner-svg">
-              <circle
-                className="pdf-spinner-track"
-                cx="24"
-                cy="24"
-                r="18"
-                fill="none"
-                strokeWidth="4"
-              />
-              <circle
-                className="pdf-spinner-arc"
-                cx="24"
-                cy="24"
-                r="18"
-                fill="none"
-                strokeWidth="4"
-              />
-            </svg>
-          </div>
+          <PaperOrbit size={40} />
           <span className="pdf-loading-text">Opening PDF…</span>
         </div>
       )}

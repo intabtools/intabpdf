@@ -32,12 +32,25 @@ test('cancelling final-page PNG encoding discards the result and allows retry', 
   const result = page.getByRole('region', { name: 'Processing results' });
   await convert.click();
   await expect(page.locator('html')).toHaveAttribute('data-encoder-waiting', 'yes');
+  const orbit = page.locator('.processing-loading-view .paper-orbit');
+  await expect(orbit).toHaveCSS('width', '56px');
+  await expect(orbit).toHaveCSS('height', '56px');
+  await expect(orbit).toHaveAttribute('aria-hidden', 'true');
+  const animationCount = () => orbit.evaluate(svg => svg.getAnimations({ subtree: true }).length);
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await expect(orbit).toBeVisible();
+  await expect.poll(animationCount).toBe(0);
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  await expect.poll(animationCount).toBeGreaterThan(0);
+
   await page.getByRole('button', { name: 'Cancel processing' }).click();
   await page.evaluate(() => window.dispatchEvent(new Event('release-final-page-encoder')));
   await expect(page.locator('html')).toHaveAttribute('data-encoder-released', 'yes');
   await expect(convert).toBeEnabled();
+  await expect(orbit).toHaveCount(0);
   await expect(result).toBeHidden();
 
   await convert.click();
   await expect(result.getByRole('button', { name: 'Save PNG' })).toBeVisible();
+  await expect(orbit).toHaveCount(0);
 });

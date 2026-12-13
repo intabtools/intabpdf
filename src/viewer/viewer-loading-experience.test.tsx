@@ -20,7 +20,7 @@ import { platform } from '../platform';
 
 describe('Stage 4: Loading-System Verification & Header Wordmark Refinement', () => {
   describe('PdfLoadingScreen & PDF Opening Experience', () => {
-    it('renders the centered Material loading indicator with exact message "Opening PDF…"', () => {
+    it('renders the centered Paper Orbit indicator with exact message "Opening PDF…"', () => {
       const html = renderToString(<PdfLoadingScreen />);
 
       // Accessible full-view container
@@ -31,11 +31,8 @@ describe('Stage 4: Loading-System Verification & Header Wordmark Refinement', ()
       // Exact copy required by prompt
       expect(html).toContain('<span class="pdf-loading-text">Opening PDF…</span>');
 
-      // Material-inspired circular spinner structure
-      expect(html).toContain('pdf-loading-spinner');
-      expect(html).toContain('pdf-spinner-svg');
-      expect(html).toContain('pdf-spinner-track');
-      expect(html).toContain('pdf-spinner-arc');
+      expect(html).toContain('class="paper-orbit" width="48" height="48"');
+      expect(html).toContain('aria-hidden="true" focusable="false"');
 
       // Simple design: no progress percentages or bars
       expect(html).not.toContain('%');
@@ -62,8 +59,7 @@ describe('Stage 4: Loading-System Verification & Header Wordmark Refinement', ()
         expect(html).toContain('role="status"');
         expect(html).toContain('aria-live="polite"');
         expect(html).toContain(`>${msg}</span>`);
-        expect(html).toContain('processing-spinner-svg');
-        expect(html).toContain('processing-spinner-inner');
+        expect(html).toContain('class="paper-orbit" width="56" height="56"');
 
         // Simple design: strictly no percentages or progress bars
         expect(html).not.toContain('%');
@@ -213,6 +209,7 @@ describe('Stage 4: Loading-System Verification & Header Wordmark Refinement', ()
         />
       );
 
+      expect(html).toContain('class="paper-orbit" width="40" height="40"');
       expect(html).toContain('Opening PDF…');
       expect(html).not.toContain('empty-viewport');
       expect(html).not.toContain('viewer-state-box error');

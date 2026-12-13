@@ -806,65 +806,6 @@
   user-select: none;
 }
 
-.pdf-loading-spinner {
-  width: 40px;
-  height: 40px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-}
-
-.pdf-spinner-svg {
-  width: 100%;
-  height: 100%;
-  animation: pdf-spinner-rotate 1.4s linear infinite;
-  transform-origin: center center;
-}
-
-.pdf-spinner-track {
-  stroke: var(--border);
-  opacity: 0.6;
-}
-
-.pdf-spinner-arc {
-  stroke: var(--accent);
-  stroke-linecap: round;
-  stroke-dasharray: 80, 200;
-  stroke-dashoffset: 0;
-  animation: pdf-spinner-dash 1.4s ease-in-out infinite;
-}
-
-@keyframes pdf-spinner-rotate {
-  100% {
-    transform: rotate(360deg);
-  }
-}
-
-@keyframes pdf-spinner-dash {
-  0% {
-    stroke-dasharray: 1, 200;
-    stroke-dashoffset: 0;
-  }
-  50% {
-    stroke-dasharray: 89, 200;
-    stroke-dashoffset: -35px;
-  }
-  100% {
-    stroke-dasharray: 89, 200;
-    stroke-dashoffset: -124px;
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .pdf-spinner-svg {
-    animation: pdf-spinner-rotate 2.8s linear infinite;
-  }
-  .pdf-spinner-arc {
-    animation: none;
-    stroke-dasharray: 75, 200;
-  }
-}
-
 .pdf-loading-text {
   font-size: 15px;
   font-weight: 500;

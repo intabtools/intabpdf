@@ -1,6 +1,7 @@
 // Full-screen file-processing loader for heavy operations (merging, compressing, image conversion, etc.).
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
+import PaperOrbit from './PaperOrbit';
 import { normalizeLoadingProgress, type LoadingProgress } from './loadingOperations';
 import './processing.css';
 
@@ -66,37 +67,7 @@ export default function ProcessingLoadingScreen({
       aria-live="polite"
     >
       <div className="processing-loading-view">
-        <div className="processing-loading-spinner" aria-hidden="true">
-          <svg viewBox="0 0 52 52" className="processing-spinner-svg">
-            {/* Outer Track */}
-            <circle
-              className="processing-spinner-track"
-              cx="26"
-              cy="26"
-              r="20"
-              fill="none"
-              strokeWidth="3.5"
-            />
-            {/* Outer Orbit Arc */}
-            <circle
-              className="processing-spinner-arc"
-              cx="26"
-              cy="26"
-              r="20"
-              fill="none"
-              strokeWidth="3.5"
-            />
-            {/* Inner Counter-Orbit Arc */}
-            <circle
-              className="processing-spinner-inner"
-              cx="26"
-              cy="26"
-              r="12"
-              fill="none"
-              strokeWidth="2.5"
-            />
-          </svg>
-        </div>
+        <PaperOrbit size={56} />
         <div className="processing-loading-copy">
           <span className="processing-loading-text">{message}</span>
           {description && <p className="processing-loading-description">{description}</p>}
