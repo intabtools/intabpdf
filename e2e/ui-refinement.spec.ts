@@ -510,7 +510,9 @@ test.describe('Android scanner return', () => {
     expect(await main.boundingBox()).toEqual(bounds);
     await expect(pill).not.toBeInViewport();
     const last = (await main.locator('.cell').last().boundingBox())!;
-    expect(nav.y - last.y - last.height).toBeCloseTo(36, 0);
+    // Scroll dimensions round to whole pixels while the tile and nav keep fractional bounds.
+    const gap = nav.y - (last.y + last.height);
+    expect(Math.abs(gap - 36)).toBeLessThan(1);
     await main.evaluate(el => { el.scrollTop -= 14; });
     await expect(pill).toHaveAttribute('data-visible', 'true');
     await expect(pill).toBeInViewport();
