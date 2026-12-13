@@ -1,4 +1,4 @@
-import { degrees, type PDFPage } from 'pdf-lib';
+import { degrees, PDFArray, PDFDict, PDFName, PDFRef, type PDFDocument, type PDFPage } from 'pdf-lib';
 
 function edges({ x, y, width, height }: ReturnType<PDFPage['getMediaBox']>) {
   return {
@@ -42,4 +42,41 @@ export function visiblePage(page: PDFPage) {
       }
     },
   };
+}
+
+// pdf-lib normalizes a leaf on the first draw. It wraps /Contents in place
+// and writes new resource names into existing dictionaries. Detach only the
+// mutable containers, keeping the stream references and their order intact.
+export function preparePageDrawing(doc: PDFDocument, categories: PDFName[], selected?: ReadonlySet<number>) {
+  const pages = doc.getPages();
+  const seen = new Set<PDFArray | PDFDict>();
+  const shared = new Set<PDFArray | PDFDict>();
+  for (const { node } of pages) {
+    // A copied page can also share a direct, formerly inherited /Resources.
+    for (const value of [node.Contents(), node.Resources()]) {
+      if (!(value instanceof PDFArray || value instanceof PDFDict)) continue;
+      if (seen.has(value)) shared.add(value);
+      seen.add(value);
+    }
+  }
+
+  for (const [index, { node }] of pages.entries()) {
+    if (selected && !selected.has(index)) continue;
+    const contents = node.Contents();
+    if (contents instanceof PDFArray && shared.has(contents)) {
+      node.set(PDFName.Contents, contents.clone());
+    }
+    const original = node.Resources();
+    if (!original) continue;
+    // Indirect dictionaries can also be used by forms or patterns.
+    const detach = shared.has(original) || node.get(PDFName.Resources) !== original;
+    const resources = detach ? original.clone() : original;
+    for (const category of categories) {
+      const entries = original.lookupMaybe(category, PDFDict);
+      if (entries && (detach || original.get(category) instanceof PDFRef)) {
+        resources.set(category, entries.clone());
+      }
+    }
+    if (detach) node.set(PDFName.Resources, resources);
+  }
 }

@@ -151,8 +151,8 @@ function repairOutlines(root: PDFDict, lost: (item: PDFDict) => boolean) {
   repair(root);
 }
 
-// Only Do invokes an XObject. Names inside strings, comments, or other
-// operators must not keep a deleted image with the same name alive.
+// Do invokes an XObject. A final name before scn/SCN selects a pattern.
+// Ignore names in strings, comments and unrelated operators.
 function* invokedObjects(text: string) {
   const token = /\s+|%[^\r\n]*|\/[^\s()[\]<>/%]*|[^\s()[\]<>/%]+|./gy;
   let operand: string | undefined;
@@ -173,20 +173,17 @@ function* invokedObjects(text: string) {
       // Inline binary data has no reliable token boundary without decoding it.
       throw new Error('Cannot safely remove pages with both inline images and shared image resources.');
     }
-    if (value === 'Do' && operand) yield key(operand);
+    if (operand && (value === 'Do' || value === 'scn' || value === 'SCN')) {
+      yield { category: value === 'Do' ? PDFName.XObject : key('Pattern'), name: key(operand) };
+    }
     operand = value.startsWith('/') ? value.slice(1) : undefined;
   }
 }
 
-function streamObjects(stream: PDFRawStream, fallback?: PDFDict) {
-  const resources = stream.dict.lookupMaybe(PDFName.Resources, PDFDict);
-  return resources ? resources.lookupMaybe(PDFName.XObject, PDFDict) : fallback;
-}
-
 // The page and its annotation appearances can each have their own resources.
 function* pageStreams(page: PDFPage, excluded?: Set<PDFObject>) {
-  const objects = page.node.Resources()?.lookupMaybe(PDFName.XObject, PDFDict);
-  if (objects) yield { objects, contents: page.node.Contents() };
+  const resources = page.node.Resources();
+  if (resources) yield { resources, contents: page.node.Contents() };
   const { context } = page.doc;
   for (const ref of page.node.Annots()?.asArray() ?? []) {
     if (excluded?.has(ref)) continue;
@@ -196,36 +193,44 @@ function* pageStreams(page: PDFPage, excluded?: Set<PDFObject>) {
       for (const entry of state instanceof PDFDict ? state.values() : [state]) {
         const stream = context.lookup(entry);
         if (!(stream instanceof PDFRawStream)) continue;
-        const nested = streamObjects(stream, objects);
-        if (nested) yield { objects: nested, contents: stream };
+        const nested = stream.dict.lookupMaybe(PDFName.Resources, PDFDict) ?? resources;
+        if (nested) yield { resources: nested, contents: stream };
       }
     }
   }
 }
 
-// Distinct forms can share images even when their page dictionaries do not
-// overlap. Follow resource references here, then check actual Do uses below.
-function* resourceObjects(objects: PDFDict, seen = new Set<PDFDict>()): Generator<PDFObject> {
-  if (seen.has(objects)) return;
-  seen.add(objects);
-  for (const value of objects.values()) {
-    yield value;
-    const child = objects.context.lookup(value);
-    if (child instanceof PDFRawStream && child.dict.lookup(key('Subtype')) === key('Form')) {
-      const nested = streamObjects(child);
-      if (nested) yield* resourceObjects(nested, seen);
+function paintsContent(stream: PDFRawStream) {
+  return stream.dict.lookup(key('Subtype')) === key('Form') ||
+    stream.dict.lookupMaybe(key('PatternType'), PDFNumber)?.asNumber() === 1;
+}
+
+// Discover candidate dictionaries even through distinct forms and patterns.
+// Only actual invocations from surviving content count as live uses below.
+function* resourceDictionaries(resources: PDFDict, seen = new Set<PDFDict>()): Generator<PDFDict> {
+  if (seen.has(resources)) return;
+  seen.add(resources);
+  for (const category of [PDFName.XObject, key('Pattern')]) {
+    const objects = resources.lookupMaybe(category, PDFDict);
+    if (!objects) continue;
+    yield objects;
+    for (const value of objects.values()) {
+      const child = objects.context.lookup(value);
+      if (!(child instanceof PDFRawStream) || !paintsContent(child)) continue;
+      const nested = child.dict.lookupMaybe(PDFName.Resources, PDFDict);
+      if (nested) yield* resourceDictionaries(nested, seen);
     }
   }
 }
 
-// A shared /Resources dictionary can still list an image painted only by
-// deleted pages. Resolve usage from the surviving content before tracing refs.
 function pruneSharedImages(kept: PDFPage[], removed: PDFPage[], excluded: Set<PDFObject>) {
   const candidates = new Set<PDFObject>();
   const seen = new Set<PDFDict>();
   for (const page of removed) {
-    for (const { objects } of pageStreams(page)) {
-      for (const value of resourceObjects(objects, seen)) candidates.add(value);
+    for (const { resources } of pageStreams(page)) {
+      for (const objects of resourceDictionaries(resources, seen)) {
+        for (const value of objects.values()) candidates.add(value);
+      }
     }
   }
   if (!candidates.size) return;
@@ -242,34 +247,41 @@ function pruneSharedImages(kept: PDFPage[], removed: PDFPage[], excluded: Set<PD
 
   const uses = new Map<PDFDict, Set<PDFName>>();
   const decoder = new TextDecoder('latin1');
-  function scan(objects: PDFDict, contents: PDFStream | PDFArray | undefined) {
-    if (!uses.has(objects)) uses.set(objects, new Set());
-    const used = uses.get(objects)!;
+  const scanned = new Map<PDFDict, Set<PDFRawStream>>();
+  function scan(resources: PDFDict, contents: PDFStream | PDFArray | undefined) {
     const streams = contents instanceof PDFArray ? contents.asArray() : [contents];
     const text = streams.map(entry => {
       if (!entry) return '';
-      const stream = objects.context.lookup(entry);
+      const stream = resources.context.lookup(entry);
       if (!(stream instanceof PDFRawStream)) throw new Error('Invalid PDF content stream.');
       return decoder.decode(decodePDFRawStream(stream).decode());
     }).join(' ').replaceAll('\0', ' ');
 
-    for (const name of invokedObjects(text)) {
-      if (used.has(name) || !objects.has(name)) continue;
-      used.add(name);
+    for (const { category, name } of invokedObjects(text)) {
+      const objects = resources.lookupMaybe(category, PDFDict);
+      if (!objects) continue;
+      uses.get(objects)?.add(name);
       const child = objects.lookup(name);
-      if (child instanceof PDFRawStream && child.dict.lookup(key('Subtype')) === key('Form')) {
-        const nested = streamObjects(child, objects);
-        if (nested) scan(nested, child);
-      }
+      if (!(child instanceof PDFRawStream) || !paintsContent(child)) continue;
+      // A form without its own resources can resolve names differently in
+      // different callers. Stop cycles by stream and effective resource scope.
+      const nested = child.dict.lookupMaybe(PDFName.Resources, PDFDict) ?? resources;
+      const visited = scanned.get(nested) ?? new Set<PDFRawStream>();
+      if (visited.has(child)) continue;
+      visited.add(child);
+      scanned.set(nested, visited);
+      scan(nested, child);
     }
   }
   for (const page of kept) {
-    for (const { objects, contents } of pageStreams(page, excluded)) {
-      for (const value of resourceObjects(objects)) {
-        if (!candidates.has(value)) continue;
-        scan(objects, contents);
-        break;
+    for (const { resources, contents } of pageStreams(page, excluded)) {
+      let shared = false;
+      for (const objects of resourceDictionaries(resources)) {
+        if (!objects.values().some(value => candidates.has(value))) continue;
+        shared = true;
+        if (!uses.has(objects)) uses.set(objects, new Set());
       }
+      if (shared) scan(resources, contents);
     }
   }
   for (const [objects, used] of uses) {
@@ -284,7 +296,15 @@ export function pruneRemovedPageData(doc: PDFDocument, pages: PDFPage[], indices
   const removed = pages.filter((_, index) => indices.has(index));
   repairPageLabels(doc, pages.length, indices);
   const { context, catalog } = doc;
+  // Older merges can have a second /Page dictionary reachable only
+  // through a destination. Never infer a live target by matching content.
+  const live = new Set(kept.map(page => page.ref));
   const removedRefs = new Set(removed.map(page => page.ref));
+  for (const [ref, obj] of context.enumerateIndirectObjects()) {
+    if (obj instanceof PDFDict && obj.get(PDFName.Type) === PDFName.Page && !live.has(ref)) {
+      removedRefs.add(ref);
+    }
+  }
   if (catalog.lookupMaybe(key('AcroForm'), PDFDict)?.has(key('XFA'))) {
     // XFA can carry a second, independent representation of deleted form data.
     throw new Error('Cannot safely remove pages from a PDF containing an XFA form.');
@@ -316,6 +336,10 @@ export function pruneRemovedPageData(doc: PDFDocument, pages: PDFPage[], indices
   for (const page of kept) {
     for (const ref of page.node.Annots()?.asArray() ?? []) {
       const annot = context.lookup(ref, PDFDict);
+      // The containing page establishes ownership even if a legacy /P
+      // back-reference points to a detached copy.
+      const owner = annot.get(key('P'));
+      if (owner instanceof PDFRef && removedRefs.has(owner)) annot.set(key('P'), page.ref);
       if (annot.lookup(key('Subtype')) === key('Link') && lost(annot)) exclude(ref);
     }
   }

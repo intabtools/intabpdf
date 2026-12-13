@@ -1,6 +1,6 @@
 import { execFileSync } from 'node:child_process';
 import { createCanvas } from '@napi-rs/canvas';
-import { degrees, PDFDocument, PDFName } from 'pdf-lib';
+import { decodePDFRawStream, degrees, PDFArray, PDFDict, PDFDocument, PDFName, PDFRawStream } from 'pdf-lib';
 import { describe, expect, it } from 'vitest';
 import { mergePdfs } from './merge';
 import { signPdf, type SignaturePosition } from './sign';
@@ -178,4 +178,85 @@ describe('visible PDF placement', () => {
       expect(bounds.right - bounds.left).toBeGreaterThan(w / 2);
     }
   });
+});
+
+const originalStreams = ['q 0.4 g', '80 110 50 30 re f Q'];
+
+function checkStreams(doc: PDFDocument) {
+  const refs = doc.getPages().map(({ node }) => {
+    const contents = node.lookup(PDFName.Contents, PDFArray).asArray();
+    const decoded = contents.map(ref => {
+      const stream = doc.context.lookup(ref);
+      if (!(stream instanceof PDFRawStream)) throw new Error('Missing content stream');
+      return new TextDecoder().decode(decodePDFRawStream(stream).decode());
+    });
+    const index = decoded.indexOf(originalStreams[0]);
+    expect(index).toBeGreaterThanOrEqual(0);
+    expect(decoded.slice(index, index + 2)).toEqual(originalStreams);
+    return contents.slice(index, index + 2);
+  });
+  expect(refs[0]).toEqual(refs[1]);
+}
+
+async function sharedPages() {
+  const doc = await PDFDocument.create();
+  const { context } = doc;
+  const streams = originalStreams.map(s => context.register(context.flateStream(s)));
+  const contents = context.register(context.obj(streams));
+  const resources = context.register(context.obj({ XObject: context.register(context.obj({})) }));
+  for (const angle of [0, 90]) {
+    const page = doc.addPage([350, 450]);
+    page.setRotation(degrees(angle));
+    page.setCropBox(20, 30, 300, 360 + angle / 3);
+    page.node.set(PDFName.Contents, contents);
+    page.node.set(PDFName.Resources, resources);
+  }
+  return doc.save();
+}
+
+describe('shared indirect page contents', () => {
+  it.each([0, 1])('isolates a dated stamp on page index %i', async pageIndex => {
+    const input = await sharedPages();
+    const signed = await signPdf(input, stamp, { pageIndex, addDate: true });
+    const before = render(input), after = render(signed);
+    const other = 1 - pageIndex;
+    expect(after[other].pixels.equals(before[other].pixels)).toBe(true);
+    expect(changedBounds(before[pageIndex], after[pageIndex]).top).toBe(after[pageIndex].height - 86);
+    const doc = await PDFDocument.load(signed);
+    checkStreams(doc);
+    const original = (await PDFDocument.load(input)).getPage(other).node;
+    const untouched = doc.getPage(other).node;
+    expect(untouched.Resources()?.lookup(PDFName.XObject, PDFDict).keys()).toEqual([]);
+    expect(untouched.Contents()?.toString()).toBe(original.Contents()?.toString());
+    expect(untouched.Resources()?.toString()).toBe(original.Resources()?.toString());
+  });
+
+  it.each([
+    { indices: [], labels: ['', ''] },
+    { indices: [0], labels: ['1/2', ''] },
+    { indices: [1], labels: ['', '2/2'] },
+    { indices: undefined, labels: ['1/2', '2/2'] },
+  ])('draws exactly the requested footers $labels', async ({ indices, labels }) => {
+    const input = await sharedPages();
+    const numbered = await mergePdfs([input], { addPageNumbers: true, pageNumberIndices: indices });
+    const text = execFileSync('pdftotext', ['-cropbox', '-', '-'], { input: numbered, encoding: 'utf8' });
+    expect(text.split('\f').slice(0, -1).map(s => s.replace(/\s/g, ''))).toEqual(labels);
+    checkStreams(await PDFDocument.load(numbered));
+    const before = render(input), after = render(numbered);
+    for (const [i, label] of labels.entries()) {
+      if (label) expect(changedBounds(before[i], after[i]).top).toBeGreaterThanOrEqual(after[i].height - 30);
+      else expect(after[i].pixels.equals(before[i].pixels)).toBe(true);
+    }
+  });
+});
+
+it('isolates numbering resources inherited from a common page tree', async () => {
+  const doc = await PDFDocument.load(await sharedPages());
+  doc.catalog.Pages().set(PDFName.Resources, doc.context.obj({ Font: {} }));
+  for (const page of doc.getPages()) page.node.delete(PDFName.Resources);
+  const input = await doc.save();
+  const numbered = await mergePdfs([input], { addPageNumbers: true, pageNumberIndices: [1] });
+  const output = await PDFDocument.load(numbered);
+  expect(output.getPages().map(page => page.node.Resources()?.lookup(PDFName.Font, PDFDict).keys().length)).toEqual([0, 1]);
+  await expect(mergePdfs([input], { addPageNumbers: true, pageNumberIndices: [2] })).rejects.toThrow(/index/);
 });

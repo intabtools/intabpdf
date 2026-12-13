@@ -1,7 +1,7 @@
 // Pure core operation for stamping a visual signature and optional date onto a PDF document.
 // Zero DOM or browser dependencies: accepts typed byte arrays (Uint8Array) and returns transformed byte array.
 import { PDFDict, PDFName, StandardFonts, rgb } from 'pdf-lib';
-import { visiblePage } from './pagePlacement';
+import { preparePageDrawing, visiblePage } from './pagePlacement';
 import { loadEditablePdf } from './editablePdf';
 
 export type SignaturePosition = 'bottom-right' | 'bottom-left' | 'bottom-center' | 'top-right' | 'top-left';
@@ -97,6 +97,8 @@ export async function signPdf(
   }
 
   signal?.throwIfAborted();
+  const categories = font ? [PDFName.XObject, PDFName.Font] : [PDFName.XObject];
+  preparePageDrawing(doc, categories, new Set([targetPageIndex]));
   page.drawImage(embeddedImage, {
     ...view.placement(x, y),
     width: sigWidth,
