@@ -304,7 +304,7 @@ export default function TextToPdfTool({
             border: isDragOver
               ? '2px dashed var(--accent)'
               : '1px solid var(--border)',
-            background: 'var(--surface)',
+            background: 'var(--material-well-color, var(--surface))',
             color: 'var(--text)',
             resize: 'vertical',
             userSelect: 'text',

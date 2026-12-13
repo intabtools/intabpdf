@@ -5,6 +5,7 @@ import { Moon, Search, Sun } from 'lucide-react';
 import { Link, useLocation } from 'react-router-dom';
 import CommandPalette from './CommandPalette';
 import Logo from './Logo';
+import { useWebHeader } from '../hooks/useWebHeader';
 import { useShell } from '../hooks/useShell';
 import { useRouteScrollRestoration } from '../hooks/useRouteScrollRestoration';
 import { APP_VERSION } from '../config';
@@ -61,6 +62,7 @@ export default function WebShell({
   const isViewerLoading = viewer?.isLoading ?? false;
   const isProcessingActive = processing?.isProcessing ?? false;
   const isFullScreenOverlay = isViewerLoading || isProcessingActive;
+  useWebHeader(webScrollRef, showAppLayout && !isFullScreenOverlay, location.key);
 
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {

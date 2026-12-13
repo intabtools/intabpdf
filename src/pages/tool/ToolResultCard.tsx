@@ -99,7 +99,10 @@ export default function ToolResultCard({
       const header = workspace.querySelector('.wh');
       const inset = (header?.getBoundingClientRect().height ?? 0) + 12;
       const resultTop = result.getBoundingClientRect().top - workspace.getBoundingClientRect().top;
-      workspace.scrollTop += resultTop - inset;
+      // Keep the Website breadcrumb and title when the result fits below them.
+      const absoluteTop = workspace.scrollTop + resultTop;
+      const fits = absoluteTop + result.offsetHeight <= workspace.clientHeight;
+      workspace.scrollTop = header && fits ? 0 : absoluteTop - inset;
     }
   }, []);
 

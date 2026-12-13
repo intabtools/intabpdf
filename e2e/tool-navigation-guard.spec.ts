@@ -263,3 +263,56 @@ test('failed conversion restores focus and lets the user dismiss the error', asy
   await expect(page.getByText('Operation failed', { exact: true })).toBeHidden();
   await expect(run).toBeFocused();
 });
+
+test('confirmed removal hands focus to processing and back to its durable submit button', async ({ page }) => {
+  await page.goto('/tool/remove-pages');
+  const pdf = await PDFDocument.create();
+  pdf.addPage();
+  pdf.addPage();
+  await page.locator('.dz input').setInputFiles({
+    name: 'two.pdf', mimeType: 'application/pdf', buffer: Buffer.from(await pdf.save()),
+  });
+  await page.getByPlaceholder('e.g. 1-3, 5').fill('1');
+  const run = page.getByRole('button', { name: 'Remove pages from file' });
+  const confirm = page.getByRole('button', { name: 'Confirm removal' });
+  for (const action of ['keyboard', 'pointer', 'failure'] as const) {
+    await run.press('Enter');
+    await page.evaluate(fail => {
+      const post = Worker.prototype.postMessage;
+      Worker.prototype.postMessage = function (message) {
+        Worker.prototype.postMessage = post;
+        if (message.operation !== 'remove-pages') throw new Error('Unexpected worker job');
+        document.documentElement.dataset.removal = 'pending';
+        // Keep the actual job pending so cancellation still has to abort its worker.
+        if (!fail) return;
+        window.addEventListener('fail-removal', () => {
+          this.dispatchEvent(new MessageEvent('message', {
+            data: { id: message.id, ok: false, error: 'Test removal failure' },
+          }));
+        }, { once: true });
+      };
+    }, action === 'failure');
+    await confirm.press('Enter');
+    await expect(page.locator('html')).toHaveAttribute('data-removal', 'pending');
+    await page.evaluate(() => delete document.documentElement.dataset.removal);
+    await expect(cancel(page)).toBeFocused();
+    for (const key of ['Tab', 'Shift+Tab', 'Control+k']) {
+      await page.keyboard.press(key);
+      await expect(cancel(page)).toBeFocused();
+    }
+    if (action === 'keyboard') await page.keyboard.press('Enter');
+    if (action === 'pointer') await cancel(page).click();
+    if (action === 'failure') {
+      await page.evaluate(() => window.dispatchEvent(new Event('fail-removal')));
+      const retry = page.getByRole('button', { name: 'Try again' });
+      await expect(retry).toBeFocused();
+      await retry.click();
+    }
+    await expect(cancel(page)).toBeHidden();
+    await expect(run).toBeFocused();
+    await expect(result(page)).toHaveCount(0);
+  }
+  await run.click();
+  await confirm.click();
+  await expect(result(page)).toBeFocused();
+});

@@ -3,6 +3,7 @@ import { createRoot } from 'react-dom/client';
 import './styles/base.css';
 import './styles/tokens.css';
 import './styles/web.css';
+import './styles/materials.css';
 import AppRouter from './platform/AppRouter';
 import { getPlatformType } from './platform';
 

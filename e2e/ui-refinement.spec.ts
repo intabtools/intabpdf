@@ -419,7 +419,11 @@ test('320px Android Text to PDF spacing stacks cleanly without overlap and Elect
   expect(darkThemeMeta.theme).toBe('dark');
   expect(darkThemeMeta.platform).toBe('electron');
   expect(darkThemeMeta.dzShadowVar).toContain('0.34');
-  expect(darkThemeMeta.boxShadow).toContain('rgba(0, 0, 0, 0.34)');
+  // At rest the picker uses both dark material shadows. Hover keeps the picker token.
+  expect(darkThemeMeta.boxShadow).toContain('rgba(0, 0, 0, 0.31)');
+  expect(darkThemeMeta.boxShadow).toContain('rgba(0, 0, 0, 0.32)');
+  await darkPicker.hover();
+  await expect(darkPicker).toHaveCSS('box-shadow', /rgba\(0, 0, 0, 0\.34\)/);
 });
 
 test.describe('Android scanner return', () => {
@@ -514,4 +518,31 @@ test.describe('Android scanner return', () => {
     await page.setViewportSize({ width: 768, height: 1024 });
     await expect(main).toHaveCSS('padding-bottom', '28px');
   });
+});
+
+test('app header and Open PDF switch colors with the catalog in the first theme paint', async ({ page }) => {
+  for (const platform of ['android', 'electron']) {
+    await page.setViewportSize({ width: platform === 'android' ? 390 : 1280, height: 800 });
+    await page.goto('/?platform=' + platform);
+    await page.locator('.idx').first().waitFor();
+    for (const reducedMotion of ['no-preference', 'reduce'] as const) {
+      await page.emulateMedia({ reducedMotion });
+      for (let i = 0; i < 2; i++) {
+        // Catch transitions at the attribute change, before a locator assertion can miss them.
+        const lagging = await page.evaluate(() => new Promise<string[]>(resolve => {
+          const observer = new MutationObserver(() => {
+            observer.disconnect();
+            const surfaces = document.querySelectorAll('.hdr, .hdr .ib, .hdr .hs, .cnt > .dz');
+            resolve(Array.from(surfaces).flatMap(el => el.getAnimations()
+              .filter((a): a is CSSTransition => a instanceof CSSTransition)
+              .filter(a => Number(a.effect?.getComputedTiming().endTime) > 1)
+              .map(a => el.className + ' ' + a.transitionProperty)));
+          });
+          observer.observe(document.documentElement, { attributeFilter: ['data-theme'] });
+          document.querySelector<HTMLButtonElement>('.theme-toggle')!.click();
+        }));
+        expect(lagging).toEqual([]);
+      }
+    }
+  }
 });

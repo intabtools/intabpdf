@@ -229,7 +229,6 @@ textarea,
   min-height: 60px;
   flex: none;
   background: var(--background);
-  transition: background-color 0.2s;
   z-index: 10;
 }
 
@@ -246,6 +245,11 @@ textarea,
   color: var(--text);
   transition: background-color 0.15s, color 0.15s;
   cursor: pointer;
+}
+
+/* Header foreground and surface switch with the workspace behind the corners. */
+.hdr .ib {
+  transition-property: background-color;
 }
 
 .ib:hover:not(:disabled) {
@@ -331,7 +335,7 @@ textarea,
   color: var(--text-muted);
   font-size: 13.5px;
   text-align: left;
-  transition: border-color 0.15s, background-color 0.15s;
+  transition: border-color 0.15s;
   cursor: pointer;
 }
 
@@ -570,7 +574,7 @@ textarea,
   position: absolute;
   inset: 0;
   z-index: 20;
-  background: rgba(0, 0, 0, 0.5);
+  background: rgba(0, 0, 0, 0.42);
   opacity: 0;
   pointer-events: none;
   touch-action: none;
@@ -781,6 +785,11 @@ textarea,
   cursor: pointer;
 }
 
+/* The resting Open PDF card changes theme in the same paint as the catalog. */
+.cnt > .dz:not(.tool-file-picker, :hover, .drag) {
+  transition: none;
+}
+
 .dz:hover, .dz.drag {
   border-color: var(--accent);
   background: var(--accent-soft);
@@ -963,6 +972,19 @@ html[data-platform="android"] .cell svg {
   max-width: 100%;
 }
 
+/* Only the staged files or direct editor need clearance below the app header. */
+@media (min-width: 520px) {
+  .main:has(.cnt > .tp) {
+    padding-top: 16px;
+  }
+}
+
+@media (min-width: 900px) {
+  .main:has(.cnt > .tp) {
+    padding-top: 24px;
+  }
+}
+
 .tp-staged,
 .tp-work {
   min-width: 0;
@@ -1093,28 +1115,29 @@ html[data-platform="android"] .cell svg {
   position: fixed;
   inset: 0;
   z-index: 1000;
-  background: rgba(0, 0, 0, 0.85);
-  backdrop-filter: blur(8px);
-  -webkit-backdrop-filter: blur(8px);
+  background: rgb(24, 24, 28);
   display: flex;
   flex-direction: column;
-  animation: fadeIn 0.15s ease-out;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+}
+
+.lightbox-hdr, .lightbox-title, .lightbox-actions {
+  display: flex;
+  align-items: center;
 }
 
 .lightbox-hdr {
-  display: flex;
-  align-items: center;
+  flex: none;
   justify-content: space-between;
   padding: 12px 18px;
-  color: #ffffff;
+  color: #fff;
   background: rgba(0, 0, 0, 0.4);
-  z-index: 2;
   gap: 12px;
 }
 
 .lightbox-title {
-  display: flex;
-  align-items: center;
   gap: 10px;
   min-width: 0;
 }
@@ -1126,24 +1149,149 @@ html[data-platform="android"] .cell svg {
   font-size: 14px;
 }
 
+.lightbox-actions {
+  flex: none;
+  gap: 8px;
+}
+
 .lightbox-body {
-  flex: 1;
-  min-height: 0;
+  /* Leave the full toolbar and drawer in flow. Short windows scroll the dialog. */
+  container-type: size;
+  flex: 1 0 160px;
   display: flex;
   align-items: center;
   justify-content: center;
   position: relative;
+  overflow: clip;
   padding: 16px;
   touch-action: pan-y pinch-zoom;
 }
 
+.lightbox-frame {
+  position: relative;
+  flex: none;
+}
+
 .lightbox-img {
-  max-width: 90vw;
-  max-height: 80vh;
+  display: block;
+  max-width: min(90vw, 100cqw);
+  max-height: min(75dvh, 100cqh);
   object-fit: contain;
   border-radius: var(--radius-sm);
   box-shadow: 0 10px 40px rgba(0, 0, 0, 0.6);
   user-select: none;
+}
+
+.lightbox-frame[data-sideways="true"] .lightbox-img {
+  max-width: min(75dvh, 100cqh);
+  max-height: min(90vw, 100cqw);
+}
+
+.crop-mask {
+  position: absolute;
+  inset: 0;
+  overflow: clip;
+  pointer-events: none;
+}
+
+.crop-guide {
+  position: absolute;
+  border: 1px solid rgba(59, 130, 246, 0.5);
+}
+
+.crop-guide.editing {
+  border: 2px dashed #3b82f6;
+  outline: 100vmax solid rgba(0, 0, 0, 0.5);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .lightbox-scrim { animation: fadeIn 0.15s ease-out; }
+  .lightbox-frame { transition: transform 0.15s ease; }
+  .crop-guide { transition: inset 0.1s, width 0.1s, height 0.1s; }
+}
+
+.crop-drawer {
+  flex: none;
+  background: rgb(20, 20, 24);
+  border-top: 1px solid rgba(255, 255, 255, 0.15);
+  padding: 12px 20px;
+  color: #fff;
+}
+
+.crop-insets {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(130px, 1fr));
+  gap: 12px;
+  font-size: 12px;
+}
+
+.crop-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 14px;
+}
+
+.crop-actions .cta {
+  padding: 6px 12px;
+}
+
+@media (min-width: 520px) {
+  .crop-actions .cta:last-child {
+    padding-inline: 14px;
+  }
+}
+
+@media (max-width: 519.98px) {
+  .lightbox-hdr {
+    flex-wrap: wrap;
+    gap: 6px;
+    padding: 10px 12px;
+  }
+  .lightbox-title {
+    display: grid;
+    grid-template-columns: repeat(4, auto);
+    justify-content: start;
+    width: 100%;
+    gap: 4px 8px;
+  }
+  .lightbox-title b {
+    grid-row: 1;
+    grid-column: 1 / -1;
+  }
+  .lightbox-actions {
+    margin-left: auto;
+  }
+  .lightbox-actions .ib {
+    min-height: 44px;
+    min-width: 44px;
+  }
+  .crop-actions {
+    flex-wrap: wrap;
+  }
+  .crop-actions .cta {
+    width: auto;
+    margin: 0;
+    padding-inline: 8px;
+    gap: 5px;
+  }
+  .crop-drawer {
+    padding: 12px;
+  }
+  .crop-insets {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 6px 12px;
+  }
+}
+
+@media (pointer: coarse) {
+  .crop-insets input {
+    min-width: 0;
+    height: 36px;
+  }
+  .crop-actions .cta {
+    min-height: 44px;
+  }
 }
 
 .lightbox-nav-btn {
@@ -1209,6 +1357,19 @@ html[data-platform="android"] .cell svg {
 .fi .nm > div {
   min-width: 0;
   max-width: 100%;
+}
+
+/* A thumbnail, drag grip and four actions otherwise clip the image page badge. */
+.web .fi:has(.badge-page) {
+  flex-wrap: wrap;
+}
+
+.web .fi:has(.badge-page) .nm {
+  flex-basis: min(150px, 55%);
+}
+
+.web .fi:has(.badge-page) > div:last-child {
+  margin-left: auto;
 }
 
 .fi b {
@@ -2031,9 +2192,7 @@ html[data-platform="android"] .cell svg {
   align-items: center;
   justify-content: center;
   padding: 16px;
-  background: rgba(0, 0, 0, 0.55);
-  backdrop-filter: blur(3px);
-  -webkit-backdrop-filter: blur(3px);
+  background: rgba(0, 0, 0, 0.44);
   overflow-y: auto;
   box-sizing: border-box;
 }
@@ -2387,7 +2546,7 @@ html[data-platform="android"] .stb {
   position: absolute;
   inset: 0;
   z-index: 50;
-  background: rgba(0, 0, 0, 0.5);
+  background: rgba(10, 14, 30, 0.42);
   display: flex;
   align-items: flex-start;
   justify-content: center;
@@ -3189,7 +3348,7 @@ html[data-platform="android"] .stb {
     grid-template-columns: minmax(0, 1fr) 360px;
     gap: 28px;
   }
-  html:not([data-platform="android"]) .app:not(.web) .main:not(.flush) {
+  :where(html:not([data-platform="android"]) .app:not(.web)) .main:not(.flush) {
     padding: clamp(8px, 0.56cqi, 16px) clamp(32px, 1.9cqi, 48px) clamp(32px, 1.8cqi, 40px);
   }
   html:not([data-platform="android"]) .app:not(.web) .cnt {
@@ -3221,7 +3380,7 @@ html[data-platform="android"] .stb {
     grid-template-columns: minmax(0, 1fr) 360px;
     gap: 28px;
   }
-  html:not([data-platform="android"]) .app:not(.web) .main:not(.flush) {
+  :where(html:not([data-platform="android"]) .app:not(.web)) .main:not(.flush) {
     padding: clamp(8px, 0.56vw, 16px) clamp(32px, 1.9vw, 48px) clamp(32px, 1.8vw, 40px);
   }
   html:not([data-platform="android"]) .app:not(.web) .cnt {
@@ -3460,7 +3619,7 @@ html[data-platform="android"] *::-webkit-scrollbar {
   min-height: 50px;
   padding: 0 22px 0 18px;
   border-radius: var(--radius-pill);
-  border: 1px solid rgba(255, 255, 255, 0.16);
+  border: 1px solid rgba(255, 255, 255, 0.22);
   background: var(--button);
   color: #ffffff;
   font-family: var(--font);
@@ -4295,160 +4454,9 @@ html:not([data-platform="android"]) .app:not(.web) .cnt:has(> .tool-file-picker)
   }
 }
 
-/* ==========================================================================
-   Android 17-Inspired Frosted Glass Floating Surfaces
-   Opaque token backgrounds above remain the automatic fallback when
-   backdrop-filter is unsupported or prefers-reduced-transparency is enabled.
-   ========================================================================== */
-@supports (((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) and (color: color-mix(in srgb, #000 50%, transparent))) {
-  /* Custom dropdown popup menus */
-  .select-field-menu {
-    background: color-mix(in srgb, var(--surface) 84%, transparent);
-    backdrop-filter: blur(20px) saturate(1.38);
-    -webkit-backdrop-filter: blur(20px) saturate(1.38);
-    border-color: color-mix(in srgb, var(--text) 9%, var(--border));
-    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.72), 0 2px 6px rgba(10, 15, 40, 0.06), 0 12px 30px rgba(10, 20, 60, 0.16);
-  }
-
-  :root[data-theme="dark"] .select-field-menu {
-    background: color-mix(in srgb, var(--surface) 84%, transparent);
-    border-color: rgba(255, 255, 255, 0.11);
-    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.09), 0 4px 10px rgba(0, 0, 0, 0.25), 0 14px 34px rgba(0, 0, 0, 0.48);
-  }
-
-  html[data-platform="android"] .select-field-menu {
-    background: color-mix(in srgb, var(--surface) 88%, transparent);
-    border-color: color-mix(in srgb, var(--border) 86%, transparent);
-  }
-
-  :root[data-theme="dark"][data-platform="android"] .select-field-menu {
-    background: color-mix(in srgb, var(--surface) 88%, transparent);
-    border-color: rgba(255, 255, 255, 0.12);
-  }
-
-  /* Command palette & modal dialogs + backdrops */
-  .mo {
-    background: rgba(10, 14, 30, 0.42);
-    backdrop-filter: blur(4px);
-    -webkit-backdrop-filter: blur(4px);
-  }
-
-  .mo.modal-backdrop {
-    background: rgba(10, 14, 30, 0.44);
-    backdrop-filter: blur(4px);
-    -webkit-backdrop-filter: blur(4px);
-  }
-
-  .dlg,
-  .dlg.modal-dialog {
-    background: color-mix(in srgb, var(--surface) 90%, transparent);
-    backdrop-filter: blur(22px) saturate(1.28);
-    -webkit-backdrop-filter: blur(22px) saturate(1.28);
-    border-color: color-mix(in srgb, var(--text) 9%, var(--border));
-    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.75), 0 4px 12px rgba(10, 15, 40, 0.08), 0 22px 54px rgba(10, 20, 60, 0.24);
-  }
-
-  :root[data-theme="dark"] .dlg,
-  :root[data-theme="dark"] .dlg.modal-dialog {
-    background: color-mix(in srgb, var(--surface) 88%, transparent);
-    border-color: rgba(255, 255, 255, 0.11);
-    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08), 0 6px 16px rgba(0, 0, 0, 0.3), 0 24px 60px rgba(0, 0, 0, 0.62);
-  }
-
-  /* Floating lightbox controls (scrim already blurs background) */
-  .lightbox-hdr {
-    background: rgba(0, 0, 0, 0.36);
-    backdrop-filter: blur(12px);
-    -webkit-backdrop-filter: blur(12px);
-  }
-
-  .lightbox-nav-btn {
-    background: rgba(20, 20, 25, 0.62);
-    backdrop-filter: blur(12px);
-    -webkit-backdrop-filter: blur(12px);
-  }
-
-  /* Mobile / tablet sliding navigation drawer (< 900px) & scrim; keep docked desktop sidebar opaque */
-  @media (max-width: 899.98px) {
-    .sb {
-      background: color-mix(in srgb, var(--surface) 84%, transparent);
-      backdrop-filter: blur(22px) saturate(1.35);
-      -webkit-backdrop-filter: blur(22px) saturate(1.35);
-      border-right-color: color-mix(in srgb, var(--border) 82%, transparent);
-    }
-
-    :root[data-theme="dark"] .sb {
-      background: color-mix(in srgb, var(--surface) 82%, transparent);
-    }
-  }
-
-  .scr {
-    background: rgba(0, 0, 0, 0.42);
-    backdrop-filter: blur(4px);
-    -webkit-backdrop-filter: blur(4px);
-  }
-
-  /* Collapsed sidebar floating tooltip pill & Android floating scanner pill */
-  .sb-tooltip {
-    background: color-mix(in srgb, var(--text) 86%, transparent);
-    backdrop-filter: blur(12px) saturate(1.25);
-    -webkit-backdrop-filter: blur(12px) saturate(1.25);
-  }
-
-  .scan-fab {
-    background: color-mix(in srgb, var(--button) 84%, transparent);
-    backdrop-filter: blur(14px) saturate(1.4);
-    -webkit-backdrop-filter: blur(14px) saturate(1.4);
-    border-color: rgba(255, 255, 255, 0.22);
-  }
-
-  :root[data-theme="dark"] .scan-fab {
-    background: color-mix(in srgb, var(--button) 82%, transparent);
-  }
-}
-
 @media (prefers-reduced-transparency: reduce) {
-  .select-field-menu,
-  .dlg,
-  .dlg.modal-dialog,
-  .sb {
-    background: var(--surface);
-    border-color: var(--border);
-    backdrop-filter: none;
-    -webkit-backdrop-filter: none;
-  }
-
-  .mo,
-  .scr {
-    background: rgba(0, 0, 0, 0.52);
-    backdrop-filter: none;
-    -webkit-backdrop-filter: none;
-  }
-
-  .mo.modal-backdrop {
-    background: rgba(0, 0, 0, 0.58);
-    backdrop-filter: none;
-    -webkit-backdrop-filter: none;
-  }
-
-  .lightbox-scrim,
-  .lightbox-hdr,
-  .lightbox-nav-btn {
-    backdrop-filter: none;
-    -webkit-backdrop-filter: none;
-  }
-
-  .sb-tooltip {
-    background: var(--text);
-    backdrop-filter: none;
-    -webkit-backdrop-filter: none;
-  }
-
-  .scan-fab {
-    background: var(--button);
-    backdrop-filter: none;
-    -webkit-backdrop-filter: none;
-  }
+  .mo, .scr { background: rgba(0, 0, 0, 0.52); }
+  .mo.modal-backdrop { background: rgba(0, 0, 0, 0.58); }
 }
 
 /* ==========================================================================
