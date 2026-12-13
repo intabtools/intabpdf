@@ -2,7 +2,7 @@
 import { Suspense, createElement, lazy, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { MouseEvent as ReactMouseEvent, ReactNode } from 'react';
 import { useBlocker, useNavigate, useParams } from 'react-router-dom';
-import DropZone from '../components/DropZone';
+import DropZone, { type ReadFailure } from '../components/DropZone';
 import ToolIcon from '../components/ToolIcon';
 import ModalDialog from '../components/ModalDialog';
 import type { Blocker } from 'react-router-dom';
@@ -81,6 +81,7 @@ export default function ToolPage(): ReactNode {
   const [previewIndex, setPreviewIndex] = useState<number | null>(null);
   const [hasDraft, setHasDraft] = useState(false);
   const [isImporting, setIsImporting] = useState(false);
+  const [readFailure, setReadFailure] = useState<ReadFailure | null>(null);
   const [isSharing, setIsSharing] = useState(false);
   const [viewerRequested, setViewerRequested] = useState(false);
 
@@ -172,7 +173,7 @@ export default function ToolPage(): ReactNode {
   }
 
   const handleFilesSelectedStart = (files: FileList | File[]) => {
-    if (activeOperation.current || departing.current) return false as const;
+    if (activeOperation.current || activeImportReqRef.current !== null || departing.current) return false as const;
     const isImageTool = tool?.id === 'images-to-pdf' || tool?.fileType === 'img';
     const id = startProcessing(getImportLoadingDescriptor(isImageTool, files.length));
     activeImportReqRef.current = id;
@@ -180,11 +181,15 @@ export default function ToolPage(): ReactNode {
     return id;
   };
 
-  const handleFilesAdded = (files: OpenedFile[], id?: number) => {
+  const handleFilesAdded = (files: OpenedFile[], id?: number, failure?: ReadFailure) => {
     if (id === undefined || id !== activeImportReqRef.current || departing.current) return;
     stopProcessing(id);
     activeImportReqRef.current = null;
     setIsImporting(false);
+    if (failure) {
+      setReadFailure(failure);
+      return;
+    }
     if (files.length === 0 || activeOperation.current) return;
     if (isSingleFileTool && files.length > 1) {
       showToast(`${tool?.name || 'This tool'} accepts only one PDF at a time. Please select a single file.`);
@@ -218,7 +223,7 @@ export default function ToolPage(): ReactNode {
       updateProgress?: (progress: LoadingProgress | null) => void,
     ) => Promise<Uint8Array>,
   ) => {
-    if (activeOperation.current || activeImportReqRef.current !== null || departing.current) return;
+    if (readFailure || activeOperation.current || activeImportReqRef.current !== null || departing.current) return;
     const initiatingControl = document.activeElement;
     const controller = new AbortController();
     activeOperation.current = controller;
@@ -404,6 +409,33 @@ export default function ToolPage(): ReactNode {
 
   const mainToolContent = (
     <>
+      <ModalDialog
+        isOpen={!!readFailure}
+        onClose={() => setReadFailure(null)}
+        title="Could not add files"
+        description={
+          <>
+            <p>No files from this selection were added. These files could not be read.</p>
+            <ul style={{ overflowWrap: 'anywhere', maxHeight: '30vh', overflowY: 'auto', marginTop: '8px' }}>
+              {readFailure?.names.map((name, i) => <li key={i}><bdi>{name}</bdi></li>)}
+            </ul>
+          </>
+        }
+        dismissOnBackdrop={false}
+        showCloseButton={false}
+      >
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px', justifyContent: 'flex-end', marginTop: '16px' }}>
+          <button type="button" className="btn btn-secondary" onClick={() => setReadFailure(null)}>
+            Cancel import
+          </button>
+          <button type="button" className="btn btn-primary" onClick={() => {
+            setReadFailure(null);
+            readFailure?.retry();
+          }}>
+            Try again
+          </button>
+        </div>
+      </ModalDialog>
       <ModalDialog
         isOpen={blocker.state === 'blocked' || viewerRequested}
         onClose={stayHere}
