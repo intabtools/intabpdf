@@ -1,6 +1,7 @@
 // Custom hook managing zoom levels, fit-to-width scaling, and touch pinch-to-zoom gestures.
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { RefObject } from 'react';
+import { getReadingPosition, restoreReadingPosition } from './useViewerScrollSync';
 import type { PageSize } from './renderPage';
 
 export const ZOOM_STEPS = [25, 50, 75, 100, 125, 150, 200, 300, 400];
@@ -10,6 +11,11 @@ export function calculateFitScale(usableWidth: number, pageWidth: number): numbe
   if (usableWidth <= 0 || pageWidth <= 0) return 1;
   const clampedWidth = Math.max(120, usableWidth);
   return Math.max(0.15, clampedWidth / pageWidth);
+}
+
+// One scale for the entire document, independent of page order and scroll position.
+export function fitReferenceWidth(pageSizes: PageSize[]): number {
+  return pageSizes.reduce((max, page) => Math.max(max, page.width), 0) || DEFAULT_PAGE_SIZE.width;
 }
 
 export interface UseViewerZoomOptions {
@@ -47,8 +53,7 @@ export function useViewerZoom({
   const [zoom, setZoom] = useState(initialZoom);
   const [isFitToWidth, setIsFitToWidth] = useState(initialIsFitToWidth);
 
-  const targetPageSize = pageSizes[0] || DEFAULT_PAGE_SIZE;
-  const targetPageWidth = targetPageSize.width;
+  const targetPageWidth = useMemo(() => fitReferenceWidth(pageSizes), [pageSizes]);
   const fitScale = calculateFitScale(cvsWidth, targetPageWidth);
   const effectiveScale = isFitToWidth ? fitScale : zoom / 100;
 
@@ -78,63 +83,10 @@ export function useViewerZoom({
       const root = scrollRootRef.current;
       if (!root || oldScale <= 0 || newScale <= 0) return;
 
-      const pageEls = root.querySelectorAll<HTMLElement>('.pg-item[data-page]');
-      const len = pageEls.length;
-      if (len === 0) return;
-
-      const targetMidY = root.scrollTop + root.clientHeight / 2;
-
-      let low = 0;
-      let high = len - 1;
-      let bestIndex = 0;
-      let minDistance = Infinity;
-
-      while (low <= high) {
-        const mid = (low + high) >> 1;
-        const el = pageEls[mid];
-        const pageMidY = el.offsetTop + el.offsetHeight / 2;
-        const dist = Math.abs(pageMidY - targetMidY);
-
-        if (dist < minDistance) {
-          minDistance = dist;
-          bestIndex = mid;
-        }
-
-        if (pageMidY < targetMidY) {
-          low = mid + 1;
-        } else {
-          high = mid - 1;
-        }
-      }
-
-      for (const idx of [bestIndex - 1, bestIndex, bestIndex + 1]) {
-        if (idx >= 0 && idx < len) {
-          const el = pageEls[idx];
-          const pageMidY = el.offsetTop + el.offsetHeight / 2;
-          const dist = Math.abs(pageMidY - targetMidY);
-          if (dist < minDistance) {
-            minDistance = dist;
-            bestIndex = idx;
-          }
-        }
-      }
-
-      const anchorEl = pageEls[bestIndex];
-      const anchorPageNum = parseInt(anchorEl.getAttribute('data-page') || '1', 10);
-      const focalOffsetInAnchor = targetMidY - anchorEl.offsetTop;
-      const fractionInAnchor = anchorEl.offsetHeight > 0 ? focalOffsetInAnchor / anchorEl.offsetHeight : 0.5;
-
-      // Coordinate adjustment after DOM elements update at new scale
+      const anchor = getReadingPosition(root);
+      if (!anchor) return;
       requestAnimationFrame(() => {
-        const newRoot = scrollRootRef.current;
-        if (!newRoot) return;
-        const newAnchorEl = newRoot.querySelector<HTMLElement>(`[data-page="${anchorPageNum}"]`);
-        if (newAnchorEl) {
-          const newAnchorTop = newAnchorEl.offsetTop;
-          const newAnchorHeight = newAnchorEl.offsetHeight;
-          const newTargetMidY = newAnchorTop + fractionInAnchor * newAnchorHeight;
-          newRoot.scrollTop = Math.max(0, newTargetMidY - newRoot.clientHeight / 2);
-        }
+        if (scrollRootRef.current === root) restoreReadingPosition(root, anchor);
       });
     },
     [scrollRootRef],

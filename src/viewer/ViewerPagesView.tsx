@@ -31,6 +31,7 @@ interface ViewerPagesViewProps {
   searchQuery: string;
   matches: SearchMatch[];
   currentMatchIndex: number;
+  selectedMatch?: SearchMatch | null;
   linkService?: PdfLinkService;
   allowCopying?: boolean;
 }
@@ -55,6 +56,7 @@ export default function ViewerPagesView({
   searchQuery,
   matches,
   currentMatchIndex,
+  selectedMatch,
   linkService,
   allowCopying = true,
 }: ViewerPagesViewProps): ReactNode {
@@ -155,6 +157,7 @@ export default function ViewerPagesView({
                 searchQuery={searchQuery}
                 matches={matches}
                 currentMatchIndex={currentMatchIndex}
+                selectedMatch={selectedMatch?.pageNumber === pageNumber ? selectedMatch : null}
                 linkService={linkService}
                 allowCopying={allowCopying}
               />

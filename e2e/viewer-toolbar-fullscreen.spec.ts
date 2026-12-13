@@ -289,16 +289,14 @@ for (const reducedMotion of ['reduce', 'no-preference'] as const) {
     await page.addInitScript(() => {
       const scrollIntoView = Element.prototype.scrollIntoView;
       Element.prototype.scrollIntoView = function (options) {
-        const target = this.matches('.search-highlight') ? 'searchScroll' :
-          this.matches('.tn.on') ? 'thumbnailScroll' : null;
-        if (target && typeof options === 'object') {
-          document.documentElement.dataset[target] = options.behavior;
+        if (this.matches('.tn.on') && typeof options === 'object') {
+          document.documentElement.dataset.thumbnailScroll = options.behavior;
         }
         return scrollIntoView.call(this, options);
       };
     });
     const pdf = await PDFDocument.create();
-    pdf.addPage([595, 842]).drawText('Motion check');
+    pdf.addPage([595, 842]).drawText('Motion check', { x: 80, y: 380 });
     await page.goto('/viewer?platform=electron');
     await page.locator('input[type="file"]').first().setInputFiles({
       name: 'motion.pdf',
@@ -308,8 +306,16 @@ for (const reducedMotion of ['reduce', 'no-preference'] as const) {
     await page.getByRole('button', { name: 'Hide page thumbnails' }).click();
     await page.getByRole('button', { name: 'Show page thumbnails' }).click();
     await expect(page.locator('html')).toHaveAttribute('data-thumbnail-scroll', behavior);
+    await page.locator('.cvs').evaluate((root) => {
+      root.addEventListener('scroll', () => {
+        root.dataset.moves = String(Number(root.dataset.moves ?? 0) + 1);
+      });
+    });
     await page.getByRole('button', { name: /Find text in document/ }).click();
     await page.locator('.viewer-search-bar input').fill('Motion');
-    await expect(page.locator('html')).toHaveAttribute('data-search-scroll', behavior);
+    await expect(page.locator('mark.active-match')).toBeInViewport({ ratio: 0.999 });
+    const moves = () => page.locator('.cvs').evaluate((el) => Number(el.dataset.moves ?? 0));
+    if (reducedMotion === 'reduce') await expect.poll(moves).toBe(1);
+    else await expect.poll(moves).toBeGreaterThan(1);
   });
 }

@@ -19,6 +19,7 @@ import PasswordDialog from '../components/PasswordDialog';
 import { createPdfLinkService, notifyPdfExternalLinkOutcome } from './pdfLinks';
 import { useViewer } from '../hooks/useViewer';
 import { useViewerFullscreen } from './useViewerFullscreen';
+import { useViewerWheelZoom } from './useViewerWheelZoom';
 import { useViewerZoom } from './useViewerZoom';
 import { useViewerSearch } from './useViewerSearch';
 import { useViewerShortcuts } from './useViewerShortcuts';
@@ -110,6 +111,28 @@ export default function ViewerPage(): ReactNode {
   });
 
   const {
+    isSearchOpen,
+    setIsSearchOpen,
+    searchQuery,
+    setSearchQuery,
+    matches,
+    currentMatchIndex,
+    selectedMatch,
+    cancelSearchReveal,
+    isSearching,
+    setIsSearching,
+    searchInputRef,
+    goToNextMatch,
+    goToPrevMatch,
+    handleToggleSearch,
+    handleSearchInputKeyDown,
+  } = useViewerSearch({
+    pdfDoc,
+    currentPage,
+    scrollRootRef,
+  });
+
+  const {
     cvsWidth,
     jumpToPage,
     handleScroll,
@@ -121,6 +144,7 @@ export default function ViewerPage(): ReactNode {
     handleStartPageEdit,
     handlePageJumpSubmit,
   } = useViewerScrollSync({
+    cancelSearchReveal,
     pdfDoc,
     pageSizes,
     currentPage,
@@ -153,6 +177,8 @@ export default function ViewerPage(): ReactNode {
 
   const {
     zoom,
+    setZoom,
+    setIsFitToWidth,
     isFitToWidth,
     fitScale,
     effectiveScale,
@@ -171,24 +197,13 @@ export default function ViewerPage(): ReactNode {
     },
   });
 
-  const {
-    isSearchOpen,
-    setIsSearchOpen,
-    searchQuery,
-    setSearchQuery,
-    matches,
-    currentMatchIndex,
-    isSearching,
-    setIsSearching,
-    searchInputRef,
-    goToNextMatch,
-    goToPrevMatch,
-    handleToggleSearch,
-    handleSearchInputKeyDown,
-  } = useViewerSearch({
-    pdfDoc,
-    jumpToPage,
-    currentPage,
+  useViewerWheelZoom({
+    doc: isElectron ? pdfDoc : null,
+    scrollRootRef,
+    pagesWrapperRef,
+    effectiveScale,
+    setZoom,
+    setIsFitToWidth,
   });
 
   const handleOpenPalette = () => {
@@ -198,8 +213,8 @@ export default function ViewerPage(): ReactNode {
   };
 
   const handleCloseDocument = useCallback(async () => {
-    await resetDocumentState();
     setIsSearchOpen(false);
+    await resetDocumentState();
     setSearchQuery('');
     setIsEditingPage(false);
     if (isDistractionFree) {
@@ -380,7 +395,10 @@ export default function ViewerPage(): ReactNode {
         }
       }}
       onDragOver={(e) => e.preventDefault()}
-      onDrop={(e) => void handleDrop(e)}
+      onDrop={(e) => {
+        cancelSearchReveal();
+        void handleDrop(e);
+      }}
     >
       {!isFullscreen && (
         <ViewerToolbar
@@ -532,6 +550,7 @@ export default function ViewerPage(): ReactNode {
           searchQuery={searchQuery}
           matches={matches}
           currentMatchIndex={currentMatchIndex}
+          selectedMatch={selectedMatch}
           linkService={linkService}
           allowCopying={allowCopying}
         />

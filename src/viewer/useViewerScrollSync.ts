@@ -1,5 +1,5 @@
 // Hook managing scroll synchronization, viewport width measurement, and page jumping in the PDF viewer.
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { getPrefersReducedMotion } from '../hooks/useFloatingScrollVisibility';
 import type { RefObject } from 'react';
 import type { PageSize, PdfDocument } from './renderPage';
@@ -7,6 +7,7 @@ import type { PageSize, PdfDocument } from './renderPage';
 export interface UseViewerScrollSyncOptions {
   pdfDoc: PdfDocument | null;
   pageSizes?: PageSize[];
+  cancelSearchReveal: () => void;
   currentPage: number;
   setCurrentPage: (page: number) => void;
   numPages: number;
@@ -29,9 +30,39 @@ export interface UseViewerScrollSyncResult {
   handlePageJumpSubmit: () => void;
 }
 
+// Use the page containing the focal point. Comparing page centers can choose
+// a shorter neighboring sheet even while the reader is inside a tall page.
+export function getReadingPosition(root: HTMLElement) {
+  const pages = root.querySelectorAll<HTMLElement>('.pg-item[data-page]');
+  if (!pages.length) return null;
+  // The transformed pages wrapper can be the offset parent. Measure both
+  // rectangles in viewport coordinates so padding and page gaps stay fixed.
+  const y = root.getBoundingClientRect().top + root.clientHeight / 2;
+  let low = 0;
+  let high = pages.length - 1;
+  while (low < high) {
+    const mid = (low + high) >> 1;
+    const bottom = pages[mid].getBoundingClientRect().bottom;
+    const gapCenter = (bottom + pages[mid + 1].getBoundingClientRect().top) / 2;
+    if (y < gapCenter) high = mid;
+    else low = mid + 1;
+  }
+  const page = pages[low];
+  const rect = page.getBoundingClientRect();
+  return rect.height ? { page, fraction: (y - rect.top) / rect.height } : null;
+}
+
+export function restoreReadingPosition(root: HTMLElement, anchor: ReturnType<typeof getReadingPosition>) {
+  if (!anchor || !root.contains(anchor.page)) return;
+  const rect = anchor.page.getBoundingClientRect();
+  const y = root.getBoundingClientRect().top + root.clientHeight / 2;
+  root.scrollTop += rect.top + rect.height * anchor.fraction - y;
+}
+
 export function useViewerScrollSync({
   pdfDoc,
   pageSizes,
+  cancelSearchReveal,
   currentPage,
   setCurrentPage,
   numPages,
@@ -40,7 +71,7 @@ export function useViewerScrollSync({
   revealControlsTemporarily,
   scrollRootRef,
 }: UseViewerScrollSyncOptions): UseViewerScrollSyncResult {
-  const [cvsWidth, setCvsWidth] = useState(0);
+  const [{ width: cvsWidth, height: cvsHeight }, setViewport] = useState({ width: 0, height: 0 });
   const [isEditingPage, setIsEditingPage] = useState(false);
   const [pageInputValue, setPageInputValue] = useState('');
 
@@ -48,43 +79,23 @@ export function useViewerScrollSync({
   const scrollRafRef = useRef<number | null>(null);
   const isProgrammaticScrollRef = useRef<number | null>(null);
   const programmaticScrollTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const prevPageSizesRef = useRef<PageSize[] | undefined>(pageSizes);
+  const readingPosition = useRef<ReturnType<typeof getReadingPosition>>(null);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     return () => {
-      if (programmaticScrollTimerRef.current) {
-        clearTimeout(programmaticScrollTimerRef.current);
-      }
+      if (programmaticScrollTimerRef.current) clearTimeout(programmaticScrollTimerRef.current);
+      if (scrollRafRef.current !== null) cancelAnimationFrame(scrollRafRef.current);
+      scrollRafRef.current = null;
+      isProgrammaticScrollRef.current = null;
+      readingPosition.current = null;
     };
-  }, []);
+  }, [pdfDoc]);
 
-  // Anchor scroll position when pageSizes update (e.g. background measurement resolving actual dimensions)
-  useEffect(() => {
-    if (pageSizes && prevPageSizesRef.current !== pageSizes && pageSizes.length > 0) {
-      prevPageSizesRef.current = pageSizes;
-      const root = scrollRootRef.current;
-      if (!root || !pdfDoc || currentPage <= 1) return;
-
-      const anchorEl = root.querySelector<HTMLElement>(`[data-page="${currentPage}"]`);
-      if (anchorEl) {
-        const topBefore = anchorEl.getBoundingClientRect().top;
-        requestAnimationFrame(() => {
-          const currentRoot = scrollRootRef.current;
-          if (!currentRoot) return;
-          const currentAnchor = currentRoot.querySelector<HTMLElement>(`[data-page="${currentPage}"]`);
-          if (currentAnchor) {
-            const topAfter = currentAnchor.getBoundingClientRect().top;
-            const shift = topAfter - topBefore;
-            if (Math.abs(shift) > 0.5) {
-              currentRoot.scrollTop += shift;
-            }
-          }
-        });
-      }
-    } else {
-      prevPageSizesRef.current = pageSizes;
-    }
-  }, [pageSizes, currentPage, pdfDoc, scrollRootRef]);
+  // Use the last measured reading point, before React changed the page dimensions.
+  useLayoutEffect(() => {
+    const root = scrollRootRef.current;
+    if (root?.classList.contains('fit-mode')) restoreReadingPosition(root, readingPosition.current);
+  }, [cvsWidth, cvsHeight, pageSizes, scrollRootRef]);
 
   useEffect(() => {
     if (isEditingPage) {
@@ -107,22 +118,16 @@ export function useViewerScrollSync({
       const paddingRight = parseFloat(style.paddingRight) || 0;
       const usable = Math.max(0, currentRoot.clientWidth - paddingLeft - paddingRight);
       if (usable > 0) {
-        setCvsWidth(usable);
+        const height = currentRoot.clientHeight;
+        setViewport((prev) => prev.width === usable && prev.height === height ? prev : { width: usable, height });
       }
     };
 
     measure();
 
-    const observer = new ResizeObserver((entries) => {
-      for (const entry of entries) {
-        const w = entry.contentRect.width;
-        if (w > 0) {
-          if (rafId !== null) cancelAnimationFrame(rafId);
-          rafId = requestAnimationFrame(() => {
-            setCvsWidth(w);
-          });
-        }
-      }
+    const observer = new ResizeObserver(() => {
+      if (rafId !== null) cancelAnimationFrame(rafId);
+      rafId = requestAnimationFrame(measure);
     });
 
     observer.observe(root);
@@ -140,7 +145,7 @@ export function useViewerScrollSync({
   // Restore scroll position to currentPage on initial mount or document load
   const restoredDocRef = useRef<PdfDocument | null>(null);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!pdfDoc) {
       restoredDocRef.current = null;
       return;
@@ -164,6 +169,13 @@ export function useViewerScrollSync({
         return () => cancelAnimationFrame(raf);
       }
     } else {
+      // The scroll container survives replacement, even if a fast load never
+      // paints the empty state between two PDFs.
+      const root = scrollRootRef.current;
+      if (root) {
+        root.scrollTop = 0;
+        root.scrollLeft = 0;
+      }
       restoredDocRef.current = pdfDoc;
     }
   }, [pdfDoc, currentPage, scrollRootRef]);
@@ -184,6 +196,7 @@ export function useViewerScrollSync({
       const clamped = Math.max(1, Math.min(pdfDoc.numPages, target));
       const element = root.querySelector<HTMLElement>(`[data-page="${clamped}"]`);
       if (element) {
+        cancelSearchReveal();
         if (programmaticScrollTimerRef.current) {
           clearTimeout(programmaticScrollTimerRef.current);
         }
@@ -200,7 +213,7 @@ export function useViewerScrollSync({
         setCurrentPage(clamped);
       }
     },
-    [pdfDoc, scrollRootRef, setCurrentPage]
+    [pdfDoc, scrollRootRef, setCurrentPage, cancelSearchReveal]
   );
 
   const handleScroll = useCallback(() => {
@@ -234,49 +247,9 @@ export function useViewerScrollSync({
         }
       }
 
-      const pageEls = currentRoot.querySelectorAll<HTMLElement>('.pg-item[data-page]');
-      const len = pageEls.length;
-      if (len === 0) return;
-
-      const targetMidY = currentRoot.scrollTop + currentRoot.clientHeight / 2;
-
-      let low = 0;
-      let high = len - 1;
-      let bestIndex = 0;
-      let minDistance = Infinity;
-
-      while (low <= high) {
-        const mid = (low + high) >> 1;
-        const el = pageEls[mid];
-        const pageMidY = el.offsetTop + el.offsetHeight / 2;
-        const dist = Math.abs(pageMidY - targetMidY);
-
-        if (dist < minDistance) {
-          minDistance = dist;
-          bestIndex = mid;
-        }
-
-        if (pageMidY < targetMidY) {
-          low = mid + 1;
-        } else {
-          high = mid - 1;
-        }
-      }
-
-      for (const idx of [bestIndex - 1, bestIndex, bestIndex + 1]) {
-        if (idx >= 0 && idx < len) {
-          const el = pageEls[idx];
-          const pageMidY = el.offsetTop + el.offsetHeight / 2;
-          const dist = Math.abs(pageMidY - targetMidY);
-          if (dist < minDistance) {
-            minDistance = dist;
-            bestIndex = idx;
-          }
-        }
-      }
-
-      const closestPage = parseInt(pageEls[bestIndex].getAttribute('data-page') || '1', 10);
-      setCurrentPage(closestPage);
+      const anchor = getReadingPosition(currentRoot);
+      readingPosition.current = currentRoot.scrollTop > 0 ? anchor : null;
+      if (anchor) setCurrentPage(Number(anchor.page.dataset.page));
     });
   }, [isFullscreen, revealControlsTemporarily, pdfDoc, scrollRootRef, setCurrentPage, currentPage]);
 
