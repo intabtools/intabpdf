@@ -9,8 +9,8 @@ import {
   PDFNumber,
   StandardFonts,
   rgb,
-  degrees,
 } from 'pdf-lib';
+import { visiblePage } from './pagePlacement';
 import { loadEditablePdf } from './editablePdf';
 
 export interface MergeOptions {
@@ -203,48 +203,20 @@ async function addPageNumbersToDocument(
       throw signal.reason || new DOMException('Operation was aborted.', 'AbortError');
     }
     const page = mergedDoc.getPage(i);
-    const { width, height } = page.getSize();
+    const view = visiblePage(page);
     const text = `${i + 1} / ${totalPages}`;
     const textWidth = font.widthOfTextAtSize(text, fontSize);
-    const rot = ((page.getRotation().angle % 360) + 360) % 360;
-
-    if (rot === 0) {
-      page.drawText(text, {
-        x: (width - textWidth) / 2,
-        y: margin,
-        size: fontSize,
-        font,
-        color: textColor,
-        rotate: degrees(0),
-      });
-    } else if (rot === 90) {
-      page.drawText(text, {
-        x: width - margin,
-        y: (height - textWidth) / 2,
-        size: fontSize,
-        font,
-        color: textColor,
-        rotate: degrees(90),
-      });
-    } else if (rot === 180) {
-      page.drawText(text, {
-        x: (width + textWidth) / 2,
-        y: height - margin,
-        size: fontSize,
-        font,
-        color: textColor,
-        rotate: degrees(180),
-      });
-    } else if (rot === 270) {
-      page.drawText(text, {
-        x: margin,
-        y: (height + textWidth) / 2,
-        size: fontSize,
-        font,
-        color: textColor,
-        rotate: degrees(270),
-      });
-    }
+    const scale = view.fitScale(textWidth, fontSize);
+    const x = (view.width - textWidth * scale) / 2;
+    // On short pages center the line vertically, with space below the baseline.
+    const size = fontSize * scale;
+    const y = Math.min(margin, (view.height - size) / 2 + size * 0.2);
+    page.drawText(text, {
+      ...view.placement(x, y),
+      size,
+      font,
+      color: textColor,
+    });
   }
 }
 
