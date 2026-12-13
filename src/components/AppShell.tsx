@@ -1,4 +1,4 @@
-import { useCallback, useContext, useEffect, useRef, useState } from 'react';
+import { useCallback, useContext, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { Capacitor } from '@capacitor/core';
@@ -17,6 +17,14 @@ import Sidebar from './Sidebar';
 import StatusBar from './StatusBar';
 import { getPlatformType } from '../platform';
 import { getToolById } from '../tools/registry';
+
+// The phone header is tinted. Wider layouts and full-bleed screens use
+// different surfaces, so sample the rendered colors after each layout change.
+function surfaceRgb(element: Element): number {
+  const rgb = getComputedStyle(element).backgroundColor.match(/\d+/g);
+  if (!rgb || rgb.length !== 3) return -1;
+  return (Number(rgb[0]) << 16) | (Number(rgb[1]) << 8) | Number(rgb[2]);
+}
 
 interface AppShellProps {
   children: ReactNode;
@@ -62,8 +70,8 @@ export default function AppShell({ children, onSwitchToWeb, showAppLayout = true
   // Command palette state
   const [isPaletteOpen, setIsPaletteOpen] = useState(false);
 
-  // Synchronize data-theme attribute on root element
-  useEffect(() => {
+  // Publish the selected theme before the next paint.
+  useLayoutEffect(() => {
     document.documentElement.dataset.theme = isDark ? 'dark' : 'light';
     try {
       localStorage.setItem('intab.theme', isDark ? 'dark' : 'light');
@@ -194,6 +202,22 @@ export default function AppShell({ children, onSwitchToWeb, showAppLayout = true
   const viewer = useContext(ViewerContext);
   const isViewerLoading = viewer?.isLoading ?? false;
   const isFullScreenOverlay = isViewerLoading || isProcessingActive;
+
+  useLayoutEffect(() => {
+    const bridge = window.NativeIntent;
+    if (!isAndroid || !bridge?.setSystemBarTheme) return;
+
+    const syncBars = () => {
+      const header = document.querySelector('.app > .hdr');
+      const nav = document.querySelector<HTMLElement>('.app > .vt');
+      const top = surfaceRgb(header ?? document.body);
+      const bottom = surfaceRgb(nav?.offsetHeight ? nav : document.body);
+      bridge.setSystemBarTheme?.(isDark, top, bottom);
+    };
+    syncBars();
+    window.addEventListener('resize', syncBars);
+    return () => window.removeEventListener('resize', syncBars);
+  }, [isAndroid, isDark, showAppLayout, isFullScreenOverlay]);
 
   // Derive page title for breadcrumb
   let subTitle: string | undefined;

@@ -546,3 +546,77 @@ test('app header and Open PDF switch colors with the catalog in the first theme 
     }
   }
 });
+
+test('Open File cards keep a solid edge and highlight the active drop target', async ({ page }) => {
+  for (const path of ['/?platform=android', '/viewer?platform=electron', '/tool/merge?platform=web']) {
+    await page.goto(path);
+    const card = page.locator('.dz');
+    await expect(card).toHaveCSS('border-style', 'solid');
+    const restingColor = await card.evaluate(el => getComputedStyle(el).borderColor);
+    await card.dispatchEvent('dragover');
+    await expect(card).not.toHaveCSS('border-color', restingColor);
+    await expect(card).toHaveCSS('border-style', 'solid');
+    await card.dispatchEvent('dragleave');
+    await expect(card).toHaveCSS('border-color', restingColor);
+  }
+});
+
+test('staged Add card retains its material, keyboard ring and drop feedback without motion', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.goto('/tool/pdf-to-images');
+  await page.locator('.tool-file-picker input').setInputFiles('e2e/fixtures/sample.pdf');
+  const add = page.getByRole('button', { name: /Add more files/ });
+  await expect(add).toBeVisible();
+  await expect(add).not.toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+  await expect(add).not.toHaveCSS('box-shadow', 'none');
+  await add.focus();
+  await page.keyboard.press('Tab');
+  await page.keyboard.press('Shift+Tab');
+  await expect(add).toBeFocused();
+  await expect(add).toHaveCSS('outline-style', 'solid');
+  const box = await add.boundingBox();
+  await add.dispatchEvent('dragover');
+  await expect(add).toHaveCSS('border-style', 'solid');
+  expect(await add.evaluate(el => getComputedStyle(el, '::before').opacity)).toBe('0.09');
+  expect(await add.evaluate(el => el.getAnimations().length)).toBe(0);
+  await add.dispatchEvent('dragleave');
+  await expect(add).toHaveCSS('border-style', 'dashed');
+  expect(await add.boundingBox()).toEqual(box);
+});
+
+test.describe('Android staged file selection', () => {
+  test.use({ hasTouch: true, viewport: { width: 390, height: 844 } });
+
+  test('dismissing the picker clears touch feedback even if Chromium retains hover', async ({ page }) => {
+    await page.goto('/tool/merge?platform=android');
+    await page.locator('.tool-file-picker input').setInputFiles('e2e/fixtures/sample.pdf');
+    const add = page.locator('.dz.add');
+    const material = () => add.evaluate(el => {
+      const style = getComputedStyle(el);
+      return [style.backgroundColor, style.borderColor, style.color, getComputedStyle(el, '::before').opacity];
+    });
+    const rest = await material();
+    const chooser = page.waitForEvent('filechooser');
+    await add.tap();
+    await (await chooser).setFiles([]);
+    await expect.poll(material).toEqual(rest);
+    await expect(page.locator('.fi')).toHaveCount(1);
+  });
+});
+
+test('Protect recesses valid inputs and preserves the password mismatch state', async ({ page }) => {
+  await page.goto('/tool/protect');
+  await page.locator('.tool-file-picker input').setInputFiles('e2e/fixtures/sample.pdf');
+  const fields = page.locator('.password-input-control');
+  await expect(fields).toHaveCount(2);
+  await expect(fields.first()).toHaveCSS('box-shadow', /inset/);
+  await fields.first().fill('example');
+  await fields.last().fill('different');
+  await expect(fields.last()).toHaveAttribute('aria-invalid', 'true');
+  await expect(fields.last()).toHaveCSS('box-shadow', 'none');
+  await fields.last().fill('example');
+  await expect(fields.last()).toHaveCSS('box-shadow', /inset/);
+  await page.getByRole('button', { name: 'Show confirm password' }).click();
+  await expect(fields.last()).toHaveAttribute('type', 'text');
+  await expect(fields.last()).toHaveCSS('box-shadow', /inset/);
+});

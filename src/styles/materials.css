@@ -103,6 +103,93 @@
       radial-gradient(ellipse at 50% 25%, color-mix(in srgb, var(--tool-ink) 8%, transparent), transparent 66%),
       linear-gradient(165deg, var(--material-light), transparent 70%);
   }
+  /* Staged file additions sit just below the selected file. Keep the lighting
+     fixed while the tint responds to pointer input. */
+  .tp-staged .dz.add {
+    --add-fill: color-mix(in srgb, var(--accent-soft) 76%, var(--surface));
+    --add-light: linear-gradient(165deg, var(--material-rim) -38%, transparent 56%, var(--material-under));
+    --add-edge: color-mix(in srgb, var(--accent) 31%, var(--border));
+    --add-plate: color-mix(in srgb, var(--surface) 86%, var(--accent-soft));
+    --add-hint: color-mix(in srgb, var(--text-muted) 84%, var(--text));
+    --add-depth:
+      inset 0 1px var(--material-rim), inset 0 -1px var(--material-under), 0 2px 3px -1px var(--material-near),
+      0 5px 12px -6px var(--material-far);
+    position: relative;
+    background: var(--add-light), var(--add-fill);
+    border-color: var(--add-edge);
+    color: color-mix(in srgb, var(--text) 78%, var(--accent));
+    box-shadow: var(--add-depth);
+    transition: none;
+  }
+  :root[data-theme="dark"] .tp-staged .dz.add {
+    --add-fill: color-mix(in srgb, var(--button) 11%, var(--surface));
+    --add-light: linear-gradient(163deg, var(--material-rim), transparent 70%, var(--material-shade));
+    --add-edge: color-mix(in srgb, var(--accent) 35%, var(--border));
+    --add-plate: color-mix(in srgb, var(--accent) 14%, var(--surface-2));
+    --add-hint: color-mix(in srgb, var(--text-muted) 76%, var(--text));
+  }
+  .dz.add small {
+    color: var(--add-hint);
+  }
+  .dz.add :is(.di, .go) {
+    background: linear-gradient(var(--material-light), var(--material-shade)), var(--add-plate);
+    box-shadow: inset 0 0 0 1px var(--material-accent-edge), var(--material-lip);
+    color: var(--accent);
+  }
+  .dz.add .di u {
+    border-color: var(--add-plate);
+  }
+  .dz.add::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    border-radius: inherit;
+    background: var(--button);
+    opacity: 0;
+  }
+  .dz.add :is(.dt, .go) {
+    position: relative;
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    .dz.add::before {
+      transition: opacity 150ms cubic-bezier(0.2, 0, 0, 1);
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    /* Override the global 1ms fallback so even the first drag frame is static. */
+    .dz.add, .dz.add::before, .dz.add * {
+      transition: none !important;
+    }
+  }
+  @media (hover: hover) and (pointer: fine) {
+    .tp-staged .dz.add:hover {
+      border-color: color-mix(in srgb, var(--accent) 73%, var(--border));
+    }
+    .dz.add:hover::before { opacity: 0.055; }
+    .dz.add:hover .go { background: var(--surface); }
+  }
+  .tp-staged .dz.add:is(:focus-visible, :active, .drag) {
+    border-color: var(--accent);
+  }
+  .dz.add:active::before {
+    opacity: 0.115;
+    transition-duration: 0s;
+  }
+  .dz.add:active .go {
+    background: var(--add-plate);
+    box-shadow: var(--material-well);
+  }
+  .dz.add.drag {
+    border-style: solid;
+    box-shadow: 0 0 0 3px var(--material-accent-edge), var(--add-depth);
+  }
+  .dz.add.drag::before { opacity: 0.09; }
+  .dz.add.drag .go {
+    background: var(--button);
+    color: white;
+    box-shadow: var(--material-lip);
+  }
   :root .app .si.on {
     box-shadow: inset 0 0 0 1px var(--material-accent-edge);
     background-image: var(--material-skin);
@@ -115,6 +202,14 @@
   /* Inputs are lower than switches. Selected segments retain their own perimeter. */
   :root .app :is(.hs, .wsb, .segmented-control:not(.segmented-cards)):not(:focus-visible) {
     box-shadow: var(--material-well);
+  }
+  .tp .card .password-input-control:not(:disabled, [aria-invalid="true"]) {
+    --password-fill: var(--material-well-color);
+    --password-transition: none;
+    box-shadow: var(--material-well);
+  }
+  .tp .card .password-input-control::placeholder {
+    color: var(--text-muted);
   }
   :root .app .card :is(textarea, .output-filename-box):not(:disabled, [aria-invalid="true"]) {
     background-color: var(--material-well-color);
@@ -151,7 +246,7 @@
   }
   :root
     .app
-    :is(.sbo, .cta:not(.o), .btn-primary, .btn-danger, .dz .go):not(:hover, :disabled, :active):not(.o) {
+    :is(.sbo, .cta:not(.o), .btn-primary, .btn-danger, .dz:where(:not(.add)) .go):not(:hover, :disabled, :active):not(.o) {
     background-image: var(--material-shine);
     box-shadow: var(--material-action);
   }

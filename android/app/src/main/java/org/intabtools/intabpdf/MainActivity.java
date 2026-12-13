@@ -2,7 +2,9 @@ package org.intabtools.intabpdf;
 
 import android.content.Intent;
 import android.content.res.Configuration;
+import android.graphics.Color;
 import android.net.Uri;
+import android.os.Build;
 import android.os.Bundle;
 import android.util.Log;
 import android.graphics.Rect;
@@ -10,6 +12,7 @@ import android.view.ActionMode;
 import android.view.Menu;
 import android.view.MenuItem;
 import android.view.View;
+import android.view.ViewTreeObserver;
 import android.webkit.JavascriptInterface;
 import android.webkit.RenderProcessGoneDetail;
 import android.webkit.WebView;
@@ -46,6 +49,13 @@ public class MainActivity extends BridgeActivity {
     private ActionMode wrappedActionMode = null;
     private WebViewListener startupWebViewListener = null;
     private Runnable pendingSplashBarSync = null;
+    // React owns the selected theme. Cache it only for this activity, including
+    // updates received while the launch screen is still covering the WebView.
+    private boolean hasAppTheme;
+    private boolean appDark;
+    private int headerColor;
+    private int navigationColor;
+    private ThemePaint pendingThemePaint;
 
     public static NativePdfLaunchCoordinator getLaunchCoordinator() {
         return LAUNCH_COORDINATOR;
@@ -116,7 +126,7 @@ public class MainActivity extends BridgeActivity {
             return;
         }
         int splashBgColor = ContextCompat.getColor(this, org.intabtools.intabpdf.R.color.splash_background);
-        applySystemBarAppearance(splashBgColor, !isSystemNightMode());
+        applySystemBarAppearance(splashBgColor, splashBgColor, !isSystemNightMode());
     }
 
     private void releaseSplashScreen() {
@@ -126,9 +136,17 @@ public class MainActivity extends BridgeActivity {
             getWindow().getDecorView().removeCallbacks(pendingSplashBarSync);
             pendingSplashBarSync = null;
         }
-        if (!isFinishing() && !isDestroyed()) {
-            int bgColor = ContextCompat.getColor(this, org.intabtools.intabpdf.R.color.app_background);
-            applySystemBarAppearance(bgColor, !isSystemNightMode());
+        applyAppSystemBars();
+    }
+
+    private void applyAppSystemBars() {
+        if (!isWebUiReady || isFinishing() || isDestroyed()) return;
+        if (hasAppTheme) {
+            applySystemBarAppearance(headerColor, navigationColor, !appDark);
+        } else {
+            // The WebView error path can release the splash without mounting React.
+            int background = ContextCompat.getColor(this, R.color.app_background);
+            applySystemBarAppearance(background, background, !isSystemNightMode());
         }
     }
 
@@ -137,10 +155,16 @@ public class MainActivity extends BridgeActivity {
             == Configuration.UI_MODE_NIGHT_YES;
     }
 
-    private void applySystemBarAppearance(int barColor, boolean lightBars) {
-        getWindow().getDecorView().setBackgroundColor(barColor);
-        getWindow().setStatusBarColor(barColor);
-        getWindow().setNavigationBarColor(barColor);
+    @SuppressWarnings("deprecation")
+    private void applySystemBarAppearance(int top, int bottom, boolean lightBars) {
+        // Capacitor owns the decor insets. On edge-to-edge Android the transparent
+        // status bar shows this backing directly. Never add another inset listener.
+        getWindow().getDecorView().setBackgroundColor(top);
+        if (Build.VERSION.SDK_INT < 35) {
+            getWindow().setStatusBarColor(top);
+        }
+        // Still used for three-button navigation. API 24–25 only have white icons.
+        getWindow().setNavigationBarColor(Build.VERSION.SDK_INT < 26 ? Color.BLACK : bottom);
         WindowInsetsControllerCompat controller = WindowCompat.getInsetsController(
             getWindow(), getWindow().getDecorView()
         );
@@ -178,9 +202,15 @@ public class MainActivity extends BridgeActivity {
         if (!isWebUiReady) {
             reapplySplashSystemBarAppearanceIfActive();
         } else {
-            int bgColor = ContextCompat.getColor(this, org.intabtools.intabpdf.R.color.app_background);
-            applySystemBarAppearance(bgColor, !isSystemNightMode());
+            // Capacitor reapplies its defaults in super.onConfigurationChanged.
+            applyAppSystemBars();
         }
+    }
+
+    @Override
+    public void onResume() {
+        super.onResume();
+        applyAppSystemBars();
     }
 
     private void setupStartupListeners() {
@@ -416,6 +446,7 @@ public class MainActivity extends BridgeActivity {
 
     @Override
     public void onDestroy() {
+        if (pendingThemePaint != null) pendingThemePaint.detach();
         isPdfSelectionActive = false;
         activeWebViewActionMode = null;
         activeWebViewActionCallback = null;
@@ -433,7 +464,63 @@ public class MainActivity extends BridgeActivity {
         return isWebUiReady;
     }
 
+    // Publish a live theme change in one draw. The bridge arrives before the
+    // WebView repaints, but the new web frame can precede its ready callback.
+    private class ThemePaint extends WebView.VisualStateCallback implements ViewTreeObserver.OnPreDrawListener {
+        private final WebView webView = getBridge().getWebView();
+        private int skippedDraws;
+
+        void start() {
+            webView.getViewTreeObserver().addOnPreDrawListener(this);
+            webView.postVisualStateCallback(0L, this);
+        }
+
+        void detach() {
+            webView.getViewTreeObserver().removeOnPreDrawListener(this);
+            pendingThemePaint = null;
+        }
+
+        @Override
+        public boolean onPreDraw() {
+            // Fail open if the renderer stops responding.
+            if (++skippedDraws < 6) return false;
+            onComplete(0L);
+            return true;
+        }
+
+        @Override
+        public void onComplete(long requestId) {
+            if (pendingThemePaint != this) return;
+            detach();
+            applyAppSystemBars();
+        }
+    }
+
     public class NativeIntentBridge {
+
+        @JavascriptInterface
+        public void setSystemBarTheme(boolean dark, int topRgb, int bottomRgb) {
+            if (topRgb < 0 || topRgb > 0xffffff || bottomRgb < 0 || bottomRgb > 0xffffff) return;
+            runOnUiThread(() -> {
+                if (isFinishing() || isDestroyed()) return;
+                int top = Color.BLACK | topRgb;
+                int bottom = Color.BLACK | bottomRgb;
+                if (hasAppTheme && appDark == dark && headerColor == top && navigationColor == bottom) return;
+                boolean switching = hasAppTheme && appDark != dark;
+                appDark = dark;
+                headerColor = top;
+                navigationColor = bottom;
+                hasAppTheme = true;
+                if (!isWebUiReady) return; // Splash release owns the first draw.
+                if (switching) {
+                    if (pendingThemePaint != null) pendingThemePaint.detach();
+                    pendingThemePaint = new ThemePaint();
+                    pendingThemePaint.start();
+                } else if (pendingThemePaint == null) {
+                    applyAppSystemBars();
+                }
+            });
+        }
 
         @JavascriptInterface
         public void notifyInitialUiReady() {

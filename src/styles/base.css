@@ -768,7 +768,7 @@ textarea,
   }
 }
 
-/* Home Page UI */
+/* Home, empty Viewer and initial tool pickers share the same edge. */
 .dz {
   display: flex;
   align-items: center;
@@ -776,7 +776,7 @@ textarea,
   width: 100%;
   margin-top: 8px;
   padding: 16px;
-  border: 1.5px dashed var(--border);
+  border: 1.5px solid var(--border);
   border-radius: 14px;
   background: var(--surface);
   color: var(--text);
@@ -3782,7 +3782,7 @@ svg[data-tool-tone] {
   text-align: center;
   border-radius: 18px;
   background: var(--dz-bg);
-  border: 1.5px dashed var(--dz-border-color);
+  border-color: var(--dz-border-color);
   box-shadow: var(--dz-shadow);
   transition: background-color 0.16s ease, border-color 0.16s ease, box-shadow 0.16s ease;
 }
@@ -3803,7 +3803,6 @@ html:not([data-platform="android"]) .app:not(.web) .dz.tool-file-picker.drag,
   --dz-bg: color-mix(in srgb, var(--tool-surface) 60%, var(--surface));
   --dz-border-color: var(--tool-ink);
   --dz-shadow: 0 0 0 3px color-mix(in srgb, var(--tool-ink) 18%, transparent), var(--shadow-sm);
-  border-style: solid;
   outline: none;
 }
 
