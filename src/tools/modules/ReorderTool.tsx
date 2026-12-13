@@ -51,7 +51,7 @@ export default function ReorderTool({
         },
         (err: unknown) => {
           if (!active) return;
-          setPageError(err instanceof Error ? err.message : 'Failed to inspect PDF');
+          setPageError(`${file.name} — ${err instanceof Error ? err.message : 'Failed to inspect PDF'}`);
           setPageCount(null);
           setPageOrder([]);
         }

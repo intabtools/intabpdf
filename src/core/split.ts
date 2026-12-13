@@ -171,11 +171,13 @@ export function parsePageRanges(input: string, totalPages: number): ParsedRanges
 export async function getPdfPageCount(buffer: Uint8Array): Promise<number> {
   try {
     const doc = await PDFDocument.load(buffer, { ignoreEncryption: false });
-    return doc.getPageCount();
+    const count = doc.getPageCount();
+    if (!count || count !== doc.catalog.Pages().Count().asNumber()) throw new Error('Invalid page tree');
+    return count;
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
     if (msg.toLowerCase().includes('encrypt') || msg.toLowerCase().includes('password')) {
-      throw new Error('This PDF is password-protected or encrypted. Please unlock it before splitting.', { cause: err });
+      throw new Error('This PDF is password-protected or encrypted. Please unlock it before processing.', { cause: err });
     }
     throw new Error('Failed to read PDF document. The file may be corrupt or invalid.', { cause: err });
   }
@@ -204,7 +206,7 @@ export async function splitPdfPages(
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
     if (msg.toLowerCase().includes('encrypt') || msg.toLowerCase().includes('password')) {
-      throw new Error('This PDF is password-protected or encrypted. Please unlock it before splitting.', { cause: err });
+      throw new Error('This PDF is password-protected or encrypted. Please unlock it before processing.', { cause: err });
     }
     throw new Error('Failed to load PDF document. The file may be corrupt or invalid.', { cause: err });
   }

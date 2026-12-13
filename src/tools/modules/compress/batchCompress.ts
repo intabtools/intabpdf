@@ -2,6 +2,7 @@
 import type { CompressionPreset } from '../../../core/compress';
 import { pdfProcessingService } from '../../../core/worker/service';
 import { createZip, type ZipEntry } from '../../../core/zip';
+import { batchFailure } from '../../batchOperation';
 import { getCleanBaseName } from '../../filename';
 import type { LoadingProgress } from '../../../components/loadingOperations';
 import type { StagedFile } from '../../types';
@@ -118,10 +119,7 @@ export async function executeBatchCompression(
   }
 
   if (zipEntries.length === 0) {
-    const sampleReason = failures[0]?.reason ? `: ${failures[0].reason}` : '';
-    throw new Error(
-      `All ${stagedFiles.length} files failed to compress${sampleReason}`
-    );
+    throw batchFailure('compress', failures);
   }
 
   callbacks?.onExtraStateChange?.('batchStats', {

@@ -5,7 +5,7 @@ import { AlertCircle, CheckCircle2, Info, RotateCw } from 'lucide-react';
 import OutputFilenameInput from '../../components/OutputFilenameInput';
 import type { ToolComponentProps } from '../types';
 import { parseRotatePageInput } from '../../core/rotate';
-import { getPdfPageCount } from '../../core/split';
+import { parseImagePageSelection } from './pdfToImages/pageSelection';
 import { useEditablePdfs } from './useEditablePdfs';
 import { pdfProcessingService } from '../../core/worker/service';
 import { executeBatchOperation } from '../batchOperation';
@@ -24,7 +24,7 @@ export default function RotateTool({
   defaultBaseName,
   outputExtension,
 }: ToolComponentProps): ReactNode {
-  const { files: stagedFiles, ready, controls, pageCount } = useEditablePdfs(originals);
+  const { files: stagedFiles, ready, controls, pageCount, pageCounts } = useEditablePdfs(originals);
   const [pagesInput, setPagesInput] = useState('');
 
   const allPages = optionsState['all-pages'] ?? true;
@@ -37,14 +37,19 @@ export default function RotateTool({
     });
   };
 
+  const batch = stagedFiles.length > 1;
   const validation = useMemo(() => {
     if (allPages || pageCount === null) return null;
+    if (batch && pagesInput.trim() && pagesInput.trim().toLowerCase() !== 'all') {
+      const { error } = parseImagePageSelection(pagesInput, null);
+      return { error, indices: [], pageNumbers: [] };
+    }
     return parseRotatePageInput(pagesInput, pageCount);
-  }, [allPages, pagesInput, pageCount]);
+  }, [allPages, pagesInput, pageCount, batch]);
 
   const isSelectionValid =
     allPages ||
-    (Boolean(validation) && !validation?.error && (validation?.indices.length ?? 0) > 0);
+    (Boolean(validation) && !validation?.error && (batch || (validation?.indices.length ?? 0) > 0));
 
   const canExecute =
     ready &&
@@ -78,10 +83,10 @@ export default function RotateTool({
         updateProgress,
         onExtraStateChange,
         signal,
-        processFile: async (curFile) => {
+        processFile: async (curFile, index) => {
           let pageIndices: number[] | undefined;
           if (!allPages) {
-            const docPageCount = await getPdfPageCount(curFile.bytes);
+            const docPageCount = pageCounts[index];
             const parsed = parseRotatePageInput(pagesInput, docPageCount);
             if (parsed.error) {
               throw new Error(parsed.error);
@@ -190,7 +195,7 @@ export default function RotateTool({
           <span style={{ width: '100%', minWidth: 0 }}>
             Pages or ranges to rotate
             <small style={{ minWidth: 0, wordBreak: 'break-word' }}>
-              {pageCount !== null
+              {!batch && pageCount !== null
                 ? `Document has ${pageCount} ${pageCount === 1 ? 'page' : 'pages'}. Enter page numbers or ranges (e.g. 1-3, 5)`
                 : 'Enter page numbers or ranges (e.g. 1-3, 5)'}
             </small>
@@ -270,7 +275,7 @@ export default function RotateTool({
                 >
                   <Info size={14} style={{ marginTop: '2px', flexShrink: 0 }} />
                   <span style={{ minWidth: 0, wordBreak: 'break-word' }}>
-                    Enter page numbers or ranges like 1-3, 5 to select specific pages.
+                    {batch ? 'Page limits are checked separately for each file.' : 'Enter page numbers or ranges like 1-3, 5 to select specific pages.'}
                   </span>
                 </div>
               )}

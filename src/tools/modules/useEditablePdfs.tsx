@@ -40,8 +40,11 @@ export function useEditablePdfs(staged: StagedFile[]) {
     const check = checks.get(file);
     return check && 'pages' in check && (!check.encrypted || check.workingCopy);
   });
-  const first = checks.get(staged[0]);
-  const pageCount = first && 'pages' in first ? first.pages : null;
+  const pageCounts = staged.map(file => {
+    const check = checks.get(file);
+    return check && 'pages' in check ? check.pages : 0;
+  });
+  const pageCount = pageCounts[0] || null;
   const protectedFiles = [...checks.values()].some(check => 'encrypted' in check && check.encrypted);
   const controls = ready && !protectedFiles ? null : (
     <div style={{ display: 'grid', gap: '12px', gridTemplateColumns: 'minmax(0, 1fr)', marginBottom: '12px' }}>
@@ -73,5 +76,5 @@ export function useEditablePdfs(staged: StagedFile[]) {
       })}
     </div>
   );
-  return { files, ready, pageCount, controls };
+  return { files, ready, pageCount, pageCounts, controls };
 }

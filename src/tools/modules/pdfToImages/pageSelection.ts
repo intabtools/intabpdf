@@ -16,14 +16,16 @@ export interface PageSelectionResult {
  */
 export function parseImagePageSelection(
   input: string,
-  totalPages: number
+  totalPages: number | null
 ): PageSelectionResult {
   const trimmed = input.trim();
-  if (totalPages < 1) {
+  // A batch has no shared upper bound. Check syntax without expanding unbounded ranges.
+  if (totalPages !== null && totalPages < 1) {
     return { pages: [], error: 'The document contains no valid pages.' };
   }
 
   if (!trimmed || trimmed.toLowerCase() === 'all') {
+    if (totalPages === null) return { pages: [] };
     const pages: number[] = [];
     for (let i = 1; i <= totalPages; i++) {
       pages.push(i);
@@ -72,6 +74,8 @@ export function parseImagePageSelection(
         };
       }
 
+      if (!Number.isSafeInteger(end)) return { pages: [], error: 'Page number is too large.' };
+      if (totalPages === null) continue;
       if (end > totalPages) {
         return {
           pages: [],
@@ -98,6 +102,8 @@ export function parseImagePageSelection(
         };
       }
 
+      if (!Number.isSafeInteger(pageNum)) return { pages: [], error: 'Page number is too large.' };
+      if (totalPages === null) continue;
       if (pageNum > totalPages) {
         return {
           pages: [],
@@ -110,7 +116,7 @@ export function parseImagePageSelection(
   }
 
   const sortedPages = Array.from(pageSet).sort((a, b) => a - b);
-  if (sortedPages.length === 0) {
+  if (totalPages !== null && sortedPages.length === 0) {
     return { pages: [], error: 'No valid pages selected.' };
   }
 

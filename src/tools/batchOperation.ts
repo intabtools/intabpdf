@@ -28,6 +28,11 @@ export interface BatchStats {
   failures: { fileName: string; reason: string }[];
 }
 
+export function batchFailure(action: string, failures: BatchStats['failures']) {
+  const reasons = failures.map(f => `${f.fileName} — ${f.reason}`).join(' • ');
+  return new Error(`All ${failures.length} files failed to ${action}. ${reasons}`);
+}
+
 export interface BatchOperationOptions {
   actionVerb: string;
   stagedFiles: StagedFile[];
@@ -100,6 +105,7 @@ export async function executeBatchOperation({
 
       const items = Array.isArray(result) ? result : [result];
 
+      if (!items.length) throw new Error('No output was produced.');
       if (zipEntries.length + items.length > MAX_ZIP32_ENTRY_COUNT) {
         throw new BatchLimitError(
           `Batch output exceeded maximum ZIP entry count (${MAX_ZIP32_ENTRY_COUNT} entries). Split the operation into smaller batches.`
@@ -155,10 +161,7 @@ export async function executeBatchOperation({
   }
 
   if (zipEntries.length === 0) {
-    const sampleReason = failures[0]?.reason ? `: ${failures[0].reason}` : '';
-    throw new Error(
-      `All ${stagedFiles.length} files failed to process${sampleReason}`
-    );
+    throw batchFailure('process', failures);
   }
 
   const batchStats: BatchStats = {

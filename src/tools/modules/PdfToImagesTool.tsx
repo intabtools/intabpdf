@@ -28,7 +28,7 @@ export default function PdfToImagesTool({
   onOutputBaseNameChange,
   defaultBaseName,
 }: ToolComponentProps): ReactNode {
-  const file = stagedFiles[0];
+  const file = stagedFiles.length === 1 ? stagedFiles[0] : undefined;
   const isMultiFile = stagedFiles.length > 1;
   const { showToast } = useToast();
 
@@ -56,7 +56,7 @@ export default function PdfToImagesTool({
         (err: unknown) => {
           if (!active) return;
           setPageCount(null);
-          setPageError(err instanceof Error ? err.message : 'Failed to inspect PDF');
+          setPageError(`${file.name} — ${err instanceof Error ? err.message : 'Failed to inspect PDF'}`);
         }
       );
     }
@@ -71,6 +71,7 @@ export default function PdfToImagesTool({
 
   // Compute selected pages based on mode and input
   const selectionValidation = useMemo(() => {
+    if (isMultiFile && pageSelectionMode === 'range') return parseImagePageSelection(rangeInput, null);
     if (effectivePageCount === null) return { pages: [] };
     if (pageSelectionMode === 'all') {
       const allPages: number[] = [];
@@ -78,7 +79,7 @@ export default function PdfToImagesTool({
       return { pages: allPages };
     }
     return parseImagePageSelection(rangeInput, effectivePageCount);
-  }, [pageSelectionMode, rangeInput, effectivePageCount]);
+  }, [pageSelectionMode, rangeInput, effectivePageCount, isMultiFile]);
 
   const selectedPagesCount = selectionValidation.pages.length;
   const isSinglePage = !isMultiFile && selectedPagesCount === 1;
@@ -94,13 +95,13 @@ export default function PdfToImagesTool({
   const handleRun = async () => {
     if (stagedFiles.length === 0 || isProcessing) return;
     if (!isMultiFile && (!file || effectivePageCount === null)) return;
-    if (pageSelectionMode === 'range' && (selectionValidation.error || selectedPagesCount === 0)) {
+    if (isInvalid) {
       return;
     }
 
     await onExecute(async (signal, updateMessage, updateProgress) => {
       try {
-        if (!isMultiFile) {
+        if (file) {
           const result = await renderPdfToImages(file.bytes, {
             format,
             scale,
@@ -152,7 +153,7 @@ export default function PdfToImagesTool({
       } catch (err: unknown) {
         if (
           signal.aborted ||
-          (err instanceof Error && err.message.toLowerCase().includes('cancel'))
+          (err instanceof Error && (err.name === 'AbortError' || err.message === 'Conversion cancelled'))
         ) {
           showToast('Conversion cancelled');
         } else {
@@ -165,7 +166,7 @@ export default function PdfToImagesTool({
 
   const isInvalid = Boolean(
     pageSelectionMode === 'range' &&
-      (selectionValidation.error || rangeInput.trim().length === 0 || selectedPagesCount === 0)
+      (selectionValidation.error || rangeInput.trim().length === 0 || (!isMultiFile && selectedPagesCount === 0))
   );
 
   return (
