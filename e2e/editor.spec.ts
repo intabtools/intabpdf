@@ -12,7 +12,7 @@ async function start(page:Page){
   await page.goto('/editor')
   await page.locator('.ed input[type=file]').setInputFiles({name:'fixture.pdf',mimeType:'application/pdf',buffer:Buffer.from(await d.save())})
   await page.getByLabel('Page',{exact:true}).selectOption('1')
-  await page.getByRole('button',{name:'Add rectangle'}).click()
+  await page.getByRole('button',{name:'Add rectangle'}).first().click()
 }
 async function download(page:Page,plain=false){
   const event=page.waitForEvent('download')
@@ -21,7 +21,7 @@ async function download(page:Page,plain=false){
 }
 test('reopens saved rectangles, plain copy and final deletion in clean contexts',async({browser,page})=>{
   await start(page)
-  await page.getByText('Add rectangle').click()
+  await page.getByRole('button',{name:'Add rectangle'}).first().click()
   await page.getByLabel('X (pt)').fill('140')
   await page.getByText('Apply').click()
   await page.locator('.ed-paper svg').press('ArrowRight')
@@ -35,7 +35,7 @@ test('reopens saved rectangles, plain copy and final deletion in clean contexts'
     const p=await browser.newPage()
     await p.goto('/editor')
     await p.locator('.ed input[type=file]').setInputFiles(path)
-    await expect(p.locator('.ed-panel button[aria-pressed]')).toHaveCount(count)
+    await expect(p.locator('.ed-layer-item[aria-pressed]')).toHaveCount(count)
     await expect(p.getByLabel('Page',{exact:true})).toHaveValue(count?'1':'0')
     if(count){
       if(count===2){
@@ -44,8 +44,8 @@ test('reopens saved rectangles, plain copy and final deletion in clean contexts'
         const copy=await browser.newPage()
         await copy.goto('/editor')
         await copy.locator('.ed input[type=file]').setInputFiles(await download(p,true))
-        await expect(copy.getByText('Add rectangle')).toBeEnabled()
-        await expect(copy.locator('.ed-panel button[aria-pressed]')).toHaveCount(0)
+        await expect(copy.getByRole('button',{name:'Add rectangle'}).first()).toBeEnabled()
+        await expect(copy.locator('.ed-layer-item[aria-pressed]')).toHaveCount(0)
         await copy.close()
       }
       await p.getByLabel('Delete rectangle').click()
@@ -91,23 +91,23 @@ test('a second touch cancels a drag and a new single touch commits',async({brows
   await touch('touchStart',[{x:x+40,y},{x:x+90,y:y+50}])
   await expect(rect).toHaveAttribute('x','16')
   await touch('touchEnd',[])
-  await expect(page.getByLabel('X (pt)')).toHaveValue('16')
+  await expect(rect).toHaveAttribute('x','16')
   await expect(page.getByLabel('Redo')).toBeDisabled()
   await touch('touchStart',[{x,y}])
   await touch('touchMove',[{x:x+35,y}])
   await touch('touchMove',[{x:x+45,y}])
   await touch('touchEnd',[])
-  await expect(page.getByLabel('X (pt)')).not.toHaveValue('16')
-  const committed=await page.getByLabel('X (pt)').inputValue()
+  await expect(rect).not.toHaveAttribute('x','16')
+  const committed=(await rect.getAttribute('x'))!
   await page.getByLabel('Undo').click()
-  await expect(page.getByLabel('X (pt)')).toHaveValue('16')
+  await expect(rect).toHaveAttribute('x','16')
   await touch('touchStart',[{x,y}])
   await touch('touchMove',[{x:x+30,y:y+30}])
   await expect(rect).not.toHaveAttribute('x','16')
   await touch('touchCancel',[])
   await expect(rect).toHaveAttribute('x','16')
   await page.getByLabel('Redo').click()
-  await expect(page.getByLabel('X (pt)')).toHaveValue(committed)
+  await expect(rect).toHaveAttribute('x',committed)
   await page.getByLabel('Undo').click()
   await touch('touchStart',[{x,y}])
   await touch('touchMove',[{x:x+40,y:y+20}])
@@ -124,8 +124,8 @@ test('blank touch scrolls the zoomed page without moving a rectangle',async({bro
  const page=await browser.newPage({viewport:{width:390,height:844},hasTouch:true,isMobile:true})
  try{
   await start(page)
-  await page.getByLabel('Zoom').selectOption('2')
-  await expect(page.getByText('Add rectangle')).toBeEnabled()
+  await page.getByLabel('Zoom',{exact:true}).selectOption('2')
+  await expect(page.getByRole('button',{name:'Add rectangle'}).first()).toBeEnabled()
   const viewport=page.locator('.ed-viewport')
   const box=(await viewport.boundingBox())!
   const cdp=await page.context().newCDPSession(page)
@@ -160,10 +160,10 @@ test('tap without drag keeps history clean, and file-read failures name the file
  await expect(page.getByText('unreadable-sample.pdf')).toBeVisible()
  await page.evaluate(()=>{(window as Window & {__restoreRead?:()=>void}).__restoreRead?.()})
  await page.getByRole('button',{name:'Try again'}).click()
- await expect(page.getByRole('button',{name:'Add rectangle'})).toBeEnabled()
+ await expect(page.getByRole('button',{name:'Add rectangle'}).first()).toBeEnabled()
 
  // F4: tap on rectangle without movement does not push undo or mark dirty
- await page.getByRole('button',{name:'Add rectangle'}).click()
+ await page.getByRole('button',{name:'Add rectangle'}).first().click()
  const event=page.waitForEvent('download')
  await page.getByRole('button',{name:'Save PDF'}).click()
  const saved=await readFile(await (await event).path())
@@ -187,4 +187,82 @@ test('tap without drag keeps history clean, and file-read failures name the file
  await page.locator('.ed input[type=file]').setInputFiles({name:'foreign-lm.pdf',mimeType:'application/pdf',buffer:Buffer.from(await lmDoc.save())})
  await expect(page.getByText(/existing modification metadata/i)).toBeVisible()
  await expect(page.getByRole('button',{name:'Save PDF'})).toBeDisabled()
+})
+
+test('Phase 2A workspace: panels, thumbnails, pan mode and mobile sheets',async({browser,page})=>{
+ await start(page)
+ // Desktop: collapse left & right panels, switch to Pan mode and back to Select
+ await expect(page.getByRole('list',{name:'Page thumbnails'})).toBeVisible()
+ await page.getByRole('button',{name:'Toggle pages panel'}).click()
+ await expect(page.getByRole('list',{name:'Page thumbnails'})).toHaveCount(0)
+ await page.getByRole('button',{name:'Toggle properties panel'}).click()
+ await expect(page.getByRole('region',{name:'Object properties'})).toHaveCount(0)
+ await page.getByRole('button',{name:'Toggle properties panel'}).click()
+ await expect(page.getByRole('region',{name:'Object properties'})).toBeVisible()
+ await page.getByRole('button',{name:'Pan',exact:true}).click()
+ await expect(page.getByRole('button',{name:'Pan',exact:true})).toHaveAttribute('aria-pressed','true')
+ await page.getByRole('button',{name:'Select',exact:true}).click()
+
+ // Mobile: bottom bar, Properties sheet, Layers sheet, and Pages drawer with Escape close
+ const mob=await browser.newPage({viewport:{width:390,height:844},hasTouch:true,isMobile:true})
+ try{
+  await start(mob)
+  await mob.getByRole('button',{name:'Properties'}).click()
+  await expect(mob.getByLabel('X (pt)')).toBeVisible()
+  await mob.keyboard.press('Escape')
+  await expect(mob.getByLabel('X (pt)')).toHaveCount(0)
+  await mob.getByRole('button',{name:'Layers'}).click()
+  await expect(mob.getByText('Original PDF page')).toBeVisible()
+  await mob.getByRole('button',{name:'Done'}).click()
+  await mob.getByRole('button',{name:'Page thumbnails'}).click()
+  await expect(mob.getByRole('list',{name:'Page thumbnails'})).toBeVisible()
+  await mob.getByRole('button',{name:'Close pages'}).click()
+ }finally{await mob.close()}
+})
+
+test('Phase 2A refinements: contextual hints, filename access, sheet visibility and lock wording',async({browser,page})=>{
+ await start(page)
+ // 1. Pages toggle sits on the left next to the pages panel, before Select
+ const pagesBtn=(await page.getByRole('button',{name:'Toggle pages panel'}).boundingBox())!
+ const selectBtn=(await page.getByRole('button',{name:'Select',exact:true}).boundingBox())!
+ expect(pagesBtn.x).toBeLessThan(selectBtn.x)
+ // 2. Desktop shows keyboard-arrow hint; 6. Lock note & titles explain single-page limit
+ await expect(page.getByText('Drag on canvas or use arrow keys (Shift for 10 pt).')).toBeVisible()
+ await expect(page.getByText('Editing is limited to one page at a time.')).toBeVisible()
+ await expect(page.getByLabel('Page',{exact:true})).toHaveAttribute('title',/Only one page can be edited per session/)
+
+ // Mobile: touch-only hint, full filename popover, bottom-edge + 200% zoom sheet visibility, landscape + keyboard
+ const mob=await browser.newPage({viewport:{width:390,height:844},hasTouch:true,isMobile:true})
+ try{
+  const d=await PDFDocument.create()
+  d.addPage([460,620])
+  await mob.goto('/editor')
+  await mob.locator('.ed input[type=file]').setInputFiles({name:'very-long-quarterly-financial-statement-2026-final.pdf',mimeType:'application/pdf',buffer:Buffer.from(await d.save())})
+  await mob.getByRole('button',{name:'Add rectangle'}).first().click()
+  // 3. Full filename accessible via title button popover
+  await mob.getByRole('button',{name:/Document filename:/}).click()
+  await expect(mob.locator('.ed-filename-popover')).toContainText('very-long-quarterly-financial-statement-2026-final.pdf')
+  await mob.keyboard.press('Escape')
+
+  // 4. Move rectangle near bottom-right at 200% zoom, then open Properties sheet and verify not obscured
+  await mob.getByLabel('Zoom',{exact:true}).selectOption('2')
+  await mob.getByRole('button',{name:'Properties'}).click()
+  await expect(mob.getByText('Drag on canvas to move.')).toBeVisible()
+  await expect(mob.getByText('arrow keys')).toHaveCount(0)
+  await mob.getByLabel('X (pt)').fill('380')
+  await mob.getByLabel('Y (pt)').fill('560')
+  await mob.getByRole('button',{name:'Apply'}).click()
+  await mob.getByRole('button',{name:'Done'}).click()
+  await mob.getByRole('button',{name:'Properties'}).click()
+  await mob.waitForTimeout(200)
+  const rectBox=(await mob.locator('[data-selected-object="true"]').boundingBox())!
+  const sheetBox=(await mob.locator('.ed-sheet').boundingBox())!
+  expect(rectBox.y+rectBox.height).toBeLessThanOrEqual(sheetBox.y)
+
+  // 5. Landscape orientation keeps Properties sheet inputs and Apply button visible & clickable
+  await mob.setViewportSize({width:844,height:390})
+  await mob.getByLabel('X (pt)').focus()
+  await expect(mob.getByLabel('X (pt)')).toBeInViewport()
+  await expect(mob.getByRole('button',{name:'Apply'})).toBeInViewport()
+ }finally{await mob.close()}
 })
