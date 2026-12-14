@@ -14,10 +14,12 @@ import {
   type CompressionMode,
   type TargetPreset,
 } from './compress/compressConfig';
+import ImageOnlySettings from './compress/ImageOnlySettings';
 import TargetSizeSection from './compress/TargetSizeSection';
 import { executeBatchCompression } from './compress/batchCompress';
 
 export default function CompressTool({
+  extraState,
   tool,
   stagedFiles,
   optionsState,
@@ -30,6 +32,7 @@ export default function CompressTool({
   defaultBaseName,
   outputExtension,
 }: ToolComponentProps): ReactNode {
+  const [imageOnly, setImageOnly] = useState(Boolean(extraState?.imageSettings));
   const file = stagedFiles[0];
 
   // Primary mode: 'recommended' | 'smaller' | 'high-quality' | 'target'
@@ -39,13 +42,18 @@ export default function CompressTool({
   useEffect(() => {
     let cancelled = false;
     if (stagedFiles.length > 0) {
-      Promise.all(stagedFiles.map((f) => analyzePdfDocument(f.bytes).catch(() => null)))
-        .then((analyses) => {
-          if (!cancelled) {
-            const anySignatures = analyses.some((a) => a?.hasSignatures);
-            setHasSignatures(anySignatures);
+      // Inspect one source at a time and stop as soon as the warning is needed.
+      void (async () => {
+        for (const f of stagedFiles) {
+          const analysis = await analyzePdfDocument(f.bytes).catch(() => null);
+          if (cancelled) return;
+          if (analysis?.hasSignatures) {
+            setHasSignatures(true);
+            return;
           }
-        });
+        }
+        setHasSignatures(false);
+      })();
     }
     return () => {
       cancelled = true;
@@ -82,6 +90,7 @@ export default function CompressTool({
 
   // Inform parent ToolPage of active target/preset so results card can format accurate metrics
   useEffect(() => {
+    if (imageOnly) return;
     if (mode === 'target') {
       onExtraStateChange?.('targetBytes', targetBytes);
       onExtraStateChange?.('targetLabel', targetLabel);
@@ -93,7 +102,7 @@ export default function CompressTool({
       onExtraStateChange?.('presetName', activePresetCard.name);
       onExtraStateChange?.('strategySummary', activePresetCard.strategySummary);
     }
-  }, [mode, targetBytes, targetLabel, activePresetCard, onExtraStateChange]);
+  }, [imageOnly, mode, targetBytes, targetLabel, activePresetCard, onExtraStateChange]);
 
   const toggleOption = (id: string) => {
     onOptionsChange({
@@ -114,6 +123,10 @@ export default function CompressTool({
       return;
     }
 
+    onExtraStateChange?.('imageResults', undefined);
+    onExtraStateChange?.('imageSettings', undefined);
+    onExtraStateChange?.('batchStats', undefined);
+    onExtraStateChange?.('successfulOriginalBytes', undefined);
     onExtraStateChange?.('targetBytes', mode === 'target' ? targetBytes : undefined);
     onExtraStateChange?.('targetLabel', mode === 'target' ? targetLabel : undefined);
     onExtraStateChange?.(
@@ -185,6 +198,17 @@ export default function CompressTool({
     ? `Compress ${stagedFiles.length} files (${activePresetCard.name})`
     : `Compress PDF (${activePresetCard.name})`;
 
+  const filename = (
+    <div className="opts-filename">
+        <OutputFilenameInput
+          value={outputBaseName ?? ''}
+          onChange={onOutputBaseNameChange ?? (() => {})}
+          placeholder={defaultBaseName ?? 'compressed-document'}
+          extension={outputExtension ?? '.pdf'}
+        />
+      </div>
+  );
+
   return (
     <div className="card opts">
       <div
@@ -229,6 +253,19 @@ export default function CompressTool({
         </NoticeBanner>
       )}
 
+      <div role="group" aria-label="Compression method" className="compress-mode-grid">
+        <button type="button" className="preset-chip" aria-pressed={!imageOnly}
+          disabled={isProcessing} onClick={() => setImageOnly(false)}>Preserve text</button>
+        <button type="button" className="preset-chip" aria-pressed={imageOnly}
+          disabled={isProcessing} onClick={() => setImageOnly(true)}>Image-only (advanced)</button>
+      </div>
+      {imageOnly ? (
+        <ImageOnlySettings
+          key={JSON.stringify(stagedFiles.map(f => f.id))}
+          stagedFiles={stagedFiles} isProcessing={isProcessing} extraState={extraState}
+          onExecute={onExecute} onExtraStateChange={onExtraStateChange}
+        >{filename}</ImageOnlySettings>
+      ) : <>
       {/* Preset & Mode Selection */}
       <div
         role="tablist"
@@ -267,7 +304,9 @@ export default function CompressTool({
           targetValue={targetValue}
           onTargetValueChange={setTargetValue}
           targetUnit={targetUnit}
-          onTargetUnitChange={setTargetUnit}
+          onTargetUnitChange={(unit) => {
+            if (unit === 'KB' || unit === 'MB') setTargetUnit(unit);
+          }}
           targetBytes={targetBytes}
           targetLabel={targetLabel}
           onApplyPreset={handleApplyPreset}
@@ -353,16 +392,7 @@ export default function CompressTool({
         })}
       </div>
 
-      {/* Output filename */}
-      <div className="opts-filename">
-        <OutputFilenameInput
-          value={outputBaseName ?? ''}
-          onChange={onOutputBaseNameChange ?? (() => {})}
-          placeholder={defaultBaseName ?? 'compressed-document'}
-          extension={outputExtension ?? '.pdf'}
-        />
-      </div>
-
+      {filename}
       {/* Primary Action Button */}
       <button
         type="button"
@@ -375,6 +405,7 @@ export default function CompressTool({
         {mode === 'target' ? <Target size={16} style={{ flexShrink: 0 }} /> : <FileDown size={16} style={{ flexShrink: 0 }} />}
         <span style={{ minWidth: 0, textAlign: 'center', lineHeight: 1.3 }}>{actionLabel}</span>
       </button>
+      </>}
     </div>
   );
 }

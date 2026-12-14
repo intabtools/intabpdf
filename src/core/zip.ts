@@ -34,7 +34,11 @@ export function crc32(bytes: Uint8Array): number {
  * Packages multiple byte buffers into a valid, universally compatible ZIP archive.
  * Uses storage method 0 (uncompressed), requiring zero third-party dependencies.
  */
-export function createZip(entries: ZipEntry[]): Uint8Array {
+export function createZip(
+  entries: ZipEntry[],
+  // Stored entries can be previewed directly from the final archive without retaining copies.
+  onEntryOffset?: (index: number, offset: number) => void
+): Uint8Array {
   if (entries.length > MAX_ZIP32_ENTRY_COUNT) {
     throw new Error(
       `ZIP archive exceeds maximum ZIP32 entry count (${MAX_ZIP32_ENTRY_COUNT}).`
@@ -102,6 +106,7 @@ export function createZip(entries: ZipEntry[]): Uint8Array {
   const view = new DataView(out.buffer, out.byteOffset, out.byteLength);
   let pos = 0;
 
+  let entryIndex = 0;
   // 1. Write Local File Headers and Data
   for (const record of fileRecords) {
     record.offset = pos;
@@ -119,6 +124,7 @@ export function createZip(entries: ZipEntry[]): Uint8Array {
     view.setUint16(pos, record.nameBytes.length, true); pos += 2; // name length
     view.setUint16(pos, 0, true); pos += 2;          // extra length
     out.set(record.nameBytes, pos); pos += record.nameBytes.length;
+    onEntryOffset?.(entryIndex++, pos);
     out.set(record.bytes, pos); pos += record.bytes.length;
   }
 

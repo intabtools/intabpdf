@@ -2,6 +2,8 @@
 import { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { Check, Copy, Download, Eye, RefreshCw, Share2, XCircle } from 'lucide-react';
+import ImageOnlyResults from '../../tools/modules/compress/ImageOnlyResults';
+import type { ImageResult } from '../../tools/modules/compress/batchCompress';
 import OutputFilenameInput from '../../components/OutputFilenameInput';
 import NoticeBanner from '../../components/NoticeBanner';
 import { formatBytes } from '../../core/formatBytes';
@@ -48,6 +50,7 @@ export default function ToolResultCard({
   onStartOver,
   onClearFiles,
 }: ToolResultCardProps): ReactNode {
+  const imageResults = extraState.imageResults as ImageResult[] | undefined;
   const batchStats = extraState.batchStats as
     | {
         total: number;
@@ -134,6 +137,10 @@ export default function ToolResultCard({
   let cardTitle = `${tool.name} complete!`;
   if (isTextOutput && wordCount === 0 && (!batchStats || batchStats.total <= 1)) {
     cardTitle = 'No text extracted';
+  } else if (imageResults) {
+    cardTitle = isZipOutput
+      ? `Image-only PDFs · ${imageResults.length} of ${stagedFiles.length} created`
+      : imageResults[0].targetMet ? 'Image-only PDF · Target met' : 'Image-only PDF · Target not reached';
   } else if (tool.id === 'compress') {
     if (batchStats && batchStats.failureCount > 0) {
       cardTitle = `Compressed ${batchStats.successCount} of ${batchStats.total} files`;
@@ -186,7 +193,9 @@ export default function ToolResultCard({
         </NoticeBanner>
       )}
 
-      {tool.id === 'compress' ? (
+      {imageResults ? (
+        <ImageOnlyResults results={imageResults} output={outputBytes} zip={isZipOutput} />
+      ) : tool.id === 'compress' ? (
         <div
           className="meta"
           style={{ display: 'flex', flexDirection: 'column', gap: '8px', marginTop: '6px' }}
