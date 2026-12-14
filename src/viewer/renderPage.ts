@@ -657,6 +657,14 @@ export function renderPageTextLayer(
           container,
           viewport,
         });
+        // PDF.js overwrites the dimensions with round() expressions that older
+        // WebViews accept with var() but discard at computed-value time.
+        if (globalThis.CSS?.supports?.('width', 'round(down, 2px, 1px)') === false) {
+          // The layer rotates via CSS, so size it before rotation as PDF.js does.
+          const swapped = viewport.rotation % 180 !== 0;
+          container.style.width = `${Math.floor(swapped ? viewport.height : viewport.width)}px`;
+          container.style.height = `${Math.floor(swapped ? viewport.width : viewport.height)}px`;
+        }
         await textLayerInstance.render();
         if (!cancelled) {
           const endOfContent = document.createElement('div');
