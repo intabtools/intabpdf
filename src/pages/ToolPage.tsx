@@ -241,18 +241,19 @@ export default function ToolPage(): ReactNode {
       setStatus('done');
     } catch (err) {
       if (departing.current) return;
-      console.error('PDF tool processing failed:', err);
+      // Batch diagnostics include local filenames. Keep them out of logs.
       const isCancelled =
-        err instanceof Error &&
-        (err.name === 'AbortError' ||
-          err.name === 'RenderingCancelledException' ||
-          err.message.toLowerCase().includes('cancel') ||
-          err.message.toLowerCase().includes('aborted'));
+        controller.signal.aborted ||
+        (err instanceof Error && (err.name === 'AbortError' ||
+          err.name === 'RenderingCancelledException' || err.message === 'Conversion cancelled'));
       if (initiatingControl instanceof HTMLElement) {
         returnFocusTarget.current = initiatingControl;
       }
       if (!isCancelled) {
-        setErrorMessage(err instanceof Error ? err.message : 'Processing failed');
+        const reason = err instanceof Error ? err.message : 'Processing failed';
+        const position = tool.id === 'merge' && /^File (\d+) — /.exec(reason);
+        const file = position ? stagedFiles[Number(position[1]) - 1] : undefined;
+        setErrorMessage(file ? `${file.name} — ${reason}` : reason);
       }
       setStatus('idle');
     } finally {
@@ -294,7 +295,7 @@ export default function ToolPage(): ReactNode {
         ? res.displayPath ? `Saved ${savedName} to ${res.displayPath}` : `Saved ${savedName}`
         : `Download started for ${savedName}`);
     } catch (err) {
-      console.error('Failed to save file:', err);
+      console.error('Failed to save file.');
       const message = err instanceof Error && err.message.trim() ? err.message : 'Failed to save file';
       showToast(message);
     } finally {
@@ -342,7 +343,7 @@ export default function ToolPage(): ReactNode {
         showToast(outcome.message);
       }
     } catch (err) {
-      console.error('Failed to share output PDF:', err);
+      console.error('Failed to share output PDF.');
       const message =
         err instanceof Error && err.message.trim() ? err.message : 'Failed to share PDF.';
       showToast(message);

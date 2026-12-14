@@ -1,5 +1,6 @@
 // Pure core operation for removing specified pages from a PDF document.
 import { PDFDocument } from 'pdf-lib';
+import { inspectForm } from './pageCopy';
 import { pruneRemovedPageData } from './remove-page-data';
 
 export interface RemovePagesOptions {
@@ -195,6 +196,7 @@ export async function removePdfPages(
   }
 
   // Keep original identities for destinations, annotations and shared resources.
+  inspectForm(pdfDoc, true);
   const pages = pdfDoc.getPages();
   // Remove from highest index to lowest so page indices do not shift during removal
   const sortedIndices = Array.from(toRemove).sort((a, b) => b - a);

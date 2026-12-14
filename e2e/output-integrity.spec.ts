@@ -138,3 +138,46 @@ test('leaving Merge during a pending read suppresses its late failure and allows
   await page.locator('.dz input').setInputFiles(await pdf('fresh.pdf', 'FRESH'));
   await expect(page.locator('.fi')).toHaveText(/fresh.pdf/);
 });
+
+test('Merge keeps matching field names independent through a subsequent Reorder', async ({ page }) => {
+  const files = [];
+  for (const value of ['One', 'Two']) {
+    const doc = await PDFDocument.create();
+    const field = doc.getForm().createTextField('Project');
+    field.setText(value);
+    field.addToPage(doc.addPage(), { x: 100, y: 400, width: 150, height: 30 });
+    files.push({ name: value + '.pdf', mimeType: 'application/pdf', buffer: Buffer.from(await doc.save()) });
+  }
+  await page.goto('/tool/merge');
+  await page.locator('.dz input').setInputFiles(files);
+  await page.getByRole('button', { name: 'Merge 2 files' }).click();
+  const merged = await savePdf(page, 'projects.pdf');
+  expect(merged.getForm().getFields().map(field => field.getName())).toEqual(['Project', 'Project_2']);
+
+  await page.goto('/tool/reorder');
+  await page.locator('.dz input').setInputFiles(test.info().outputPath('projects.pdf'));
+  await page.getByRole('button', { name: 'Reverse' }).click();
+  await page.getByRole('button', { name: 'Reorder PDF' }).click();
+  const reversed = await savePdf(page, 'reversed.pdf');
+  for (const [i, name] of ['Project_2', 'Project'].entries()) {
+    const field = reversed.getForm().getTextField(name);
+    expect(field.getText()).toBe(['Two', 'One'][i]);
+    expect(field.acroField.getWidgets()[0].P()).toBe(reversed.getPage(i).ref);
+  }
+});
+
+test('Split reports unsupported XFA forms without offering an incomplete archive', async ({ page }) => {
+  const doc = await PDFDocument.create();
+  doc.addPage();
+  doc.addPage();
+  doc.catalog.set(PDFName.of('AcroForm'), doc.context.obj({
+    Fields: [], XFA: doc.context.register(doc.context.stream('<data/>')),
+  }));
+  await page.goto('/tool/split');
+  await page.locator('.dz input').setInputFiles({
+    name: 'xfa.pdf', mimeType: 'application/pdf', buffer: Buffer.from(await doc.save()),
+  });
+  await page.getByRole('button', { name: 'Split into 2 files' }).click();
+  await expect(page.getByRole('alert')).toContainText(/form.*XFA/);
+  await expect(page.locator('.tool-result-actions')).toHaveCount(0);
+});

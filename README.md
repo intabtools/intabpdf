@@ -39,6 +39,16 @@ InTabPDF gives you 13 PDF tools on Web, Windows, Linux, and Android:
 - **View PDFs:** Read documents in the built-in viewer on Desktop and Android (zoom, text search, thumbnails, and distraction-free reading), or open them in your browser's PDF tab on the Web.
 - **Scan documents (Android only):** Capture multi-page scans from your phone camera or gallery, crop and filter pages, and export them as a PDF. You can also save files shared from other apps using **InTabPDF - Save to Device**.
 
+### Choosing a compression method
+
+**Preserve text** is the default. Start here for office documents, searchable PDFs and fine diagrams. Its existing quality presets and target controls keep their original behavior, including 1,024 bytes per KB and 1,048,576 per MB.
+
+**Image-only (advanced)** turns each visible page into a picture in a new PDF. It also works on PDFs exported from office apps. It can help with scans or complex graphics, but a small text PDF may grow considerably. The copy loses searchable and selectable text, interactive fields, live annotations, links, vector sharpness, accessibility structure and digital signatures. The source stays unchanged. Check the copy with **Preview output** before saving, particularly for small print, grayscale and extreme compression.
+
+Under **Color mode**, choose **Color** for photographs or colored markings and **Grayscale** when shades matter but hue does not. **Black & white (1-bit)** can keep printed text and tables sharp at small sizes. It removes every intermediate shade. Faint writing, highlights, stamps, signatures and photographs can lose important detail. Preview the actual output, including small digits and fine lines. Use **Preserve text** for searchable documents, especially compact office exports.
+
+Image-only targets apply to each PDF. Choose a preset or enter a custom value. **50 KB is 50,000 bytes** and **50 KiB is 51,200 bytes**. For a strict upload cap choose **bytes**. If no tested copy fits, the tool reports the smallest complete copy tested. A ZIP may exceed the per-file target. It contains completed copies, including misses, and the results list names any failures. See [compression limits](docs/api-reference.md#image-only-compression).
+
 ---
 
 ## Download and installation
@@ -103,7 +113,7 @@ See [docs/privacy.md](docs/privacy.md) for the full technical privacy rules.
 
 ## Developer setup
 
-You need **[Node.js](https://nodejs.org) 22.12+ (or 24+)**. Building native Android APKs also needs **Java 21** and **Android SDK 36**.
+You need **[Node.js](https://nodejs.org) 22.22.2+ on the Node 22 line (or Node 24.15+ on the Node 24 line)**. Building native Android APKs also needs **Java 21** and **Android SDK 36**.
 
 ```bash
 git clone https://github.com/intabtools/intabpdf.git

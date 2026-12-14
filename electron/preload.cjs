@@ -21,8 +21,8 @@ ipcRenderer.on('open-pdf', (_event, file) => {
   for (const listener of [...listeners]) {
     try {
       listener(file);
-    } catch (error) {
-      console.error('onOpenPdf listener threw:', error);
+    } catch {
+      console.error('onOpenPdf listener threw.');
     }
   }
 });
@@ -35,8 +35,8 @@ ipcRenderer.on('open-pdf-error', (_event, errorData) => {
   for (const listener of [...errorListeners]) {
     try {
       listener(errorData);
-    } catch (error) {
-      console.error('onOpenPdfError listener threw:', error);
+    } catch {
+      console.error('onOpenPdfError listener threw.');
     }
   }
 });
@@ -49,8 +49,8 @@ ipcRenderer.on('open-pdf-start', (_event, startData) => {
   for (const listener of [...startListeners]) {
     try {
       listener(startData);
-    } catch (error) {
-      console.error('onOpenPdfStart listener threw:', error);
+    } catch {
+      console.error('onOpenPdfStart listener threw.');
     }
   }
 });
@@ -59,8 +59,8 @@ ipcRenderer.on('context-select-all', () => {
   for (const listener of [...contextSelectAllListeners]) {
     try {
       listener();
-    } catch (error) {
-      console.error('onContextSelectAll listener threw:', error);
+    } catch {
+      console.error('onContextSelectAll listener threw.');
     }
   }
 });

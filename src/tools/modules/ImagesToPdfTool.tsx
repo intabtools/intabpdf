@@ -140,6 +140,11 @@ export default function ImagesToPdfTool({
           if (signal?.aborted) {
             throw signal.reason || new DOMException('Operation was aborted.', 'AbortError');
           }
+          const imageFailure = (cause: unknown): never => {
+            signal.throwIfAborted();
+            const reason = cause instanceof Error ? cause.message : 'Could not process image.';
+            throw new Error(`${f.name} — ${reason}`, { cause });
+          };
           let bytes = f.bytes;
 
           // Convert WebP to PNG if needed (pdf-lib only embeds PNG/JPEG)
@@ -155,7 +160,7 @@ export default function ImagesToPdfTool({
             bytes[10] === 0x42 &&
             bytes[11] === 0x50
           ) {
-            bytes = await convertWebpToPng(bytes);
+            bytes = await convertWebpToPng(bytes).catch(imageFailure);
           }
 
           const edit = imageEdits[f.id];
@@ -171,7 +176,7 @@ export default function ImagesToPdfTool({
               shrink: shouldShrink,
               maxDimension: 1920,
               quality: 0.92,
-            });
+            }).catch(imageFailure);
             return {
               name: f.name,
               bytes,

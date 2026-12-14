@@ -12,7 +12,7 @@ const ALLOWED_CLIPBOARD_PERMISSIONS = new Set([
 function isAllowedExternalUrl(rawUrl) {
   try {
     const parsed = new URL(rawUrl);
-    if (parsed.protocol !== 'https:') {
+    if (parsed.protocol !== 'https:' || parsed.username || parsed.password || parsed.port) {
       return false;
     }
     if (parsed.hostname === 'github.com') {
@@ -158,8 +158,8 @@ function createOpenPdfExternalUrlHandler({
       );
       const result = await dialog.showMessageBox(currentWin, dialogOptions);
       response = result && typeof result.response === 'number' ? result.response : 0;
-    } catch (err) {
-      logger?.error?.('Failed to show external link confirmation dialog:', err);
+    } catch {
+      logger?.error?.('Failed to show external link confirmation dialog.');
       return { status: 'failed', reason: 'Could not display external link confirmation.' };
     } finally {
       isConfirming = false;
@@ -172,8 +172,8 @@ function createOpenPdfExternalUrlHandler({
     try {
       await shell.openExternal(validation.normalizedUrl);
       return { status: 'opened' };
-    } catch (err) {
-      logger?.error?.('Failed to open PDF external URL:', err);
+    } catch {
+      logger?.error?.('Failed to open PDF external URL.');
       return { status: 'failed', reason: 'Could not open the link in your system browser.' };
     }
   };

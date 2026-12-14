@@ -158,6 +158,23 @@ describe('visible PDF placement', () => {
     await expect(mergePdfs([source], { addPageNumbers: true })).rejects.toThrow(/no visible area/);
   });
 
+  it('uses the full stamp area without a date on a tight rotated crop', async () => {
+    const doc = await PDFDocument.create();
+    const page = doc.addPage();
+    // Exactly 140 × 50 points for the image after rotation and the two-point inset.
+    page.setCropBox(100, 140, 54, 144);
+    page.setRotation(degrees(90));
+    const source = await doc.save();
+    const signed = await signPdf(source, stamp, { addDate: false, dateText: '2026-01-02' });
+    const bounds = changedBounds(render(source)[0], render(signed)[0]);
+    expect(bounds.left).toBe(2);
+    expect(bounds.top).toBe(2);
+    expect(Math.abs(bounds.right - 141)).toBeLessThanOrEqual(1);
+    expect(Math.abs(bounds.bottom - 51)).toBeLessThanOrEqual(1);
+    const text = execFileSync('pdftotext', ['-cropbox', '-', '-'], { input: signed, encoding: 'utf8' });
+    expect(text.trim()).toBe('');
+  });
+
   it('fits a dated signature and a footer on tiny cropped pages', async () => {
     const doc = await PDFDocument.create();
     const page = doc.addPage();

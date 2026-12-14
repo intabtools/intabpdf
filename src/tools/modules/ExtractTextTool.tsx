@@ -54,6 +54,11 @@ export default function ExtractTextTool({
         signal,
         processFile: async (curFile) => {
           const res = await extractTextFromPdf(curFile.bytes, { keepLineBreaks }, signal);
+          if (!res.wordCount) {
+            throw new Error(res.hasImages
+              ? 'No selectable text found. Image-only pages require OCR.'
+              : 'No selectable text found.');
+          }
           totalWordCount += res.wordCount;
           if (res.hasImages) hasAnyImages = true;
 

@@ -43,11 +43,8 @@ class DocumentSavePlugin : Plugin() {
         )
         ioExecutor.execute {
             val report = repository.cleanupStaleStagingFiles()
-            for (diag in report.diagnosticErrors) {
-                Log.w(TAG, diag)
-            }
-            for (diag in repository.getDiagnosticMessages()) {
-                Log.w(TAG, diag)
+            if (report.diagnosticErrors.isNotEmpty() || repository.getDiagnosticMessages().isNotEmpty()) {
+                Log.w(TAG, "Save recovery reported storage issues")
             }
             transferManager.cleanupStaleShareFiles()
         }

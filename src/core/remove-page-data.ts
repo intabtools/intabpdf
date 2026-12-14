@@ -1,5 +1,5 @@
 import {
-  decodePDFRawStream, PDFArray, PDFDict, PDFHexString, PDFName, PDFNumber,
+  AcroButtonFlags, decodePDFRawStream, PDFArray, PDFDict, PDFHexString, PDFName, PDFNumber,
   PDFRawStream, PDFRef, PDFStream, PDFString,
   type PDFDocument, type PDFObject, type PDFPage,
 } from 'pdf-lib';
@@ -291,6 +291,24 @@ function pruneSharedImages(kept: PDFPage[], removed: PDFPage[], excluded: Set<PD
   }
 }
 
+// /Opt entries correspond to widget indices. Removing just one radio button
+// can change the exported value of a surviving selection or leave /V dangling.
+export function checkPartialField(field: PDFDict) {
+  let type: PDFObject | undefined;
+  let flags: number | undefined;
+  const seen = new Set<PDFDict>();
+  let node: PDFDict | undefined = field;
+  while (node && !seen.has(node)) {
+    seen.add(node);
+    type ??= node.lookup(key('FT'));
+    flags ??= node.lookupMaybe(key('Ff'), PDFNumber)?.asNumber();
+    node = node.lookupMaybe(PDFName.Parent, PDFDict);
+  }
+  if (type === key('Btn') && (field.has(key('Opt')) || ((flags ?? 0) & AcroButtonFlags.Radio))) {
+    throw new Error('Cannot safely preserve this form. Keep all pages of a button group together.');
+  }
+}
+
 export function pruneRemovedPageData(doc: PDFDocument, pages: PDFPage[], indices: Set<number>) {
   const kept = pages.filter((_, index) => !indices.has(index));
   const removed = pages.filter((_, index) => indices.has(index));
@@ -317,6 +335,7 @@ export function pruneRemovedPageData(doc: PDFDocument, pages: PDFPage[], indices
 
   // Widgets are also reachable through AcroForm. Remove a parent field only
   // when its last widget or child field went away.
+  const affectedFields = new Set<PDFObject>();
   function exclude(ref: PDFObject) {
     if (excluded.has(ref)) return;
     excluded.add(ref);
@@ -325,6 +344,7 @@ export function pruneRemovedPageData(doc: PDFDocument, pages: PDFPage[], indices
     if (index) parentIndices.add(index.asNumber());
     const parent = item.get(PDFName.Parent);
     if (!parent) return;
+    if (item.lookup(key('Subtype')) === key('Widget')) affectedFields.add(parent);
     const kids = context.lookup(parent, PDFDict).lookupMaybe(key('Kids'), PDFArray);
     if (kids?.asArray().every(kid => excluded.has(kid))) exclude(parent);
   }
@@ -332,6 +352,9 @@ export function pruneRemovedPageData(doc: PDFDocument, pages: PDFPage[], indices
     const index = page.node.lookupMaybe(key('StructParents'), PDFNumber);
     if (index) parentIndices.add(index.asNumber());
     for (const ref of page.node.Annots()?.asArray() ?? []) exclude(ref);
+  }
+  for (const ref of affectedFields) {
+    if (!excluded.has(ref)) checkPartialField(context.lookup(ref, PDFDict));
   }
   for (const page of kept) {
     for (const ref of page.node.Annots()?.asArray() ?? []) {

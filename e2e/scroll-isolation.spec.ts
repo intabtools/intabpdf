@@ -134,20 +134,27 @@ test.describe('Phase 9: Page Scroll Isolation Across WebShell and AppShell', () 
       mimeType: 'application/pdf',
       buffer: pdfBuf,
     });
-    await page.waitForSelector('.tp > .card.opts button.cta', { timeout: 10000 });
+    await expect(page.locator('.tp > .card.opts button.cta')).toBeEnabled();
+    const header = page.locator('header.wh');
+    const nav = header.locator('.wnav');
+    const scroller = page.locator('.wscroll');
     await page.mouse.move(200, 350);
     await page.mouse.wheel(0, 260);
-    await page.waitForTimeout(150);
-    expect(await page.evaluate(() => document.querySelector('.wscroll')!.scrollTop)).toBeGreaterThan(100);
+    await expect(nav).toHaveAttribute('inert', '');
+    await expect(nav).toHaveCSS('opacity', '0');
+    expect(await scroller.evaluate(el => el.scrollTop)).toBeGreaterThan(100);
 
-    // The narrow header reveals its navigation row on upward scroll.
-    await expect(page.locator('header.wh .wnav')).toHaveAttribute('inert', '');
+    // The link's box stays fixed. Removing inert starts the reveal while the header still clips it.
     await page.mouse.wheel(0, -60);
-    await expect(page.locator('header.wh .wnav')).not.toHaveAttribute('inert', '');
-    await page.locator('header.wh a[href="/about"]').click();
-    await page.getByRole('dialog', { name: 'Leave this tool?' }).getByRole('button', { name: 'Leave tool' }).click();
-    await page.waitForSelector('.ab', { timeout: 10000 });
-    await page.waitForTimeout(100);
-    expect(await page.evaluate(() => document.querySelector('.wscroll')!.scrollTop)).toBe(0);
+    await expect(nav).not.toHaveAttribute('inert');
+    await expect(header).toHaveCSS('clip-path', 'inset(0px)');
+    await nav.getByRole('link', { name: 'About' }).click();
+    const dialog = page.getByRole('dialog', { name: 'Leave this tool?' });
+    await expect(dialog).toBeVisible();
+    await expect(page).toHaveURL('/tool/merge');
+    await dialog.getByRole('button', { name: 'Leave tool' }).click();
+    await expect(page).toHaveURL('/about');
+    await expect(page.locator('.ab')).toBeVisible();
+    await expect(scroller).toHaveJSProperty('scrollTop', 0);
   });
 });

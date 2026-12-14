@@ -60,7 +60,7 @@ const TOOL_LOADING_MAP: Record<string, ToolLoadingEntry> = {
   compress: {
     singular: 'Compressing PDF…',
     plural: 'Compressing {count} PDF files…',
-    description: 'Optimizing document streams while preserving quality.',
+    description: 'Preparing your PDF output locally on this device.',
   },
   protect: {
     singular: 'Protecting PDF…',

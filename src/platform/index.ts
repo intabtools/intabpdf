@@ -54,8 +54,8 @@ function pickPdfFromInput(onStart?: (fileName: string) => void): Promise<OpenedF
             try {
                 const buffer = await file.arrayBuffer();
                 finish({ name: file.name, bytes: new Uint8Array(buffer) });
-            } catch (err) {
-                console.error('Failed to read file:', err);
+            } catch {
+                console.error('Failed to read file.');
                 dispatchFileError('Could not read that file. Please try selecting it again.');
                 finish(null);
             }
@@ -196,7 +196,7 @@ async function readNativeUri(uri: string): Promise<OpenedFile | null> {
             if (nativeErr instanceof NativePdfCancelledError) {
                 throw nativeErr;
             }
-            console.error('Native Android PDF resolution failed:', nativeErr);
+            console.error('Native Android PDF resolution failed.');
             const rawMsg = nativeErr instanceof Error ? nativeErr.message : undefined;
             throw new Error(sanitizeAndroidPdfErrorMessage(undefined, rawMsg), { cause: nativeErr });
         }
@@ -213,8 +213,8 @@ async function readNativeUri(uri: string): Promise<OpenedFile | null> {
                 bytes: new Uint8Array(buf),
             };
         }
-    } catch (fetchErr) {
-        console.warn('Direct fetch fallback failed:', fetchErr);
+    } catch {
+        console.warn('Direct fetch fallback failed.');
     }
 
     // 3. Fallback to Filesystem.readFile (non-Android Capacitor platforms only)
@@ -234,8 +234,8 @@ async function readNativeUri(uri: string): Promise<OpenedFile | null> {
             name: extractFilename(uri),
             bytes,
         };
-    } catch (fsErr) {
-        console.error('Filesystem.readFile fallback failed:', fsErr);
+    } catch {
+        console.error('Filesystem.readFile fallback failed.');
     }
 
     return null;
@@ -289,8 +289,8 @@ function dispatchFileStart(fileName: string) {
     for (const listener of fileStartListeners) {
         try {
             listener(fileName);
-        } catch (err) {
-            console.error('File start listener threw error:', err);
+        } catch {
+            console.error('File start listener threw error.');
         }
     }
 }
@@ -303,8 +303,8 @@ function dispatchFileError(error: string) {
     for (const listener of fileErrorListeners) {
         try {
             listener(error);
-        } catch (err) {
-            console.error('File error listener threw error:', err);
+        } catch {
+            console.error('File error listener threw error.');
         }
     }
 }
@@ -317,8 +317,8 @@ function dispatchFileCancel() {
     for (const listener of fileCancelListeners) {
         try {
             listener();
-        } catch (err) {
-            console.error('File cancel listener threw error:', err);
+        } catch {
+            console.error('File cancel listener threw error.');
         }
     }
 }
@@ -346,8 +346,8 @@ function dispatchFile(file: OpenedFile) {
     for (const listener of fileListeners) {
         try {
             listener(file);
-        } catch (err) {
-            console.error('File listener threw error:', err);
+        } catch {
+            console.error('File listener threw error.');
         }
     }
 }
@@ -385,7 +385,7 @@ export async function handleLaunchUri(uri: string): Promise<void> {
         } else {
             lastConsumedUri = uri;
             lastConsumedTime = Date.now();
-            console.error('Failed to read launch PDF:', err);
+            console.error('Failed to read launch PDF.');
             const rawMsg = err instanceof Error ? err.message : undefined;
             dispatchFileError(sanitizeAndroidPdfErrorMessage(undefined, rawMsg));
         }
@@ -409,8 +409,8 @@ if (typeof window !== 'undefined' && Capacitor.isNativePlatform()) {
         if (isSupportedAndroidLaunchUrl(data.url)) {
             await handleLaunchUri(data.url);
         }
-    }).catch((err) => {
-        console.warn('Failed to attach appUrlOpen listener:', err);
+    }).catch(() => {
+        console.warn('Failed to attach appUrlOpen listener.');
     });
 
     // Cold start: App.getLaunchUrl fallback
@@ -418,8 +418,8 @@ if (typeof window !== 'undefined' && Capacitor.isNativePlatform()) {
         if (isSupportedAndroidLaunchUrl(launchUrl?.url)) {
             await handleLaunchUri(launchUrl.url);
         }
-    }).catch((err) => {
-        console.warn('Failed to retrieve cold-start launch URL:', err);
+    }).catch(() => {
+        console.warn('Failed to retrieve cold-start launch URL.');
     });
 }
 
@@ -538,7 +538,7 @@ export const platform: PlatformAdapter = {
                 const { saveFileAndroid } = await import('./androidSave');
                 return await saveFileAndroid(bytes, fileName, type);
             } catch (nativeErr) {
-                console.warn('Native Capacitor Android save failed:', nativeErr);
+                console.warn('Native Capacitor Android save failed.');
                 throw nativeErr;
             }
         }
@@ -578,11 +578,11 @@ export function openExternalUrl(url: string): void {
     try {
         const parsed = new URL(trimmed);
         if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
-            console.warn('Blocked opening non-HTTP(S) external URL:', trimmed);
+            console.warn('Blocked opening non-HTTP(S) external URL.');
             return;
         }
     } catch {
-        console.warn('Blocked opening invalid external URL:', trimmed);
+        console.warn('Blocked opening invalid external URL.');
         return;
     }
 
@@ -608,12 +608,12 @@ export async function openPdfExternalUrl(url: string): Promise<PdfExternalLinkRe
     try {
         parsed = new URL(trimmed);
     } catch {
-        console.warn('Blocked opening invalid external URL:', trimmed);
+        console.warn('Blocked opening invalid external URL.');
         return { status: 'blocked', reason: 'Blocked malformed PDF link.' };
     }
 
     if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
-        console.warn('Blocked opening non-HTTP(S) external URL:', trimmed);
+        console.warn('Blocked opening non-HTTP(S) external URL.');
         const scheme = parsed.protocol.replace(/:$/, '');
         return {
             status: 'blocked',
@@ -622,7 +622,7 @@ export async function openPdfExternalUrl(url: string): Promise<PdfExternalLinkRe
     }
 
     if (!parsed.hostname || parsed.username || parsed.password) {
-        console.warn('Blocked opening PDF link with missing host or embedded credentials:', trimmed);
+        console.warn('Blocked opening PDF link with missing host or embedded credentials.');
         return {
             status: 'blocked',
             reason: 'Blocked unsafe PDF link with invalid host or embedded credentials.',
@@ -633,8 +633,8 @@ export async function openPdfExternalUrl(url: string): Promise<PdfExternalLinkRe
         if (typeof window.intab.openPdfExternalUrl === 'function') {
             try {
                 return await window.intab.openPdfExternalUrl(parsed.href);
-            } catch (err) {
-                console.warn('Desktop PDF external link handler failed:', err);
+            } catch {
+                console.warn('Desktop PDF external link handler failed.');
                 return {
                     status: 'failed',
                     reason: 'Could not open the link in your system browser.',

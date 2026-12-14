@@ -13,6 +13,13 @@ import { pdfProcessingService } from '../../core/worker/service';
 
 type SignatureMode = 'draw' | 'type' | 'upload';
 
+function localDateText() {
+  const today = new Date();
+  const month = String(today.getMonth() + 1).padStart(2, '0');
+  const day = String(today.getDate()).padStart(2, '0');
+  return `${today.getFullYear()}-${month}-${day}`;
+}
+
 export default function SignTool({
   stagedFiles: originals,
   optionsState,
@@ -32,7 +39,7 @@ export default function SignTool({
   const [uploadedImageBytes, setUploadedImageBytes] = useState<Uint8Array | null>(null);
   const [hasDrawn, setHasDrawn] = useState(false);
   const [isDrawing, setIsDrawing] = useState(false);
-  const [addDate, setAddDate] = useState<boolean>(() => optionsState['add-date'] ?? true);
+  const addDate = optionsState['add-date'] ?? false;
 
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const tabRefs = useRef<Record<SignatureMode, HTMLButtonElement | null>>({
@@ -41,17 +48,6 @@ export default function SignTool({
     upload: null,
   });
   const file = stagedFiles[0];
-
-  const toggleOption = (id: string) => {
-    const nextVal = !(optionsState[id] ?? (id === 'add-date' ? addDate : false));
-    onOptionsChange({
-      ...optionsState,
-      [id]: nextVal,
-    });
-    if (id === 'add-date') {
-      setAddDate(nextVal);
-    }
-  };
 
   // Drawing canvas logic
   const startDrawing = (x: number, y: number) => {
@@ -226,7 +222,7 @@ export default function SignTool({
       pageIndex: resolvedPageIndex,
       position,
       addDate,
-      dateText: new Date().toISOString().slice(0, 10),
+      dateText: addDate ? localDateText() : undefined,
     };
 
     await onExecute(async (signal) => {
@@ -616,7 +612,7 @@ export default function SignTool({
             aria-checked={addDate}
             aria-label="Add today date"
             className={`tg ${addDate ? 'on' : ''}`}
-            onClick={() => toggleOption('date')}
+            onClick={() => onOptionsChange({ ...optionsState, 'add-date': !addDate })}
           />
         </div>
 

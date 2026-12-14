@@ -28,52 +28,53 @@ export function formatPageTextContent(
 ): string {
   if (!items || items.length === 0) return '';
 
+  // Keep PDF.js reading order. A global coordinate sort would interleave
+  // columns and reverse some right-to-left runs.
   let out = '';
-  let lastY: number | null = null;
-  let lastX: number | null = null;
-  let lastWidth = 0;
-  let approxFontSize = 12;
+  let line = '';
+  let pendingBreak = false;
+  let previous: { x: number; y: number; width: number; ux: number; uy: number } | undefined;
 
-  for (const rawItem of items) {
-    if (!rawItem || typeof rawItem !== 'object' || !('str' in rawItem)) continue;
-    const item = rawItem as { str: string; transform?: number[]; width?: number; height?: number; hasEOL?: boolean };
-    const str = item.str;
-    if (!str && !item.hasEOL) continue;
-
-    const transform = item.transform || [1, 0, 0, 1, 0, 0];
-    const x = transform[4] ?? 0;
-    const y = transform[5] ?? 0;
-    const fontSize = item.height && item.height > 0
-      ? item.height
-      : Math.abs(transform[3]) || Math.abs(transform[0]) || approxFontSize;
-    approxFontSize = fontSize;
-
-    if (lastY !== null) {
-      const deltaY = Math.abs(lastY - y);
-      const isNewLine = deltaY >= 3 || Boolean(item.hasEOL);
-
-      if (isNewLine) {
-        const isNewParagraph = deltaY > fontSize * 1.8;
-        if (keepLineBreaks) {
-          out += isNewParagraph ? '\n\n' : '\n';
-        } else {
-          out += isNewParagraph ? '\n\n' : (out.endsWith(' ') ? '' : ' ');
-        }
-      } else {
-        // Same line: check if we need an inter-word space
-        if (lastX !== null && x > lastX + lastWidth + 2 && !out.endsWith(' ') && !str.startsWith(' ')) {
-          out += ' ';
-        }
-      }
+  for (const raw of items) {
+    if (!raw || typeof raw !== 'object' || !('str' in raw) || typeof raw.str !== 'string') continue;
+    const item = raw as { str: string; transform?: number[]; width?: number; height?: number; hasEOL?: boolean };
+    if (!item.str.trim()) {
+      // Empty EOL markers can have unrelated coordinates. Keep the last
+      // visible glyph as the reference for the next paragraph gap.
+      if (item.str && line && !pendingBreak) line += item.str;
+      pendingBreak ||= Boolean(item.hasEOL);
+      continue;
     }
 
-    out += str;
-    lastY = y;
-    lastX = x;
-    lastWidth = item.width ?? 0;
+    const [a = 1, b = 0, , , x = 0, y = 0] = item.transform ?? [];
+    const length = Math.hypot(a, b);
+    const ux = length ? a / length : 1;
+    const uy = length ? b / length : 0;
+    const size = item.height || length || 12;
+    if (previous) {
+      // Project the offset onto and across the writing direction. On a
+      // rotated line a change in Y can be an ordinary word space.
+      const dx = x - previous.x;
+      const dy = y - previous.y;
+      const across = dy * ux - dx * uy;
+      const along = dx * ux + dy * uy;
+      const separated = along > previous.width + 2 || along + (item.width ?? 0) < -2;
+      const turned = previous.ux * ux + previous.uy * uy < 0.99;
+      const paragraph = Math.abs(across) > size * 1.8 || turned ||
+        (across > 2 && along - previous.width > size * 4);
+      if (pendingBreak || paragraph || Math.abs(across) >= 3) {
+        out += line.trimEnd() + (paragraph ? '\n\n' : keepLineBreaks ? '\n' : ' ');
+        line = '';
+      } else if (separated && !/\s$/.test(line) && !/^\s/.test(item.str)) {
+        line += ' ';
+      }
+    }
+    line += line ? item.str : item.str.trimStart();
+    previous = { x, y, width: item.width ?? 0, ux, uy };
+    // hasEOL describes the end of this item, not the start.
+    pendingBreak = Boolean(item.hasEOL);
   }
-
-  return out;
+  return out + line.trimEnd();
 }
 
 /**
@@ -113,14 +114,12 @@ export async function extractTextFromPdf(
       }
 
       const page = await doc.getPage(pageNum);
-      const content = await page.getTextContent();
+      const content = await page.getTextContent({ disableNormalization: true });
       const pageStr = formatPageTextContent(content.items, keepLineBreaks);
-      if (pageStr.trim()) {
-        pageTexts.push(pageStr.trim());
-      }
+      pageTexts.push(pageStr.trim());
     }
 
-    const fullText = pageTexts.join('\n\n');
+    const fullText = pageTexts.some(Boolean) ? pageTexts.join('\n\n') : '';
     const trimmed = fullText.trim();
     const wordCount = trimmed ? trimmed.split(/\s+/).filter(Boolean).length : 0;
 

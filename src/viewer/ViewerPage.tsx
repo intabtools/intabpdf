@@ -412,6 +412,13 @@ export default function ViewerPage(): ReactNode {
       }}
       onDragOver={(e) => e.preventDefault()}
       onDrop={(e) => {
+        if (e.dataTransfer.files.length > 1) {
+          e.preventDefault();
+          showToast('Please drop one PDF at a time.');
+          return;
+        }
+        // The empty card's DropZone already owns accepted and rejected drops.
+        if (e.defaultPrevented) return;
         cancelSearchReveal();
         void handleDrop(e);
       }}

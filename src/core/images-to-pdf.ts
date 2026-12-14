@@ -2,6 +2,10 @@
 // Zero DOM or browser dependencies: accepts typed byte arrays (Uint8Array) and returns transformed byte arrays.
 import {
   PDFDocument,
+  type PDFImage,
+  PDFRef,
+  drawImage,
+  type PDFPage,
   StandardFonts,
   clip,
   degrees,
@@ -262,40 +266,7 @@ export async function imagesToPdf(
       );
     }
 
-    // Native PDF rotation placement
-    if (rot === 0) {
-      page.drawImage(embedded, {
-        x: bx,
-        y: by,
-        width: bw,
-        height: bh,
-        rotate: degrees(0),
-      });
-    } else if (rot === 90) {
-      page.drawImage(embedded, {
-        x: bx,
-        y: by + bh,
-        width: bh,
-        height: bw,
-        rotate: degrees(270),
-      });
-    } else if (rot === 180) {
-      page.drawImage(embedded, {
-        x: bx + bw,
-        y: by + bh,
-        width: bw,
-        height: bh,
-        rotate: degrees(180),
-      });
-    } else if (rot === 270) {
-      page.drawImage(embedded, {
-        x: bx + bw,
-        y: by,
-        width: bh,
-        height: bw,
-        rotate: degrees(90),
-      });
-    }
+    drawFittedImage(page, embedded, rot, bx, by, bw, bh);
 
     if (imageFit === 'cover') {
       page.pushOperators(popGraphicsState());
@@ -336,4 +307,64 @@ export async function imagesToPdf(
   }
 
   return await doc.save({ useObjectStreams: true });
+}
+
+/** Place an image in a PDF rectangle, rotating clockwise about the fitted bounds. */
+export function drawFittedImage(
+  page: PDFPage,
+  embedded: PDFImage | PDFRef,
+  rot: number,
+  bx: number,
+  by: number,
+  bw: number,
+  bh: number
+): void {
+  const draw = (options: {
+    x: number;
+    y: number;
+    width: number;
+    height: number;
+    rotate: ReturnType<typeof degrees>;
+  }) => {
+    if (embedded instanceof PDFRef) {
+      const key = page.node.newXObject('Image', embedded);
+      page.pushOperators(...drawImage(key, { ...options, xSkew: degrees(0), ySkew: degrees(0) }));
+    } else {
+      page.drawImage(embedded, options);
+    }
+  };
+  // Native PDF rotation placement
+  if (rot === 0) {
+    draw({
+      x: bx,
+      y: by,
+      width: bw,
+      height: bh,
+      rotate: degrees(0),
+    });
+  } else if (rot === 90) {
+    draw({
+      x: bx,
+      y: by + bh,
+      width: bh,
+      height: bw,
+      rotate: degrees(270),
+    });
+  } else if (rot === 180) {
+    draw({
+      x: bx + bw,
+      y: by + bh,
+      width: bw,
+      height: bh,
+      rotate: degrees(180),
+    });
+  } else if (rot === 270) {
+    draw({
+      x: bx + bw,
+      y: by,
+      width: bh,
+      height: bw,
+      rotate: degrees(90),
+    });
+  }
 }

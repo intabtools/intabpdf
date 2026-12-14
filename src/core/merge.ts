@@ -6,15 +6,13 @@ import {
   PDFArray,
   PDFRef,
   PDFObject,
-  PDFObjectCopier,
-  PDFPage,
-  PDFPageLeaf,
   PDFString,
   PDFHexString,
   PDFNumber,
   StandardFonts,
   rgb,
 } from 'pdf-lib';
+import { preparePageCopy } from './pageCopy';
 import { preparePageDrawing, visiblePage } from './pagePlacement';
 import { loadEditablePdf } from './editablePdf';
 
@@ -298,23 +296,19 @@ export async function mergePdfs(
       throw signal.reason || new DOMException('Operation was aborted.', 'AbortError');
     }
 
-    const srcDoc = await loadEditablePdf(buffer).catch((error: unknown) => {
+    try {
+      const srcDoc = await loadEditablePdf(buffer);
+      signal?.throwIfAborted();
+      const expandNamedDestination = resolveNamedLinks(srcDoc);
+      const copyPages = preparePageCopy(srcDoc);
+      copyPages(mergedDoc, srcDoc.getPageIndices(), signal);
+      loadedSources.push({ doc: srcDoc, pageOffset: currentOffset, expandNamedDestination });
+      currentOffset += srcDoc.getPageCount();
+    } catch (error) {
+      signal?.throwIfAborted();
       const reason = error instanceof Error ? error.message : 'Failed to read PDF.';
-      throw new Error(`File ${index + 1} — ${reason}`);
-    });
-    signal?.throwIfAborted();
-    const expandNamedDestination = resolveNamedLinks(srcDoc);
-    // copyPages copies each leaf by value. Copy its reference instead, through
-    // the same per-input map used for /Dest, GoTo and annotation /P references.
-    const copier = PDFObjectCopier.for(srcDoc.context, mergedDoc.context);
-    for (const page of srcDoc.getPages()) {
-      const ref = copier.copy(page.ref);
-      const leaf = mergedDoc.context.lookup(ref);
-      if (!(leaf instanceof PDFPageLeaf)) throw new Error('Invalid PDF page reference.');
-      mergedDoc.addPage(PDFPage.of(leaf, ref, mergedDoc));
+      throw new Error(`File ${index + 1} — ${reason}`, { cause: error });
     }
-    loadedSources.push({ doc: srcDoc, pageOffset: currentOffset, expandNamedDestination });
-    currentOffset += srcDoc.getPageCount();
   }
 
   if (signal?.aborted) {

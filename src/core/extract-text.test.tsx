@@ -170,3 +170,32 @@ describe('Extract Text Core & Component Suite', () => {
     });
   });
 });
+
+describe('PDF.js line boundaries', () => {
+  const run = (str: string, x: number, y: number, hasEOL = false) =>
+    ({ str, transform: [12, 0, 0, 12, x, y], width: 20, height: 12, hasEOL });
+
+  it.each([true, false])('handles trailing and standalone EOL once (inline %s)', inline => {
+    const items = [
+      run('One', 0, 120), run(' ', 20, 120), run('two', 24, 120, inline),
+      ...(inline ? [] : [run('', 44, 120, true)]),
+      run('Next', 0, 106), run('段落', 0, 60),
+    ];
+    expect(formatPageTextContent(items)).toBe('One two\nNext\n\n段落');
+    expect(formatPageTextContent(items, false)).toBe('One two Next\n\n段落');
+  });
+
+  it('uses the rotated baseline for spacing and respects a break at the same coordinate', () => {
+    const items = ['Café', 'ﬂ', '次'].map((str, i) => ({
+      str, transform: [0, 12, -12, 0, 80, 10 + i * 26], width: 20, height: 12, hasEOL: i === 1,
+    }));
+    expect(formatPageTextContent(items)).toBe('Café ﬂ\n次');
+  });
+});
+
+it('keeps separated fragments distinct when their drawing order runs backwards', () => {
+  const items = [100, 10].map((x, i) => ({
+    str: i ? 'left' : 'right', transform: [12, 0, 0, 12, x, 500], width: 25, height: 12,
+  }));
+  expect(formatPageTextContent(items)).toBe('right left');
+});

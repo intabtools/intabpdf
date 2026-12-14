@@ -257,7 +257,7 @@ export function usePdfDocumentLoader(): UsePdfDocumentLoaderResult {
               loadError.name === 'RenderingCancelledException');
 
           if (!isCancelled) {
-            console.error('Failed to open PDF:', loadError);
+            console.error('Failed to open PDF.');
             const isDamaged =
               (loadError instanceof Error && loadError.name === 'InvalidPDFException') ||
               (loadError instanceof Error && loadError.message.toLowerCase().includes('corrupt'));
@@ -387,8 +387,8 @@ export function usePdfDocumentLoader(): UsePdfDocumentLoaderResult {
         bytes: new Uint8Array(buffer),
       };
       loadFile(opened);
-    } catch (err) {
-      console.error('Failed to read dropped file:', err);
+    } catch {
+      console.error('Failed to read dropped file.');
       setPdfDoc(null);
       setPageSizes([]);
       setError('Could not read that file. Please try selecting it again.');
