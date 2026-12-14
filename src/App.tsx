@@ -16,6 +16,7 @@ import { setKeepScreenAwake } from './platform/screenAwake';
 import HomePage from './pages/HomePage';
 
 // On-demand lazy-loaded secondary screens; HomePage loads eagerly for instant initial paint
+const EditorPage = import.meta.env.DEV ? lazy(() => import('./editor/EditorPage')) : null;
 const ViewerPage = lazy(() => import('./viewer/ViewerPage'));
 const AboutPage = lazy(() => import('./pages/AboutPage'));
 const ToolPage = lazy(() => import('./pages/ToolPage'));
@@ -141,6 +142,7 @@ export default function App(): ReactNode {
               <ScreenErrorBoundary>
                 <Suspense fallback={<PageSuspenseFallback />}>
                   <Routes>
+                    {EditorPage && <Route path="/editor" element={<EditorPage />} />}
                     <Route
                       path="/"
                       element={

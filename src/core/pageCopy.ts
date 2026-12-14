@@ -21,7 +21,7 @@ function fieldName(field: PDFDict) {
 
 // Match widgets by identity, including fields that are themselves annotations.
 // /P is optional. The containing page is authoritative even on older copies.
-export function inspectForm(doc: PDFDocument, removingPages = false) {
+export function inspectForm(doc: PDFDocument, removingPages = false, repairPointers = true) {
   // PDFDocument.getForm() deletes XFA, including the data in hybrid forms.
   const form = doc.catalog.lookup(acroForm);
   if (form instanceof PDFDict && form.has(key('XFA'))) unsupported('XFA');
@@ -32,7 +32,7 @@ export function inspectForm(doc: PDFDocument, removingPages = false) {
       if (!(annot instanceof PDFDict) || annot.lookup(key('Subtype')) !== key('Widget')) continue;
       if (!(ref instanceof PDFRef) || owners.has(ref)) unsupported('ambiguous widget ownership');
       owners.set(ref, page.ref);
-      annot.set(key('P'), page.ref);
+      if (repairPointers) annot.set(key('P'), page.ref);
     }
   }
 
