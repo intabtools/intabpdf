@@ -1,12 +1,14 @@
 import { useState, type ReactNode } from 'react';
 import { FileDown } from 'lucide-react';
+import SelectField from '../../../components/SelectField';
+import type { ImageOnlyOptions } from './imageOnly';
 import NoticeBanner from '../../../components/NoticeBanner';
 import type { ToolComponentProps } from '../../types';
 import { executeBatchCompression } from './batchCompress';
 import { imageTargetBytes, type ImageUnit } from './imageTargetSize';
 import TargetSizeSection from './TargetSizeSection';
 
-type Settings = { value: string; unit: ImageUnit; grayscale: boolean; extreme: boolean };
+type Settings = { value: string; unit: ImageUnit; color: NonNullable<ImageOnlyOptions['color']>; extreme: boolean };
 type Props = Pick<
   ToolComponentProps,
   'stagedFiles' | 'isProcessing' | 'extraState' | 'onExecute' | 'onExtraStateChange'
@@ -25,12 +27,12 @@ export default function ImageOnlySettings({
       (extraState?.imageSettings as Settings | undefined) ?? {
         value: '500',
         unit: 'KB',
-        grayscale: false,
+        color: 'color',
         extreme: false,
       }
   );
   const [accepted, setAccepted] = useState(false);
-  const { value, unit, grayscale, extreme } = settings;
+  const { value, unit, color, extreme } = settings;
   const targetBytes = imageTargetBytes(value, unit);
   const change = (patch: Partial<Settings>) => {
     setSettings({ ...settings, ...patch });
@@ -46,7 +48,7 @@ export default function ImageOnlySettings({
           mode: 'target',
           imageOnly: {
             targetBytes,
-            color: grayscale ? 'grayscale' : 'color',
+            color,
             allowExtreme: extreme,
           },
         },
@@ -71,16 +73,17 @@ export default function ImageOnlySettings({
         onApplyPreset={({ value, unit }) => change({ value, unit })}
       />
       <div className="sw">
-        <span>
-          Grayscale<small>Turn off to keep color.</small>
-        </span>
-        <button
-          type="button"
-          role="switch"
-          aria-label="Grayscale"
-          aria-checked={grayscale}
-          className={grayscale ? 'tg on' : 'tg'}
-          onClick={() => change({ grayscale: !grayscale })}
+        <span>Color mode</span>
+        <SelectField<Settings['color']>
+          ariaLabel="Color mode"
+          variant="compact"
+          value={color}
+          options={[
+            { value: 'color', label: 'Color' },
+            { value: 'grayscale', label: 'Grayscale' },
+            { value: 'monochrome', label: 'Black & white (1-bit)' },
+          ]}
+          onChange={(color) => change({ color })}
         />
       </div>
       <div className="sw">
@@ -102,6 +105,8 @@ export default function ImageOnlySettings({
           The copy loses searchable and selectable text, interactive forms, clickable links, live
           annotations, vector sharpness, accessibility structure and digital signatures. Small print
           may be difficult to read. The original stays unchanged.
+          {color === 'monochrome' &&
+            ' Black & white removes all colors and intermediate shades. Photographs, faint text, colored marks, signatures and stamps may disappear. Preview before saving.'}
         </span>
       </NoticeBanner>
       <label

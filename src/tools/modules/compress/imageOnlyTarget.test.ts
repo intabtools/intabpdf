@@ -42,6 +42,16 @@ describe('adaptive image-only', () => {
     }
   );
 
+  it('uses measured one-bit sizes for the last attempt without a JPEG quality setting', async () => {
+    const { input, render } = await setup([208717, 55494, 100000]);
+    const result = await solve(input, { targetBytes: 100000, color: 'monochrome' });
+    expect(result).toMatchObject({ attempts: 3, actualBytes: 100000, targetMet: true });
+    expect(result.jpegQuality).toBeUndefined();
+    expect(result.dpi).toBeGreaterThan(90);
+    expect(result.dpi).toBeLessThan(144);
+    expect(render.mock.calls.every((call) => typeof call[3]?.encode === 'function')).toBe(true);
+  });
+
   it('rejects malformed input before opening a renderer', async () => {
     await expect(solve(new Uint8Array([1, 2, 3]), { targetBytes: 50000 })).rejects.toThrow(
       /invalid/

@@ -2,7 +2,7 @@ import {
   buildImageOnlyPdf,
   IMAGE_ONLY_LIMITS,
   ImageBudgetError,
-  MAX_JPEG_BYTES,
+  MAX_IMAGE_BYTES,
   withImageOnlySource,
   type Encoding,
   type ImageOnlyOptions,
@@ -57,8 +57,8 @@ function pixels({ crop, unit }: PageSize, dpi: number) {
   return [width < 1 ? 0 : Math.round(width), height < 1 ? 0 : Math.round(height)];
 }
 
-// Both coordinates increase together. Rank by resolution, then by JPEG quality.
-function levels(sizes: PageSize[], extreme: boolean) {
+// Rank by resolution. JPEG quality increases with DPI for color and grayscale.
+function levels(sizes: PageSize[], extreme: boolean, monochrome: boolean) {
   const min = extreme ? 72 : 90;
   const quality = extreme ? 30 : 35;
   const settings: Encoding[] = [];
@@ -72,10 +72,12 @@ function levels(sizes: PageSize[], extreme: boolean) {
     )
       break;
     if (dimensions.some(([w, h]) => !w || !h)) continue;
-    settings.push({
-      dpi,
-      jpegQuality: Math.round(quality + ((72 - quality) * (dpi - min)) / (144 - min)) / 100,
-    });
+    if (monochrome) settings.push({ dpi });
+    else
+      settings.push({
+        dpi,
+        jpegQuality: Math.round(quality + ((72 - quality) * (dpi - min)) / (144 - min)) / 100,
+      });
   }
   if (!settings.length)
     throw new ImageBudgetError('No authorized DPI fits the image-only canvas limits.');
@@ -84,13 +86,15 @@ function levels(sizes: PageSize[], extreme: boolean) {
 
 // A local size prediction, never a success test. Recalibrate after each real save.
 function weight({ dpi, jpegQuality }: Encoding) {
+  // The scan probes grew about threefold when doubling one-bit resolution.
+  if (jpegQuality === undefined) return dpi ** 1.6;
   // JPEG size responds less than proportionally to the encoder quality knob.
   return dpi * dpi * Math.sqrt(jpegQuality);
 }
 
-function predict(settings: Encoding[], reference: number, jpegBytes: number, budget: number) {
+function predict(settings: Encoding[], reference: number, imageBytes: number, budget: number) {
   const desired =
-    (weight(settings[reference]) * Math.max(0, budget) * 0.97) / Math.max(1, jpegBytes);
+    (weight(settings[reference]) * Math.max(0, budget) * 0.97) / Math.max(1, imageBytes);
   return Math.max(
     0,
     settings.findLastIndex((s) => weight(s) <= desired)
@@ -104,7 +108,10 @@ function prefer(next: Candidate, best: Candidate | undefined, target: number) {
   if (a > target || b > target) {
     if (a !== b) return a < b;
   }
-  return next.dpi > best.dpi || (next.dpi === best.dpi && next.jpegQuality > best.jpegQuality);
+  return (
+    next.dpi > best.dpi ||
+    (next.dpi === best.dpi && (next.jpegQuality ?? 0) > (best.jpegQuality ?? 0))
+  );
 }
 
 export async function compressImageOnlyToTarget(
@@ -128,13 +135,18 @@ export async function compressImageOnlyToTarget(
     { color, signal, isImageDecoderSupported: false },
     async (source) => {
       const sizes = source.pages;
-      const settings = levels(sizes, allowExtreme === true);
+      const monochrome = color === 'monochrome';
+      const settings = levels(sizes, allowExtreme === true, monochrome);
       const top = settings.length - 1;
       const count = sizes.length;
       const samples = [...new Set([0, Math.floor(count / 2), count - 1])];
       const warnings = [
         'Image-only output removes searchable text, interactivity, accessibility structure and signatures.',
       ];
+      if (monochrome)
+        warnings.push(
+          'Check faint text, signatures, stamps and photographs in the black & white preview.'
+        );
       if (settings[top].dpi < 144) warnings.push('Canvas limits reduced the maximum DPI.');
       if (input.length <= targetBytes) warnings.push('The original already meets the target.');
 
@@ -146,15 +158,16 @@ export async function compressImageOnlyToTarget(
         return w * h;
       };
       // Tight budgets often need the floor. Sample there to avoid decoding the
-      // same pages twice. Keep only matching JPEGs for the first pass, never canvases.
-      const cached = new Map<number, Uint8Array>();
+      // same pages twice. Keep only matching streams for the first pass, never canvases.
+      const cached = new Map<number, Awaited<ReturnType<typeof source.render>>>();
       // For short documents the first complete pass doubles as the sample.
       if (count > samples.length) {
         // Mixed crops need the original high-detail estimate. On uniform scans,
         // budgets below 0.05 bytes per floor pixel frequently land at the floor.
         const firstArea = area(0, settings[0].dpi);
         const uniform = sizes.every((_, i) => area(i, settings[0].dpi) === firstArea);
-        const sampleLevel = uniform && targetBytes - overhead <= firstArea * count * 0.05 ? 0 : top;
+        const sampleLevel =
+          !monochrome && uniform && targetBytes - overhead <= firstArea * count * 0.05 ? 0 : top;
         let cacheBytes = 0;
         let estimate = 0;
         for (const [i, index] of samples.entries()) {
@@ -162,16 +175,16 @@ export async function compressImageOnlyToTarget(
           const samplePixels = area(index, encoding.dpi);
           remaining -= samplePixels;
           checkBudget();
-          const bytes = await source.render(index, encoding);
-          if (cacheBytes + bytes.length <= 4 * 1024 * 1024) {
-            cached.set(index, bytes);
-            cacheBytes += bytes.length;
+          const image = await source.render(index, encoding);
+          if (cacheBytes + image.bytes.length <= 4 * 1024 * 1024) {
+            cached.set(index, image);
+            cacheBytes += image.bytes.length;
           }
           // Assign each page the nearest sample's encoded density, scaled to its physical area.
           const from = i === 0 ? 0 : Math.ceil((samples[i - 1] + index) / 2);
           const to = i === samples.length - 1 ? count : Math.ceil((index + samples[i + 1]) / 2);
           for (let j = from; j < to; j++)
-            estimate += (bytes.length * area(j, encoding.dpi)) / samplePixels;
+            estimate += (image.bytes.length * area(j, encoding.dpi)) / samplePixels;
           onProgress?.({
             stage: 'sampling',
             attempt: 0,
@@ -189,6 +202,7 @@ export async function compressImageOnlyToTarget(
       let stopReason: StopReason = 'attempt-limit';
       let lower = 0;
       let upper = top;
+      let miss: { level: number; size: number } | undefined;
       while (attempts < MAX_ATTEMPTS) {
         const encoding = settings[level];
         try {
@@ -200,17 +214,17 @@ export async function compressImageOnlyToTarget(
           const attempt = attempts + 1;
           onProgress?.({ stage: 'attempt', attempt, current: 0, total: count });
           checkBudget();
-          // Keep just one incumbent. Reserve space for both the JPEGs and the new PDF.
-          const maxBytes = MAX_JPEG_BYTES - Math.ceil((best?.outputBytes.length ?? 0) / 2);
-          const { output, jpegBytes } = await buildImageOnlyPdf(
+          // Keep just one incumbent. Reserve space for both the image streams and the new PDF.
+          const maxBytes = MAX_IMAGE_BYTES - Math.ceil((best?.outputBytes.length ?? 0) / 2);
+          const { output, imageBytes } = await buildImageOnlyPdf(
             {
               ...source,
               render(index, settings) {
-                const bytes = cached.get(index);
-                if (!bytes) return source.render(index, settings);
+                const image = cached.get(index);
+                if (!image) return source.render(index, settings);
                 cached.delete(index);
                 signal?.throwIfAborted();
-                return Promise.resolve(bytes);
+                return Promise.resolve(image);
               },
             },
             encoding,
@@ -236,7 +250,7 @@ export async function compressImageOnlyToTarget(
           const candidate = { ...encoding, outputBytes };
           if (prefer(candidate, best, targetBytes)) best = candidate;
           const size = outputBytes.length;
-          overhead = size - jpegBytes;
+          overhead = size - imageBytes;
           const fit = size <= targetBytes;
           if (fit && level === top) {
             stopReason = 'highest-quality';
@@ -254,12 +268,23 @@ export async function compressImageOnlyToTarget(
 
           // Search only untried settings between the best fit and the nearest miss.
           if (fit) lower = level + 1;
-          else upper = level - 1;
+          else {
+            upper = level - 1;
+            miss = { level, size };
+          }
           if (lower > upper) {
             stopReason = 'stalled';
             break;
           }
-          const next = predict(settings, level, jpegBytes, targetBytes - overhead);
+          // Photo detail can make one-bit size grow much faster than text.
+          // Interpolate inside a measured bracket instead of overshooting again.
+          const next =
+            monochrome && fit && miss
+              ? level +
+                Math.floor(
+                  ((miss.level - level) * (0.97 * targetBytes - size)) / (miss.size - size)
+                )
+              : predict(settings, level, imageBytes, targetBytes - overhead);
           level = Math.min(upper, Math.max(lower, next));
         } catch (error) {
           signal?.throwIfAborted();
@@ -276,9 +301,9 @@ export async function compressImageOnlyToTarget(
         warnings.push('Target missed. Returning the smallest complete PDF tested.');
       if (actualBytes >= input.length)
         warnings.push('No size reduction achieved for the selected image-only PDF.');
-      if (best.dpi < 90 || best.jpegQuality < 0.35)
+      if (best.dpi < 90 || (best.jpegQuality ?? 1) < 0.35)
         warnings.push('Extreme compression can obscure fine print.');
-      else if (best.dpi < 110 || best.jpegQuality < 0.5)
+      else if (best.dpi < 110 || (best.jpegQuality ?? 1) < 0.5)
         warnings.push('Check small text and fine lines for readability.');
       return {
         ...best,

@@ -113,12 +113,31 @@ export async function inspectImageOnlySource(bytes: Uint8Array) {
   return doc.getPages().map(inspectPage);
 }
 
+export type EncodedPage = {
+  bytes: Uint8Array;
+  width: number;
+  height: number;
+  monochrome: boolean;
+};
+
 export async function appendImageOnlyPage(
   output: PDFDocument,
   { media, crop, unit, rotation }: ReturnType<typeof inspectPage>,
-  jpeg: Uint8Array
+  { bytes, width, height, monochrome }: EncodedPage
 ) {
-  const image = await output.embedJpg(jpeg);
+  const image = monochrome
+    ? output.context.register(
+        output.context.stream(bytes, {
+          Type: 'XObject',
+          Subtype: 'Image',
+          Width: width,
+          Height: height,
+          ColorSpace: 'DeviceGray',
+          BitsPerComponent: 1,
+          Filter: 'FlateDecode',
+        })
+      )
+    : await output.embedJpg(bytes);
   const page = output.addPage();
   page.node.set(name('MediaBox'), output.context.obj(media));
   page.node.set(name('CropBox'), output.context.obj(crop));

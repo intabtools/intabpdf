@@ -1,6 +1,11 @@
 // Explicit destructive conversion only. No call from the text-preserving compressor.
+import { encodeMonochrome } from '../../../core/monochrome';
 import { PDFDocument } from 'pdf-lib';
-import { appendImageOnlyPage, inspectImageOnlySource } from '../../../core/image-only';
+import {
+  appendImageOnlyPage,
+  inspectImageOnlySource,
+  type EncodedPage,
+} from '../../../core/image-only';
 import { destroyPdf, loadPdf } from '../../../viewer/renderPage';
 import { renderPageImage } from '../pdfToImages/renderer';
 import { applyGrayscale } from '../imagesToPdf/imageFilters';
@@ -8,19 +13,19 @@ import { applyGrayscale } from '../imagesToPdf/imageFilters';
 export interface ImageOnlyOptions {
   dpi?: number;
   jpegQuality?: number;
-  color?: 'color' | 'grayscale';
+  color?: 'color' | 'grayscale' | 'monochrome';
   signal?: AbortSignal;
   onProgress?: (progress: { current: number; total: number; stage: 'page' | 'saving' }) => void;
 }
 
-// Allow room for the retained JPEG streams and a second copy during serialization.
-export const MAX_JPEG_BYTES = 48 * 1024 * 1024;
+// Allow room for the retained image streams and a second copy during serialization.
+export const MAX_IMAGE_BYTES = 48 * 1024 * 1024;
 
 export const IMAGE_ONLY_LIMITS = {
   maxPixels: 4_000_000,
   maxSide: 4096,
 } as const;
-export type Encoding = { dpi: number; jpegQuality: number };
+export type Encoding = { dpi: number; jpegQuality?: number };
 type Pages = Awaited<ReturnType<typeof inspectImageOnlySource>>;
 
 export class ImageBudgetError extends Error {}
@@ -33,7 +38,7 @@ function grayscale(ctx: CanvasRenderingContext2D, width: number, height: number)
 
 type Source = {
   pages: Pages;
-  render: (index: number, encoding: Encoding) => Promise<Uint8Array>;
+  render: (index: number, encoding: Encoding) => Promise<EncodedPage>;
   signal?: AbortSignal;
 };
 
@@ -50,7 +55,8 @@ export async function withImageOnlySource<T>(
   processSource: (source: Source) => Promise<T>
 ): Promise<T> {
   signal?.throwIfAborted();
-  if (color !== 'color' && color !== 'grayscale') throw new Error('Invalid image-only color mode.');
+  if (color !== 'color' && color !== 'grayscale' && color !== 'monochrome')
+    throw new Error('Invalid image-only color mode.');
   try {
     const pages = await inspectImageOnlySource(input);
     signal?.throwIfAborted();
@@ -64,7 +70,7 @@ export async function withImageOnlySource<T>(
         signal?.throwIfAborted();
         const geometry = pages[index];
         const current = index + 1;
-        const { bytes } = await renderPageImage(
+        const rendered = await renderPageImage(
           doc,
           current,
           {
@@ -75,6 +81,10 @@ export async function withImageOnlySource<T>(
           },
           {
             ...IMAGE_ONLY_LIMITS,
+            encode:
+              color === 'monochrome'
+                ? (pixels) => encodeMonochrome(pixels, dpi, signal)
+                : undefined,
             filter: color === 'grayscale' ? grayscale : undefined,
             async validate(page) {
               if (
@@ -94,7 +104,7 @@ export async function withImageOnlySource<T>(
           }
         );
         signal?.throwIfAborted();
-        return bytes;
+        return { ...rendered, monochrome: color === 'monochrome' };
       };
       return await processSource({ pages, render, signal });
     } finally {
@@ -111,25 +121,25 @@ export async function buildImageOnlyPdf(
   { pages, render, signal }: Source,
   encoding: Encoding,
   onProgress?: ImageOnlyOptions['onProgress'],
-  maxBytes = MAX_JPEG_BYTES
+  maxBytes = MAX_IMAGE_BYTES
 ) {
   const output = await PDFDocument.create();
-  let jpegBytes = 0;
+  let imageBytes = 0;
   for (const [index, geometry] of pages.entries()) {
-    const bytes = await render(index, encoding);
-    jpegBytes += bytes.length;
-    if (jpegBytes > maxBytes) {
+    const image = await render(index, encoding);
+    imageBytes += image.bytes.length;
+    if (imageBytes > maxBytes) {
       throw new ImageBudgetError(
         'Encoded pages exceed the available memory budget (maximum 48 MiB). Lower the DPI or split the document.'
       );
     }
-    await appendImageOnlyPage(output, geometry, bytes);
+    await appendImageOnlyPage(output, geometry, image);
     signal?.throwIfAborted();
     onProgress?.({ current: index + 1, total: pages.length, stage: 'page' });
     await new Promise((resolve) => setTimeout(resolve, 0));
     signal?.throwIfAborted();
   }
-  return { output, jpegBytes };
+  return { output, imageBytes };
 }
 
 export async function compressImageOnly(

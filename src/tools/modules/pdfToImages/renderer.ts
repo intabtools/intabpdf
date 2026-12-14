@@ -84,13 +84,14 @@ export async function renderPageImage(
   }: {
     scale: number;
     format: PdfToImagesOptions['format'];
-    jpegQuality: number;
+    jpegQuality?: number;
     signal?: AbortSignal;
   },
   exact?: {
     validate: (page: RenderPage) => Promise<void>;
     maxPixels: number;
     maxSide: number;
+    encode?: (pixels: ImageData) => Promise<Uint8Array>;
     filter?: (ctx: CanvasRenderingContext2D, width: number, height: number) => void;
   }
 ): Promise<Pick<ConvertedPageImage, 'bytes' | 'width' | 'height'>> {
@@ -180,7 +181,10 @@ export async function renderPageImage(
     const mimeType = format === 'jpeg' ? 'image/jpeg' : 'image/png';
     if (exact && ctx.isContextLost?.()) throw new Error('Canvas context lost during rendering.');
     exact?.filter?.(ctx, width, height);
-    const bytes = await canvasToBytes(canvas, mimeType, jpegQuality, signal, !!exact);
+    const bytes = exact?.encode
+      ? await exact.encode(ctx.getImageData(0, 0, width, height))
+      : await canvasToBytes(canvas, mimeType, jpegQuality, signal, !!exact);
+    if (exact && ctx.isContextLost?.()) throw new Error('Canvas context lost during encoding.');
     result = { bytes, width, height };
     throwIfCancelled(signal);
   } finally {

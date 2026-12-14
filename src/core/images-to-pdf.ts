@@ -3,6 +3,8 @@
 import {
   PDFDocument,
   type PDFImage,
+  PDFRef,
+  drawImage,
   type PDFPage,
   StandardFonts,
   clip,
@@ -310,16 +312,30 @@ export async function imagesToPdf(
 /** Place an image in a PDF rectangle, rotating clockwise about the fitted bounds. */
 export function drawFittedImage(
   page: PDFPage,
-  embedded: PDFImage,
+  embedded: PDFImage | PDFRef,
   rot: number,
   bx: number,
   by: number,
   bw: number,
   bh: number
 ): void {
+  const draw = (options: {
+    x: number;
+    y: number;
+    width: number;
+    height: number;
+    rotate: ReturnType<typeof degrees>;
+  }) => {
+    if (embedded instanceof PDFRef) {
+      const key = page.node.newXObject('Image', embedded);
+      page.pushOperators(...drawImage(key, { ...options, xSkew: degrees(0), ySkew: degrees(0) }));
+    } else {
+      page.drawImage(embedded, options);
+    }
+  };
   // Native PDF rotation placement
   if (rot === 0) {
-    page.drawImage(embedded, {
+    draw({
       x: bx,
       y: by,
       width: bw,
@@ -327,7 +343,7 @@ export function drawFittedImage(
       rotate: degrees(0),
     });
   } else if (rot === 90) {
-    page.drawImage(embedded, {
+    draw({
       x: bx,
       y: by + bh,
       width: bh,
@@ -335,7 +351,7 @@ export function drawFittedImage(
       rotate: degrees(270),
     });
   } else if (rot === 180) {
-    page.drawImage(embedded, {
+    draw({
       x: bx + bw,
       y: by + bh,
       width: bw,
@@ -343,7 +359,7 @@ export function drawFittedImage(
       rotate: degrees(180),
     });
   } else if (rot === 270) {
-    page.drawImage(embedded, {
+    draw({
       x: bx + bw,
       y: by,
       width: bh,

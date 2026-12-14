@@ -198,7 +198,10 @@ export default function ImageOnlyResults({
                 : actualBytes === originalBytes
                   ? 'change'
                   : 'increase'}{' '}
-              · {result.dpi} DPI · JPEG {Math.round(result.jpegQuality * 100)}%
+              · {result.dpi} DPI ·{' '}
+              {result.jpegQuality === undefined
+                ? 'Black & white (1-bit) · Flate'
+                : `JPEG ${Math.round(result.jpegQuality * 100)}%`}
             </div>
             {result.warnings.slice(1).map((message) => (
               <div key={message}>{message}</div>
