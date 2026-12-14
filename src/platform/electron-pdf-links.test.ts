@@ -90,6 +90,8 @@ describe('Electron External PDF Link Security Policy & IPC Handler', () => {
     expect(electronSecurity.isAllowedExternalUrl('https://www.google.com/search?q=pdf')).toBe(true);
     expect(electronSecurity.isAllowedExternalUrl('https://google.com/search?q=pdf')).toBe(true);
 
+    expect(electronSecurity.isAllowedExternalUrl('https://github.com:8443/intabtools/intabpdf')).toBe(false);
+    expect(electronSecurity.isAllowedExternalUrl('https://user:fixture@google.com/search')).toBe(false);
     expect(electronSecurity.isAllowedExternalUrl('https://example.com')).toBe(false);
     expect(electronSecurity.isAllowedExternalUrl('https://github.com/other/repo')).toBe(false);
     expect(electronSecurity.isAllowedExternalUrl('https://google.com')).toBe(false);
