@@ -29,13 +29,48 @@ Open a tool in your browser, choose your files and save the result. For offline 
 
 ## Screenshots
 
+<details>
+<summary>View screenshots</summary>
+
+### Desktop
+
 <p align="center">
-  <a href="docs/screenshots/desktop-viewer.png"><img src="docs/screenshots/desktop-viewer.png" width="96%" alt="Linux desktop PDF Viewer with page thumbnails and a sample trail report"></a>
+  <a href="docs/screenshots/desktop-viewer.png"><img src="docs/screenshots/desktop-viewer.png" width="48%" alt="Linux desktop Viewer with page thumbnails and a trail report"></a>
+  <a href="docs/screenshots/desktop-compression.png"><img src="docs/screenshots/desktop-compression.png" width="48%" alt="Preserve text compression presets and image settings"></a>
 </p>
+
 <p align="center">
-  <a href="docs/screenshots/website.png"><img src="docs/screenshots/website.png" width="71%" alt="Web app with tool search and the Create and Organize categories"></a>
-  <a href="docs/screenshots/android-compression.png"><img src="docs/screenshots/android-compression.png" width="24.6%" alt="Android image-only compression settings with one-bit black and white selected"></a>
+  <a href="docs/screenshots/desktop-results.png"><img src="docs/screenshots/desktop-results.png" width="48%" alt="Image-only result within a custom 150 KB target"></a>
+  <a href="docs/screenshots/desktop-preview.png"><img src="docs/screenshots/desktop-preview.png" width="48%" alt="Preview of the compressed trail survey before saving"></a>
 </p>
+
+### Android
+
+<p align="center">
+  <a href="fastlane/metadata/android/en-US/images/phoneScreenshots/1_home_dark.jpg"><img src="fastlane/metadata/android/en-US/images/phoneScreenshots/1_home_dark.jpg" width="31%" alt="Android tool catalog in dark mode"></a>
+  <a href="fastlane/metadata/android/en-US/images/phoneScreenshots/3_pdf_viewer.jpg"><img src="fastlane/metadata/android/en-US/images/phoneScreenshots/3_pdf_viewer.jpg" width="31%" alt="PDF Viewer displaying a four-page report"></a>
+  <a href="docs/screenshots/android-compression.png"><img src="docs/screenshots/android-compression.png" width="31%" alt="One-bit black and white compression with a 200 KB target"></a>
+</p>
+
+<p align="center">
+  <a href="fastlane/metadata/android/en-US/images/phoneScreenshots/4_reorder_pages.jpg"><img src="fastlane/metadata/android/en-US/images/phoneScreenshots/4_reorder_pages.jpg" width="31%" alt="Reversed page order with controls to move individual pages"></a>
+  <a href="fastlane/metadata/android/en-US/images/phoneScreenshots/5_save_pdf.jpg"><img src="fastlane/metadata/android/en-US/images/phoneScreenshots/5_save_pdf.jpg" width="31%" alt="Android save options when a file already exists"></a>
+  <a href="fastlane/metadata/android/en-US/images/phoneScreenshots/6_scanner.jpg"><img src="fastlane/metadata/android/en-US/images/phoneScreenshots/6_scanner.jpg" width="31%" alt="Document scanner reviewing an imported chart"></a>
+</p>
+
+### Web
+
+<p align="center">
+  <a href="docs/screenshots/website.png"><img src="docs/screenshots/website.png" width="48%" alt="Web tool catalog and search in light mode"></a>
+  <a href="docs/screenshots/web-images-to-pdf.png"><img src="docs/screenshots/web-images-to-pdf.png" width="48%" alt="Images to PDF with three charts and page sizing options in dark mode"></a>
+</p>
+
+<p align="center">
+  <a href="docs/screenshots/web-merge.png"><img src="docs/screenshots/web-merge.png" width="48%" alt="Merge two PDF files and choose bookmark and page numbering options"></a>
+  <a href="docs/screenshots/web-pdf-to-images.png"><img src="docs/screenshots/web-pdf-to-images.png" width="48%" alt="Export PDF pages as images and choose a resolution"></a>
+</p>
+
+</details>
 
 ## What you can do
 
@@ -53,9 +88,25 @@ The web app processes files in your browser. The desktop apps support Windows an
 
 InTabPDF has no document server. If you share a file, save to a synced folder or search the web for selected text, the destination receives what you send. Read [how InTabPDF handles your data](docs/privacy.md).
 
-## Contributing
+## Documentation
 
-The [contributor guide](docs/contributing.md) covers setup, local checks and pull requests. Please [report security issues privately](SECURITY.md).
+| Document | Description |
+|---|---|
+| [Platforms and installation](docs/platforms.md) | Choose a download, verify it and learn how each platform saves files. |
+| [Privacy](docs/privacy.md) | What stays on your device and what happens when you share a file. |
+| [Contributing](docs/contributing.md) | Set up the project, run checks and open a pull request. |
+| [Architecture](docs/architecture.md) | How the interface, PDF workers and native apps fit together. |
+| [Folder guide](docs/folder-guide.md) | Where to find code, assets and configuration. |
+| [API reference](docs/api-reference.md) | Tool interfaces, compression limits, forms and protected files. |
+| [Adding a tool](docs/adding-a-tool.md) | Build, register and test a new PDF tool. |
+| [Code quality](docs/code-quality.md) | Testing, accessibility, error handling and resource cleanup. |
+| [Commit conventions](docs/commit-conventions.md) | Commit message format and examples. |
+| [Dependencies](docs/dependencies.md) | Library selection, licensing and updates. |
+| [Decisions log](docs/decisions.md) | Why the project made key design choices. |
+| [Maintainer guide](docs/maintainer-guide.md) | Review changes, triage issues and prepare releases. |
+| [Website SEO](docs/website-seo.md) | Prerender public pages, check metadata and verify indexing. |
+
+Please [report security issues privately](SECURITY.md).
 
 ## License
 
