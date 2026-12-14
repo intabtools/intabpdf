@@ -1,0 +1,4 @@
+• Keep text or compress full pages in color, grayscale or one-bit black and white. Set a byte limit per PDF and preview the result. Some files may miss the target.
+• See which files failed in a batch.
+• Keep supported forms editable when organizing pages. Unlock supported PDFs for editing with a password.
+• Improved Viewer navigation, text extraction, signature placement, saving and sharing.
