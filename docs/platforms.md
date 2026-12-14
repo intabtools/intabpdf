@@ -22,7 +22,7 @@ Platform resolution lives in [`src/platform/index.ts`](../src/platform/index.ts)
   - Build command: `npm run build` → output directory `dist`
   - Recommended Node version: `22`
   - Security headers (`Content-Security-Policy`, `Permissions-Policy`, `X-Frame-Options`, `Referrer-Policy`) live in [`public/_headers`](../public/_headers); see [Privacy Rules](privacy.md)
-  - SPA fallback routing lives in [`public/_redirects`](../public/_redirects) (`/* /index.html 200`); `robots.txt` and `sitemap.xml` already target `https://intabpdf.pages.dev`
+  - The web build generates route HTML, canonical metadata, robots, sitemap, redirects and a real 404 page. See [website routing and search indexing](website-seo.md) for deployment and verification.
 
 ## 3. Desktop platform (Electron on Windows and Linux x64)
 

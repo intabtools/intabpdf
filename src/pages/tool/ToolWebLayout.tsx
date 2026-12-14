@@ -23,12 +23,12 @@ export default function ToolWebLayout({
       <nav className="bc" aria-label="Breadcrumb">
         <Link to="/">All tools</Link>
         <span aria-hidden="true">/</span>
-        <b>{toolName}</b>
+        <b aria-current="page">{toolName}</b>
       </nav>
       <h1 className="wh1">{toolName}</h1>
       {children}
       <h2 className="wgl" style={{ marginTop: '44px' }}>More tools</h2>
-      <div className="chips">
+      <nav className="chips" aria-label="More tools">
         {otherTools.map((t) => (
           <Link
             key={t.id}
@@ -44,7 +44,7 @@ export default function ToolWebLayout({
             <span>{t.name}</span>
           </Link>
         ))}
-      </div>
+      </nav>
     </div>
   );
 }

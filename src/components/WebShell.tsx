@@ -128,7 +128,7 @@ export default function WebShell({
               <Link
                 to="/"
                 className={isHomeActive ? 'on' : ''}
-                aria-current={isHomeActive ? 'page' : undefined}
+                aria-current={location.pathname === '/' ? 'page' : undefined}
               >
                 Tools
               </Link>
@@ -196,7 +196,8 @@ export default function WebShell({
               onClick={() => setIsDark((prev) => !prev)}
               aria-label="Toggle light/dark theme"
             >
-              {isDark ? <Sun size={22} strokeWidth={1.8} /> : <Moon size={22} strokeWidth={1.8} />}
+              <Sun className="theme-sun" size={22} strokeWidth={1.8} />
+              <Moon className="theme-moon" size={22} strokeWidth={1.8} />
             </button>
           </div>
         </header>

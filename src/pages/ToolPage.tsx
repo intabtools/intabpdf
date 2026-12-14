@@ -33,6 +33,7 @@ import StagedFileList from './tool/StagedFileList';
 import ToolMissingState from './tool/ToolMissingState';
 import ToolResultCard from './tool/ToolResultCard';
 import ToolStatusCards from './tool/ToolStatusCards';
+import { toolCopy } from '../web/pages';
 import ToolWebLayout from './tool/ToolWebLayout';
 import { useFileReorder } from './tool/useFileReorder';
 
@@ -372,7 +373,11 @@ export default function ToolPage(): ReactNode {
     }
   };
 
-  const otherTools = TOOLS.filter((t) => t.id !== tool.id).slice(0, 8);
+  const copy = import.meta.env.MODE !== 'desktop' && import.meta.env.MODE !== 'android' &&
+    shell === 'web' ? toolCopy[tool.id] : undefined;
+  const otherTools = TOOLS.filter((t) => t.id !== tool.id && isToolImplemented(t.id))
+    .sort((a, b) => Number(b.category === tool.category) - Number(a.category === tool.category))
+    .slice(0, 8);
 
   const imageEdits =
     (extraState.imageEdits as Record<
@@ -527,7 +532,7 @@ export default function ToolPage(): ReactNode {
           showDropHint
           ctaText={tool.fileType === 'img' ? 'Choose images' : isSingleFileTool ? 'Choose a PDF' : 'Choose PDFs'}
           title={tool.name}
-          subtitle={tool.description}
+          subtitle={copy?.hint ?? tool.description}
           multiple={!isSingleFileTool}
           accept={acceptTypes}
           onFilesSelectedStart={handleFilesSelectedStart}
@@ -610,7 +615,7 @@ export default function ToolPage(): ReactNode {
   if (shell === 'web') {
     return (
       <ToolWebLayout
-        toolName={tool.name}
+        toolName={copy?.heading ?? tool.name}
         otherTools={otherTools}
         onComingSoonClick={(e: ReactMouseEvent) => {
           e.preventDefault();

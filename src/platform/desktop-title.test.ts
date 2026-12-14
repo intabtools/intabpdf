@@ -1,4 +1,3 @@
-import { execSync } from 'child_process';
 import { readFileSync } from 'fs';
 import { resolve } from 'path';
 import { describe, expect, it } from 'vitest';
@@ -24,11 +23,11 @@ describe('Desktop Branding and Window Title Specification', () => {
     expect(mainCjs).toMatch(/win\.on\('page-title-updated',\s*\((?:event|_event)\)\s*=>\s*\{\s*(?:event|_event)\.preventDefault\(\);?\s*\}\)/);
   });
 
-  it('preserves the SEO tagline in index.html for web search indexing', () => {
+  it('keeps website social metadata out of the shared desktop template', () => {
     const indexHtml = readFileSync(indexHtmlPath, 'utf8');
     expect(indexHtml).toContain('<title>InTabPDF : Privacy-First PDF Tools That Never Leave Your Device</title>');
-    expect(indexHtml).toContain('<meta property="og:title" content="InTabPDF : Privacy-First PDF Tools That Never Leave Your Device" />');
-    expect(indexHtml).toContain('<meta name="twitter:title" content="InTabPDF : Privacy-First PDF Tools That Never Leave Your Device" />');
+    expect(indexHtml).not.toContain('property="og:title"');
+    expect(indexHtml).not.toContain('name="twitter:title"');
   });
 
   it('sets document.title to "InTabPDF" on electron while leaving web untouched', () => {
@@ -44,12 +43,10 @@ describe('Desktop Branding and Window Title Specification', () => {
     }
   });
 
-  it('ensures no other application components or hooks overwrite document.title', () => {
-    // Verify that across src/, only main.tsx sets document.title (excluding tests)
-    const srcDir = resolve(rootDir, 'src');
-    const grepResult = execSync(`git grep -n "document\\.title" "${srcDir}"`, { encoding: 'utf8' }).trim();
-    const nonTestLines = grepResult.split('\n').filter((line) => !line.includes('.test.'));
-    expect(nonTestLines.length).toBe(1);
-    expect(nonTestLines[0]).toContain('src/main.tsx');
+  it('restricts route title updates to the web platform and browser router', () => {
+    const router = readFileSync(resolve(rootDir, 'src/platform/AppRouter.tsx'), 'utf8');
+    expect(router).toMatch(
+      /if \(import\.meta\.env\.MODE === 'production' && !useHashRouting && getPlatformType\(\) === 'web'\) \{[^}]*router\.subscribe/
+    );
   });
 });

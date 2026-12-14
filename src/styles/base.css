@@ -2393,6 +2393,7 @@ html[data-platform="android"] .cell svg {
   padding: 24px;
 }
 
+.id h1,
 .id h2 {
   font-size: 26px;
   line-height: 1.1;
