@@ -1,6 +1,6 @@
 # Maintainer guide
 
-Guide for reviewing PRs, maintaining branch health, triaging issues, and publishing releases. Remember our three core priorities: **privacy**, **clean architecture**, and **respectful reviews**.
+Use this checklist for reviews, release preparation and publication. Keep security reports [private](../SECURITY.md).
 
 ## Routine
 
@@ -31,26 +31,15 @@ Guide for reviewing PRs, maintaining branch health, triaging issues, and publish
 
 ## Release checklist
 
-```mermaid
-flowchart LR
-    A["testing verified"] --> B["Merge testing -> main"]
-    B --> C["Run release checks"]
-    C --> D["Bump version & tag vX.Y.Z"]
-    D --> E["Publish GitHub Release"]
-```
+Use [Semantic Versioning](https://semver.org). Prepare a single `release:` change on the pre-release branch if the version still needs updating.
 
-Use [Semantic Versioning](https://semver.org) (`MAJOR.MINOR.PATCH`):
-
-1. Confirm all 5 CI jobs pass on `main` (`.github/workflows/ci.yml`).
-2. Verify manual smoke tests on Desktop and Android (normal, large, and malformed PDFs; browser Network tab shows zero document uploads; strict `public/_headers` CSP intact).
-3. Update synchronized version fields in one `release: ...` commit:
-   - `package.json` (`version`) and `package-lock.json`
-   - `android/app/build.gradle` (`versionName` matching `X.Y.Z`, and `versionCode` strictly greater than the previous `vX.Y.Z` tag)
-   - `src/config/version.ts` (`APP_VERSION`)
+1. Check that `package.json`, both root version fields in `package-lock.json`, `APP_VERSION` in `src/config/version.ts` and Android's `versionName` agree. In `android/app/build.gradle`, check that the base version code and each [ABI output code](platforms.md#build-details) increased since the previous release.
+2. Confirm all five CI jobs on the release candidate. Smoke-test web, desktop and Android with ordinary, large and malformed files. Check cancellation, a mixed batch, preview, saving and sharing. Confirm zero document uploads in the browser Network tab and keep `public/_headers` intact.
+3. Review the diff since the last tag. Verify the proposed notes and package names. Promote the reviewed candidate to `main` through a pull request and check CI again.
 4. Confirm repository secrets are set for CI release signing (never commit keystores or secrets):
    - `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD`
    - `GPG_PRIVATE_KEY`, `GPG_PASSPHRASE`
-5. Tag `vX.Y.Z` on `main` and publish a GitHub Release.
+5. When authorized, tag the verified `main` commit as `vX.Y.Z` and publish the GitHub release. Publication triggers packaging. Allow time for assets to appear.
 6. Confirm [`.github/workflows/release.yml`](../.github/workflows/release.yml) passes completely:
    - Builds **9 standardized application packages**:
      - 4 Linux x64 packages (`intabpdf-<version>-linux-x64.{AppImage,deb,rpm,tar.gz}`)

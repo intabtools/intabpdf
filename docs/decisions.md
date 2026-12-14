@@ -1,6 +1,6 @@
 # Decisions log
 
-This page records why we made some important choices, so nobody has to guess later. Add a new entry when you make a decision that someone may question in future. Add new entries at the bottom. Please do not rewrite old entries. If a decision changes, add a new entry that replaces the old one.
+These entries describe the choices made at the time. Keep old entries intact and append a new decision when a choice changes. For current behavior, see the [architecture](architecture.md) and [CI checks](maintainer-guide.md).
 
 ## Template
 
@@ -165,3 +165,11 @@ Status: accepted
 Context: Relying solely on unit tests left multi-step browser user workflows, file downloads, CSP restrictions, and invalid-input handling unverified in automated checks.
 Decision: Introduce `@playwright/test` for Chromium-based end-to-end testing alongside Vitest, and configure GitHub Actions (`.github/workflows/ci.yml`) to enforce 4 separate status checks: lint, unit-tests, build, and e2e.
 Consequences: Deterministic validation of actual generated PDF, ZIP, and TXT files. High test confidence prior to merging. E2E specs are isolated from Vitest via explicit configuration.
+
+## 017. Rendering and worker limits
+
+This updates the canvas and worker guidance in 014 and 015. The processing service serializes jobs and starts a dedicated worker per dispatched operation. The default timeout depends on the operation. PDF.js also renders pages outside the Viewer for image export and optional image-only compression. Keeping these paths separate lets the tools bound raster work and release each page. See [architecture](architecture.md) and [compression limits](api-reference.md#image-only-compression).
+
+## 018. Native checks and website generation
+
+The [CI workflow](../.github/workflows/ci.yml) now includes Android checks alongside the four jobs in 016. Only the website build generates public HTML. Keeping the [prerenderer](website-seo.md) in the build avoids a runtime server and leaves native routing and titles independent of search metadata.

@@ -1,51 +1,44 @@
-# Platforms & builds
+# Platforms and builds
 
-InTabPDF builds **Web**, **Desktop (Electron)**, and **Android (Capacitor)** targets from a single TypeScript + React codebase (`src/`). All 13 PDF tools work across all platforms.
+## Installation
 
-## 1. Platform detection & styling
+Use the [web app](https://intabpdf.pages.dev/) without installing anything, or choose a package from the [latest GitHub release](https://github.com/intabtools/intabpdf/releases/latest). Desktop and Android include the tools needed to work offline.
 
-Platform resolution lives in [`src/platform/index.ts`](../src/platform/index.ts) via `getPlatformType()`:
+- **Windows x64** — Run the setup EXE for a regular installation. For a portable copy, extract the entire ZIP before launching the app. The Windows packages lack Authenticode signatures. SmartScreen may warn about the publisher. Verify the download before opening it.
+- **Linux x64** — Choose the DEB for Debian or Ubuntu, the RPM for Fedora or openSUSE, or extract the tar.gz archive manually. For the AppImage, make the downloaded file executable and run it directly.
+- **Android 7 or later** — Open the signed APK on the device. Choose the universal APK if unsure, or download the smaller arm64-v8a or armeabi-v7a package for your processor. All three contain ARM code only. There are no x86 or x86_64 APKs.
+- There is no macOS desktop package. Use the web app on other platforms.
 
-1. Explicit URL query override (`?platform=web|electron|android`) for testing.
-2. Native Capacitor runtime (`Capacitor.isNativePlatform() && Capacitor.getPlatform() === 'android'`).
-3. Electron runtime (`window.intab !== undefined`, `Electron` user agent, or desktop build mode).
-4. Default `'web'`.
+### Verify a download
 
-[`src/components/ShellContainer.tsx`](../src/components/ShellContainer.tsx) writes `data-platform` (`web` | `electron` | `android`) and `data-shell` (`web` | `app`) on `<div id="root">` for CSS-only platform rules (such as mobile hidden scrollbars vs. desktop floating 6px thumbs vs. standard web scrollbars in [`src/styles/base.css`](../src/styles/base.css)).
+Download the package, `SHA256SUMS.txt` and its detached signature `SHA256SUMS.txt.asc` from the same release. If any are missing, check whether packaging has finished. With a trusted copy of the maintainer's public key, run `gpg --verify SHA256SUMS.txt.asc SHA256SUMS.txt`. Check the signing key fingerprint against a trusted source. A checksum alone only checks that the file matches the list.
 
-## 2. Web platform & Cloudflare Pages hosting
+For example, run these commands from your download directory on Linux. Replace `X.Y.Z` with the release number. Check that your exact file reports `OK` before running it.
 
-- **PDF viewing:** Redirects `/viewer` to `/` and opens PDFs in a new browser tab (`openPdfInNewTab` in [`src/platform/webPdf.ts`](../src/platform/webPdf.ts)) using a `blob:` URL with `#filename=...` (auto-revoked after 10 minutes or on `beforeunload`). Falls back to download toast if popups are blocked.
-- **Saving & sharing:** Uses Web Share API Level 2 when supported, otherwise triggers an in-memory `Blob` download (`URL.revokeObjectURL` after 1 second).
-- **Cloudflare Pages deployment:**
-  - Branch: `main` (preview deployments for pull requests)
-  - Build command: `npm run build` → output directory `dist`
-  - Recommended Node version: `22`
-  - Security headers (`Content-Security-Policy`, `Permissions-Policy`, `X-Frame-Options`, `Referrer-Policy`) live in [`public/_headers`](../public/_headers); see [Privacy Rules](privacy.md)
-  - The web build generates route HTML, canonical metadata, robots, sitemap, redirects and a real 404 page. See [website routing and search indexing](website-seo.md) for deployment and verification.
+```sh
+sha256sum --ignore-missing -c SHA256SUMS.txt
+chmod +x intabpdf-X.Y.Z-linux-x64.AppImage
+./intabpdf-X.Y.Z-linux-x64.AppImage
+```
 
-## 3. Desktop platform (Electron on Windows and Linux x64)
+On Windows run `Get-FileHash .\intabpdf-X.Y.Z-windows-x64-setup.exe -Algorithm SHA256` in PowerShell. Compare the entire hash with the matching filename. Stop if verification fails. See the [release checklist](maintainer-guide.md#release-checklist) for exact package names and the Android certificate fingerprint.
 
-- **Architectures & outputs:** Packaged with `electron-builder` into `release/installers/`:
-  - Windows x64: `intabpdf-<version>-windows-x64-setup.exe` (`nsis`), `intabpdf-<version>-windows-x64-portable.zip` (`zip`)
-  - Linux x64: `intabpdf-<version>-linux-x64.{AppImage,deb,rpm,tar.gz}`
-  - macOS builds are deferred (no macOS icons or signing setup yet).
-- **Optimization & notices:** Bundles all frontend and PDF dependencies into `dist/` via Vite with zero runtime `node_modules/` in `package.json`, maximum `asar`/installer compression, `electronLanguages: ["en-US"]`, plus root `LICENSE` and `THIRD_PARTY_NOTICES.md`.
-- **Capabilities & limits:** Embedded PDF viewer (`/viewer`, zoom, search, thumbnails, window fullscreen & distraction-free reading mode), OS PDF file association / CLI open handling via `electron/args.cjs` (`200 MiB` file size limit in `electron/main.cjs`), and hardened preload isolation. See [Architecture Guide](architecture.md#4-electron-ipc-bridge-architecture) and [Privacy Rules](privacy.md#desktop-electron).
+## Opening and saving
 
-## 4. Android platform (Capacitor, ARM only)
+All platforms share the PDF tools. The web app opens PDFs in a browser tab using a [local Blob URL](../src/platform/webPdf.ts). If the browser blocks the tab, download the PDF. The app tracks viewing URLs for cleanup after ten minutes or on unload. Web and desktop saves start downloads through the browser or Electron. Starting a download cannot confirm that the file reached disk. The [sharing helper](../src/platform/share.ts) checks browser support for sharing files through Web Share.
 
-- **Toolchain & ABI splits (`android/app/build.gradle`, `android/variables.gradle`):**
-  - Java 21, AGP `8.13.0`, Kotlin `2.2.10`, `minSdkVersion = 24`, `compileSdkVersion = 36`, `targetSdkVersion = 36`.
-  - Targets **ARM only** (`armeabi-v7a`, `arm64-v8a`, and `universalApk true`), explicitly excluding `x86` and `x86_64`.
-  - Variant `versionCode` uses `baseVersionCode * 10 + suffix` (`universal`: `0` → `60`; `armeabi-v7a`: `1` → `61`; `arm64-v8a`: `2` → `62` for base code `6`).
-  - Release outputs produced by Gradle: `app-universal-release.apk`, `app-arm64-v8a-release.apk`, `app-armeabi-v7a-release.apk`.
-- **Native capabilities:**
-  - **External PDF opening (`NativePdfPlugin` / `NativePdfLaunchCoordinator`):** Validates `content://` URIs (excluding own FileProvider), enforces a `100 MiB` (`100 * 1024 * 1024` bytes) ceiling aligned with TypeScript (`ANDROID_MAX_PDF_BYTES`), verifies `%PDF-` header, and stages atomically at `cacheDir/external_launch.pdf`.
-  - **SAF save & recovery (`DocumentSavePlugin` / `SafSaveRepository`):** Stages in `cacheDir/saf_save_staging/`, saves via Android Storage Access Framework (`OPEN_DOCUMENT_TREE`) to user-chosen folders, handles case-insensitive file collisions (`Replace` / `Save as new name` / `Cancel`) via staged swap or verified `"wt"` write, and stores recovery backups on failed replacement in `noBackupFilesDir/saf_recovery_backups` (with SHA-256-verified migration from legacy `filesDir/saf_recovery_backups`).
-  - **Share & Save to Device:** Viewer sharing stages `.share_tmp_*` in cache for `@capacitor/share`; `SaveToDeviceActivity` receives `ACTION_SEND` / `ACTION_SEND_MULTIPLE` (`content://` URIs, up to 50 items) and streams directly to SAF.
-  - **Document scanner (`DocumentScannerPlugin` / `ScannerActivity`):** Android-only multi-page scanner powered by CameraX (`1.5.0`) + OpenCV (`4.12.0`) + Android `PdfDocument`.
-- **Pre-build guards:** Gradle `preBuild` runs `checkWebAssets` to ensure `npm run sync:android` has generated `android/app/src/main/assets/public/index.html`, and release tasks (`assembleRelease`, `bundleRelease`, `packageRelease`) depend on `checkReleaseSigning`.
-- **Note on `scripts/cap.cjs`:** `@capacitor/cli` v8 declares a `>=22.0.0` Node engine requirement; `npm run cap` invokes `@capacitor/cli/dist/index` so Node 20 environments that only sync web assets avoid engine-check errors, while CI, release packaging, and Vitest 5 target Node 22.
+Desktop and Android include a PDF.js Viewer with search, thumbnails, text selection where allowed, zoom from 25% to 400% and distraction-free reading. On desktop you can also use trackpad zoom and window fullscreen. Opening a PDF through a desktop file association or command line has a 200 MiB limit. Android external opens have a 100 MiB limit. Tools can impose lower limits.
 
-For build/test commands, see the [Developer & Contributing Guide](contributing.md).
+On Android, choose a destination folder in the system picker. The app remembers the folder. If a name already exists, replace the file, save under a new name or cancel. If replacement fails, follow any recovery prompt. Export the backup and check the copy before confirming deletion.
+
+On Android, **Share PDF** sends a PDF to an app you choose. To save files from another app, use its share sheet and choose InTab PDF's save action. It accepts up to 50 shared content URIs. The Android scanner can capture or import several pages, crop and filter them, then create a PDF.
+
+## Build details
+
+See [development commands](contributing.md) for setup. Each asset build writes to `dist/`. Build the intended platform last.
+
+- [Platform detection](../src/platform/index.ts) checks the testing override (`?platform=web|electron|android`), Capacitor, then Electron and defaults to web. The override cannot provide native APIs. [ShellContainer](../src/components/ShellContainer.tsx) sets `data-platform` and `data-shell` on the HTML element for [platform styles](../src/styles/base.css).
+- Cloudflare Pages publishes `dist/` from `main` after `npm run build`. Only this build generates public HTML and route titles. See [website routing](website-seo.md) and [security headers](../public/_headers).
+- Electron keeps the window title **InTabPDF** across routes. Electron Builder writes packages to `release/installers/` with ASAR, maximum compression, en-US resources, the license and third-party notices. Vite bundles frontend dependencies. See [Electron IPC](architecture.md#4-electron-ipc-bridge-architecture).
+- Android uses Capacitor, Java 21, AGP 8.13.0, Kotlin 2.2.10 and SDK 36 (minimum API 24). CameraX 1.5.0, OpenCV 4.12.0 and Android PdfDocument power the scanner. See [native storage and permissions](privacy.md#android-capacitor--native-kotlinjava).
+- [Gradle](../android/app/build.gradle) checks for synced web assets before building and checks signing credentials for release tasks. The output version code is ten times the base code plus 0 for universal, 1 for armeabi-v7a or 2 for arm64-v8a. Gradle produces `app-universal-release.apk`, `app-armeabi-v7a-release.apk` and `app-arm64-v8a-release.apk` before release renaming.

@@ -1,45 +1,28 @@
 # Dependencies
 
-Every library we add makes the app bigger and gives us more work later. So please add a library only when it really saves effort. This is not to stop anyone. It just keeps the project light.
-
-```mermaid
-flowchart TD
-    A["Need a library?"] --> B{"Can we write it in about 20 lines?"}
-    B -- Yes --> C["Write it ourselves"]
-    B -- No --> D{"Licence compatible?"}
-    D -- No --> E["Do not add"]
-    D -- Yes --> F{"No network or tracking code?"}
-    F -- No --> E
-    F -- Yes --> G{"Works in browser and Web Worker?"}
-    G -- No --> E
-    G -- Yes --> H{"Maintained and size OK?"}
-    H -- No --> E
-    H -- Yes --> I["Add it and explain in the PR"]
-```
+Discuss new packages in an issue first. Check whether an existing dependency or a small, tested function already solves the problem. Explain the trade-off, license and bundle impact in the pull request.
 
 ## Checklist before adding a package
 
-- [ ] **Licence is compatible.** MIT, Apache-2.0, BSD and ISC are usually fine. **Please be careful with GPL and AGPL.** AGPL can force the whole app to be open under AGPL terms, even when shared as a desktop or Android app.
+- [ ] Review the license and transitive dependencies. MIT, Apache-2.0, BSD and ISC are common here. Escalate GPL, AGPL or uncertain terms for compatibility review before adding a package.
 - [ ] **No network or tracking code.** Look at its source and its own dependencies.
-- [ ] **Works in the browser and in a Web Worker.** No Node-only APIs.
+- [ ] **Runs in its target environment.** Shared PDF operations need browser and worker support without Node-only APIs.
 - [ ] **Still maintained.** Recent releases and a healthy number of users.
 - [ ] **Size is okay.** Check the build output. Lazy load big libraries inside the tool that needs them.
 - [ ] **`package-lock.json` is committed.**
 - [ ] **Attribution updated.** Update [THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md) (and `android/app/src/main/assets/THIRD_PARTY_NOTICES.txt` if Android-distributed libraries change).
 - [ ] **Correct dependency section.** Keep frontend/build packages bundled by Vite in `devDependencies` rather than `dependencies` when `electron/` scripts do not import them at runtime.
 
-In the PR description, write the licence and why the package is needed. If you are unsure about any point, ask. We are happy to check together.
-
-## PDF libraries to look at
-
-Please check the current licence and how active the project is before choosing. These things can change.
+## Bundled PDF libraries
 
 | Library | Typical use | Note |
 |---|---|---|
 | `pdf-lib` | Create, merge, split, reorder, sign, edit pages | Pure JavaScript, client-side PDF manipulation |
 | `pdfjs-dist` | Draw pages on canvas, extract text, viewer rendering | Mozilla PDF.js with bundled local worker so nothing loads from a CDN |
 | `@pdfsmaller/pdf-encrypt` / `@pdfsmaller/pdf-decrypt` | Password-protect and unlock PDFs | Pure JS PDF encryption and decryption libraries bundled locally |
-| MuPDF (WASM builds) | Fast rendering and compression | Has been AGPL in the past, so check license compatibility carefully |
+| `pako` | Flate compression | Used by `pdf-lib` to compress packed one-bit image streams |
+
+MuPDF is outside the current stack. Review licensing, including AGPL obligations, before considering a WASM build.
 
 ## Desktop tooling
 
@@ -51,7 +34,7 @@ Please check the current licence and how active the project is before choosing. 
 
 Use Node 22.22.2 or later on the CI Node 22 line. The desktop build tree includes node-gyp 13.2.0, which requires that patch level or Node 24.15+ on the Node 24 line. The Capacitor launcher cannot provide missing Node APIs.
 
-### Packaging overrides
+## Packaging overrides
 
 Review the npm overrides when upgrading Electron Builder. Remove each override once its parent supports the patched version. Check a clean install, `npm ls --all`, the full audit, Android sync and Linux and Windows packaging.
 
