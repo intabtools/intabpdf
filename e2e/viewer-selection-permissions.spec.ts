@@ -29,6 +29,12 @@ async function buildTestPdfBytes(): Promise<Uint8Array> {
 
 test.describe('Phase 4, 5, 6 & 7: PDF Viewer Selection, Rotation, Copy & Permissions', () => {
   test('aligns text layers on 90/180/270 rotated pages, supports double-click word select, zoom, scroll preservation, Ctrl+A, copy, and share menu', async ({ page, context }) => {
+    const renderUpdateErrors: string[] = [];
+    page.on('console', (message) => {
+      if (/Cannot update a component.*while rendering/i.test(message.text())) {
+        renderUpdateErrors.push(message.text());
+      }
+    });
     await context.grantPermissions(['clipboard-read', 'clipboard-write']);
     const pdfBytes = await buildTestPdfBytes();
 
@@ -43,8 +49,10 @@ test.describe('Phase 4, 5, 6 & 7: PDF Viewer Selection, Rotation, Copy & Permiss
     await page.waitForSelector('.pg-item[data-page="1"] .textLayer span', { timeout: 15000 });
     await page.waitForTimeout(300);
 
-    // 1. Share PDF button present in viewer toolbar
-    await expect(page.getByRole('button', { name: 'Share PDF' })).toBeVisible();
+    // 1. Share PDF button hidden on Electron Desktop while keeping Search & Fullscreen controls visible
+    await expect(page.locator('.vtb [aria-label="Share PDF"]')).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Find text in document (Ctrl+F)' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Enter full screen (F)' })).toBeVisible();
 
     // 2. Rotated pages 90°, 180°, 270° must match canvas dimensions & have transform applied
     for (const [pageNum, expectedRotation] of [
@@ -102,6 +110,8 @@ test.describe('Phase 4, 5, 6 & 7: PDF Viewer Selection, Rotation, Copy & Permiss
     expect(dblState.selText.trim().length).toBeGreaterThan(0);
     expect(dblState.zoomText).toBe(zoomBeforeDbl);
     expect(dblState.menuVisible).toBe(true);
+    await expect(page.locator('.viewer-selection-menu button', { hasText: 'Share' })).toHaveCount(0);
+    await expect(page.locator('.viewer-selection-menu button', { hasText: 'Search Web' })).toBeVisible();
 
     // 4. Copy selected text via selection menu
     await page.locator('.viewer-selection-menu button', { hasText: 'Copy' }).click();
@@ -265,6 +275,7 @@ test.describe('Phase 4, 5, 6 & 7: PDF Viewer Selection, Rotation, Copy & Permiss
       buffer: Buffer.from(pdfBytes),
     });
     await page.waitForSelector('.pg-item[data-page="1"] .textLayer span', { timeout: 15000 });
+    await expect(page.locator('.vtb [aria-label="Share PDF"]')).toBeVisible();
     await page.keyboard.press('Control+a');
     await page.waitForTimeout(200);
     await expect(page.locator('.viewer-selection-menu')).toHaveCount(0);
@@ -284,6 +295,7 @@ test.describe('Phase 4, 5, 6 & 7: PDF Viewer Selection, Rotation, Copy & Permiss
     expect(androidSelection.text).not.toContain('InTab');
     expect(androidSelection.anchorInsidePdf).toBe(true);
     expect(androidSelection.focusInsidePdf).toBe(true);
+    expect(renderUpdateErrors).toEqual([]);
   });
 
   test('enforces PDF PermissionFlag.COPY restriction and resets state cleanly when switching to an unrestricted PDF', async ({ page }) => {
@@ -326,6 +338,7 @@ test.describe('Phase 4, 5, 6 & 7: PDF Viewer Selection, Rotation, Copy & Permiss
       buffer: Buffer.from(plainBytes),
     });
     await page.waitForSelector('.pg-item[data-page="1"] .textLayer span', { timeout: 15000 });
+    await expect(page.locator('.vtb [aria-label="Share PDF"]')).toHaveCount(0);
     await expect(page.locator('.viewer-permission-banner')).toHaveCount(0);
     await expect(page.locator('.pg-item[data-page="1"] .textLayer.copy-restricted')).toHaveCount(0);
 

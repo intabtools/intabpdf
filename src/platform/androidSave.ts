@@ -106,6 +106,29 @@ export type CleanupLeftoverSafResult =
 export interface DocumentSavePlugin {
   prepareSaveDestination(): Promise<PrepareSaveDestinationResult>;
   writeToDestination(options: WriteToDestinationOptions): Promise<WriteToDestinationResult>;
+  beginStagedTransfer?(options: {
+    expectedTotalBytes: number;
+    purpose?: 'save' | 'share';
+    fileName?: string;
+  }): Promise<{ transferId: string; chunkSizeBytes?: number }>;
+  appendStagedChunk?(options: {
+    transferId: string;
+    chunkIndex: number;
+    offset: number;
+    base64Data: string;
+  }): Promise<{ transferId: string; bytesReceived: number; nextChunkIndex: number }>;
+  commitStagedSave?(options: {
+    transferId: string;
+    fileName: string;
+    mimeType: string;
+    replaceExisting: boolean;
+  }): Promise<WriteToDestinationResult>;
+  finalizeStagedShare?(options: {
+    transferId: string;
+  }): Promise<{ fileUrl: string }>;
+  abortStagedTransfer?(options: {
+    transferId: string;
+  }): Promise<{ aborted: boolean }>;
   listRecoveryBackups(): Promise<{ backups: RecoveryBackupSummary[] }>;
   exportRecoveryBackup(options: { recoveryId: string }): Promise<ExportRecoveryBackupResult>;
   confirmDeleteRecoveryBackup(options: { recoveryId: string }): Promise<DeleteRecoveryBackupResult>;
@@ -116,7 +139,103 @@ export interface DocumentSavePlugin {
   }): Promise<CleanupLeftoverSafResult>;
 }
 
+export const DEFAULT_ANDROID_TRANSFER_CHUNK_BYTES = 1024 * 1024; // 1 MiB
+
 const DocumentSave = registerPlugin<DocumentSavePlugin>('DocumentSave');
+
+export function getDocumentSavePlugin(): DocumentSavePlugin {
+  return DocumentSave;
+}
+
+export interface StagedTransferProgress {
+  bytesTransferred: number;
+  totalBytes: number;
+  percent: number;
+}
+
+export interface StreamBytesToNativeStageOptions {
+  purpose: 'save' | 'share';
+  fileName?: string;
+  signal?: AbortSignal;
+  onProgress?: (progress: StagedTransferProgress) => void;
+  chunkSizeBytes?: number;
+}
+
+/**
+ * Streams a caller-owned Uint8Array in 1 MiB read-only subarray chunks to native staging storage
+ * without creating a full-document Base64 copy or detaching/mutating the caller's buffer.
+ */
+export async function streamBytesToNativeStage(
+  bytes: Uint8Array,
+  plugin: DocumentSavePlugin = DocumentSave,
+  options: StreamBytesToNativeStageOptions = { purpose: 'save' },
+): Promise<string> {
+  if (
+    typeof plugin.beginStagedTransfer !== 'function' ||
+    typeof plugin.appendStagedChunk !== 'function' ||
+    typeof plugin.abortStagedTransfer !== 'function'
+  ) {
+    throw new Error('Staged native transfer is unavailable.');
+  }
+  if (!bytes || bytes.byteLength === 0) {
+    throw new Error('Cannot transfer an empty file.');
+  }
+  if (options.signal?.aborted) {
+    throw new DOMException('Transfer cancelled', 'AbortError');
+  }
+
+  const totalBytes = bytes.byteLength;
+  const { transferId, chunkSizeBytes } = await plugin.beginStagedTransfer({
+    expectedTotalBytes: totalBytes,
+    purpose: options.purpose,
+    fileName: options.fileName,
+  });
+
+  const requestedChunkSize =
+    typeof options.chunkSizeBytes === 'number' &&
+    Number.isFinite(options.chunkSizeBytes) &&
+    options.chunkSizeBytes > 0
+      ? Math.floor(options.chunkSizeBytes)
+      : DEFAULT_ANDROID_TRANSFER_CHUNK_BYTES;
+  const resolvedChunkSize =
+    typeof chunkSizeBytes === 'number' && Number.isFinite(chunkSizeBytes) && chunkSizeBytes > 0
+      ? Math.max(1, Math.min(Math.floor(chunkSizeBytes), requestedChunkSize))
+      : requestedChunkSize;
+
+  try {
+    let offset = 0;
+    let chunkIndex = 0;
+    while (offset < totalBytes) {
+      if (options.signal?.aborted) {
+        throw new DOMException('Transfer cancelled', 'AbortError');
+      }
+      const end = Math.min(offset + resolvedChunkSize, totalBytes);
+      // Use a read-only subarray view so the caller's Uint8Array and ArrayBuffer remain intact.
+      const chunkView = bytes.subarray(offset, end);
+      const base64Data = uint8ArrayToBase64(chunkView);
+      await plugin.appendStagedChunk({
+        transferId,
+        chunkIndex,
+        offset,
+        base64Data,
+      });
+      if (options.signal?.aborted) {
+        throw new DOMException('Transfer cancelled', 'AbortError');
+      }
+      offset = end;
+      chunkIndex += 1;
+      options.onProgress?.({
+        bytesTransferred: offset,
+        totalBytes,
+        percent: Math.round((offset / totalBytes) * 100),
+      });
+    }
+    return transferId;
+  } catch (err) {
+    await plugin.abortStagedTransfer({ transferId }).catch(() => undefined);
+    throw err;
+  }
+}
 
 let isSaveInProgress = false;
 
@@ -221,6 +340,12 @@ export async function cleanupAndroidLeftoverSafFile(
   return plugin.cleanupLeftoverSafFile(options);
 }
 
+export interface SaveFileAndroidOptions {
+  signal?: AbortSignal;
+  onProgress?: (progress: StagedTransferProgress) => void;
+  chunkSizeBytes?: number;
+}
+
 /**
  * Saves a generated document into Android's SAF-granted Documents/InTabPDF/ folder without
  * invoking the Share sheet or touching legacy File APIs in public shared storage.
@@ -230,6 +355,7 @@ export async function saveFileAndroid(
   initialFileName: string,
   mimeType = 'application/pdf',
   plugin: DocumentSavePlugin = DocumentSave,
+  options?: SaveFileAndroidOptions,
 ): Promise<SaveFileResult> {
   if (isSaveInProgress) {
     throw new Error('A save operation is already in progress.');
@@ -237,16 +363,31 @@ export async function saveFileAndroid(
   if (!bytes || bytes.byteLength === 0) {
     throw new Error('Cannot save an empty file.');
   }
+  if (options?.signal?.aborted) {
+    throw new DOMException('Save cancelled', 'AbortError');
+  }
 
   isSaveInProgress = true;
+  let activeTransferId: string | null = null;
+  let legacyBase64Data: string | null = null;
+
+  const supportsStagedTransfer =
+    typeof plugin.beginStagedTransfer === 'function' &&
+    typeof plugin.appendStagedChunk === 'function' &&
+    typeof plugin.commitStagedSave === 'function' &&
+    typeof plugin.abortStagedTransfer === 'function';
+
   try {
-    const base64Data = uint8ArrayToBase64(bytes);
     let targetFileName = initialFileName;
     let replaceExisting = false;
+    let forcedConflictName: string | undefined;
     let forcedReplaceUnsupportedReason: string | undefined;
     let repromptsUsed = 0;
 
     for (let attempt = 0; attempt < 6; attempt++) {
+      if (options?.signal?.aborted) {
+        throw new DOMException('Save cancelled', 'AbortError');
+      }
       const prep = await plugin.prepareSaveDestination();
       if (prep.cancelled) {
         return { saved: false, outcome: 'cancelled' };
@@ -271,14 +412,14 @@ export async function saveFileAndroid(
       // Resolve any pre-existing collision before transferring bytes across the bridge
       while (true) {
         const matchedExisting = findCollisionCaseInsensitive(existingNames, targetFileName);
-        if (!matchedExisting && !forcedReplaceUnsupportedReason) {
+        if (!matchedExisting && !forcedConflictName && !forcedReplaceUnsupportedReason) {
           break;
         }
         if (replaceExisting && !forcedReplaceUnsupportedReason) {
           break;
         }
 
-        const conflictName = matchedExisting || targetFileName;
+        const conflictName = matchedExisting || forcedConflictName || targetFileName;
         const suggestedName = await suggestUniqueFileName(conflictName, (candidate) =>
           Boolean(findCollisionCaseInsensitive(existingNames, candidate)),
         );
@@ -287,6 +428,7 @@ export async function saveFileAndroid(
           displayPath,
           replaceDisabledReason: forcedReplaceUnsupportedReason,
         });
+        forcedConflictName = undefined;
         forcedReplaceUnsupportedReason = undefined;
 
         if (resolution.action === 'cancel') {
@@ -317,14 +459,39 @@ export async function saveFileAndroid(
         break;
       }
 
-      const writeRes = await plugin.writeToDestination({
-        fileName: targetFileName,
-        mimeType,
-        base64Data,
-        replaceExisting,
-      });
+      if (options?.signal?.aborted) {
+        throw new DOMException('Save cancelled', 'AbortError');
+      }
+      let writeRes: WriteToDestinationResult;
+      if (supportsStagedTransfer) {
+        if (activeTransferId === null) {
+          activeTransferId = await streamBytesToNativeStage(bytes, plugin, {
+            purpose: 'save',
+            signal: options?.signal,
+            onProgress: options?.onProgress,
+            chunkSizeBytes: options?.chunkSizeBytes,
+          });
+        }
+        writeRes = await plugin.commitStagedSave!({
+          transferId: activeTransferId,
+          fileName: targetFileName,
+          mimeType,
+          replaceExisting,
+        });
+      } else {
+        if (legacyBase64Data === null) {
+          legacyBase64Data = uint8ArrayToBase64(bytes);
+        }
+        writeRes = await plugin.writeToDestination({
+          fileName: targetFileName,
+          mimeType,
+          base64Data: legacyBase64Data,
+          replaceExisting,
+        });
+      }
 
       if (writeRes.status === 'saved') {
+        activeTransferId = null;
         const resolvedWarning: SaveCleanupWarning | undefined =
           writeRes.cleanupWarning ??
           (writeRes.warning
@@ -357,6 +524,7 @@ export async function saveFileAndroid(
 
       if (writeRes.status === 'conflict') {
         targetFileName = writeRes.existingFileName;
+        forcedConflictName = writeRes.existingFileName;
         replaceExisting = false;
         continue;
       }
@@ -369,6 +537,7 @@ export async function saveFileAndroid(
       }
 
       if (writeRes.status === 'recovery_failed') {
+        activeTransferId = null;
         const recovery: RecoveryBackupSummary = {
           recoveryId: writeRes.recoveryId,
           originalFileName: writeRes.originalFileName,
@@ -395,6 +564,7 @@ export async function saveFileAndroid(
       }
 
       if (writeRes.status === 'failed') {
+        activeTransferId = null;
         if (writeRes.cleanupWarning) {
           notifySaveCleanupWarning(writeRes.cleanupWarning);
         }
@@ -410,6 +580,9 @@ export async function saveFileAndroid(
 
     throw new Error('Save did not complete after multiple conflict resolution attempts.');
   } finally {
+    if (activeTransferId !== null && plugin.abortStagedTransfer) {
+      await plugin.abortStagedTransfer({ transferId: activeTransferId }).catch(() => undefined);
+    }
     isSaveInProgress = false;
   }
 }

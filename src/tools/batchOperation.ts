@@ -1,8 +1,20 @@
 // Reusable sequential batch-processing engine for multi-file PDF operations.
-import { createZip } from '../core/zip';
+import { createZip, MAX_ZIP32_ENTRY_COUNT } from '../core/zip';
 import type { ZipEntry } from '../core/zip';
 import { getCleanBaseName } from './filename';
+import type { LoadingProgress } from '../components/loadingOperations';
 import type { StagedFile } from './types';
+
+/**
+ * Error indicating a batch-wide safety limit (aggregate memory or ZIP entry count)
+ * that must halt the entire batch immediately rather than continuing as a per-file failure.
+ */
+export class BatchLimitError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'BatchLimitError';
+  }
+}
 
 export interface BatchItemOutput {
   name: string;
@@ -16,6 +28,11 @@ export interface BatchStats {
   failures: { fileName: string; reason: string }[];
 }
 
+export function batchFailure(action: string, failures: BatchStats['failures']) {
+  const reasons = failures.map(f => `${f.fileName} — ${f.reason}`).join(' • ');
+  return new Error(`All ${failures.length} files failed to ${action}. ${reasons}`);
+}
+
 export interface BatchOperationOptions {
   actionVerb: string;
   stagedFiles: StagedFile[];
@@ -25,6 +42,7 @@ export interface BatchOperationOptions {
     signal?: AbortSignal
   ) => Promise<BatchItemOutput | BatchItemOutput[]>;
   updateMessage?: (message: string) => void;
+  updateProgress?: (progress: LoadingProgress | null) => void;
   onExtraStateChange?: (key: string, value: unknown) => void;
   outputZipBaseName?: string;
   signal?: AbortSignal;
@@ -40,6 +58,7 @@ export async function executeBatchOperation({
   stagedFiles,
   processFile,
   updateMessage,
+  updateProgress,
   onExtraStateChange,
   signal,
 }: BatchOperationOptions): Promise<Uint8Array> {
@@ -63,6 +82,11 @@ export async function executeBatchOperation({
 
     const curFile = stagedFiles[i];
     updateMessage?.(`${actionVerb}: processing file ${i + 1} of ${stagedFiles.length}…`);
+    updateProgress?.({
+      current: i,
+      total: stagedFiles.length,
+      label: `File ${i + 1} of ${stagedFiles.length}`,
+    });
 
     // Micro-pause to yield to event loop so UI loader updates, paints, and receives cancel click
     await new Promise((resolve) => setTimeout(resolve, 10));
@@ -80,6 +104,13 @@ export async function executeBatchOperation({
       }
 
       const items = Array.isArray(result) ? result : [result];
+
+      if (!items.length) throw new Error('No output was produced.');
+      if (zipEntries.length + items.length > MAX_ZIP32_ENTRY_COUNT) {
+        throw new BatchLimitError(
+          `Batch output exceeded maximum ZIP entry count (${MAX_ZIP32_ENTRY_COUNT} entries). Split the operation into smaller batches.`
+        );
+      }
 
       for (const item of items) {
         let entryName = item.name;
@@ -105,10 +136,13 @@ export async function executeBatchOperation({
       if (
         signal?.aborted ||
         (err instanceof Error &&
-          (err.name === 'AbortError' ||
+          (err.name === 'BatchLimitError' ||
+            err.name === 'AbortError' ||
             err.name === 'RenderingCancelledException' ||
             err.message.toLowerCase().includes('cancel')))
       ) {
+        zipEntries.length = 0;
+        usedNames.clear();
         throw err;
       }
       const reason =
@@ -127,10 +161,7 @@ export async function executeBatchOperation({
   }
 
   if (zipEntries.length === 0) {
-    const sampleReason = failures[0]?.reason ? `: ${failures[0].reason}` : '';
-    throw new Error(
-      `All ${stagedFiles.length} files failed to process${sampleReason}`
-    );
+    throw batchFailure('process', failures);
   }
 
   const batchStats: BatchStats = {

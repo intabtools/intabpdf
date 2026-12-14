@@ -62,6 +62,49 @@ describe('ProcessingContext Targeted Regression Tests', () => {
     expect(result1).toBe('op1-success');
   });
 
+  it('keeps the active operation cancellable across current and stale import completions', async () => {
+    const ctx = setupContext();
+    const oldImport = ctx.startProcessing('First import');
+    const owner = new AbortController();
+    let started!: () => void;
+    const ready = new Promise<void>((resolve) => { started = resolve; });
+    const operation = ctx.runWithProcessing('Operation', (signal) => {
+      started();
+      return new Promise((_, reject) => {
+        signal.addEventListener('abort', () => reject(signal.reason), { once: true });
+      });
+    }, owner);
+    await ready;
+
+    const newerImport = ctx.startProcessing('Second import');
+    ctx.stopProcessing(oldImport);
+    ctx.stopProcessing(newerImport);
+    await expect(ctx.runWithProcessing('Overlap', async () => 'unexpected'))
+      .rejects.toThrow('Another operation is already in progress');
+    expect(owner.signal.aborted).toBe(false);
+
+    ctx.cancelProcessing?.();
+    await expect(operation).rejects.toMatchObject({ name: 'AbortError' });
+    expect(owner.signal.aborted).toBe(true);
+    await expect(ctx.runWithProcessing('Next operation', async () => 'ready')).resolves.toBe('ready');
+  });
+
+  it('discards a successful value when a non-interruptible operation settles after abort', async () => {
+    const ctx = setupContext();
+    const owner = new AbortController();
+    let finish!: (value: string) => void;
+    let started!: () => void;
+    const ready = new Promise<void>((resolve) => { started = resolve; });
+    const operation = ctx.runWithProcessing('Operation', async () => {
+      started();
+      return new Promise<string>((resolve) => { finish = resolve; });
+    }, owner);
+    await ready;
+    owner.abort();
+    finish('discard this result');
+    await expect(operation).rejects.toMatchObject({ name: 'AbortError' });
+  });
+
   it('cancel aborts the active signal and notifies listeners', async () => {
     const ctx = setupContext();
 

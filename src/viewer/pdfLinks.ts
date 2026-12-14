@@ -220,8 +220,8 @@ export function createPdfLinkService(
         if (targetPage !== null && targetPage >= 1 && targetPage <= doc.numPages) {
           onNavigate(targetPage);
         }
-      } catch (err) {
-        console.warn('Failed to resolve internal PDF destination:', err);
+      } catch {
+        console.warn('Failed to resolve internal PDF destination.');
       }
     },
 

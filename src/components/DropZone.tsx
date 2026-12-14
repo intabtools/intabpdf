@@ -2,10 +2,16 @@ import { useRef, useState } from 'react';
 import type { DragEvent, ReactNode } from 'react';
 import { FileText, Plus } from 'lucide-react';
 import { getPlatformType, type OpenedFile } from '../platform';
+import { readFileSelection } from './readFileSelection';
 import {
   validateAndroidPdfSelectionSize,
   validateFileSelectionCount,
 } from './dropZoneValidation';
+
+export interface ReadFailure {
+  names: string[];
+  retry: () => void;
+}
 
 interface DropZoneProps {
   title?: string;
@@ -13,11 +19,13 @@ interface DropZoneProps {
   ctaText?: string;
   accept?: string;
   multiple?: boolean;
-  onFilesSelected?: (files: OpenedFile[]) => void;
-  onFilesSelectedStart?: (files: FileList | File[]) => void;
+  onFilesSelected?: (files: OpenedFile[], requestId?: number, failure?: ReadFailure) => void;
+  onFilesSelectedStart?: (files: FileList | File[]) => number | false | void;
   onMultipleRejected?: (count: number) => void;
   onFileRejected?: (message: string) => void;
   className?: string;
+  artwork?: ReactNode;
+  showDropHint?: boolean;
 }
 
 export default function DropZone({
@@ -31,45 +39,31 @@ export default function DropZone({
   onMultipleRejected,
   onFileRejected,
   className = '',
+  artwork,
+  showDropHint = false,
 }: DropZoneProps): ReactNode {
   const [isDragging, setIsDragging] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
-  const processFileList = async (fileList: FileList | File[] | null) => {
-    if (!fileList || fileList.length === 0 || !onFilesSelected) {
+  const processFileList = async (fileList: File[]) => {
+    if (fileList.length === 0 || !onFilesSelected) {
       return;
     }
+    const requestId = onFilesSelectedStart?.(fileList);
+    if (requestId === false) return;
+    const importId = typeof requestId === 'number' ? requestId : undefined;
     // Yield to the event loop so the browser paints the loading screen immediately
     await new Promise((resolve) => setTimeout(resolve, 0));
-    const openedFiles: OpenedFile[] = [];
-
-    if (!validateFileSelectionCount(fileList.length, multiple, onMultipleRejected)) {
+    const { opened, failed } = await readFileSelection(fileList);
+    if (failed.length) {
+      if (importId === undefined) onFileRejected?.(`Could not read ${failed.join(', ')}.`);
+      onFilesSelected([], importId, {
+        names: failed,
+        retry: () => void processFileList(fileList),
+      });
       return;
     }
-
-    try {
-      for (let i = 0; i < fileList.length; i++) {
-        const file = fileList[i];
-        try {
-          const buffer = await file.arrayBuffer();
-          openedFiles.push({
-            name: file.name,
-            bytes: new Uint8Array(buffer),
-          });
-        } catch (err) {
-          console.error(`Failed to read file ${file.name}:`, err);
-        }
-      }
-
-      if (openedFiles.length > 0) {
-        onFilesSelected(openedFiles);
-      } else {
-        onFilesSelected([]);
-      }
-    } catch (err) {
-      console.error('Failed to process file list:', err);
-      onFilesSelected([]);
-    }
+    onFilesSelected(opened, importId);
   };
 
   const handleClick = () => {
@@ -102,7 +96,6 @@ export default function DropZone({
       return;
     }
 
-    onFilesSelectedStart?.(fileArray);
     void processFileList(fileArray);
   };
 
@@ -142,17 +135,19 @@ export default function DropZone({
             return;
           }
 
-          onFilesSelectedStart?.(fileArray);
           void processFileList(fileArray);
         }}
       />
       <span className="di">
-        <FileText size={22} />
-        <u><Plus size={11} strokeWidth={2.5} /></u>
+        {artwork ?? <>
+          <FileText size={22} />
+          <u><Plus size={11} strokeWidth={2.5} /></u>
+        </>}
       </span>
       <span className="dt">
         <b>{title}</b>
         <small>{subtitle}</small>
+        {showDropHint && <small className="dz-drop-hint">or drag and drop here</small>}
       </span>
       <span className="go">{ctaText}</span>
     </button>

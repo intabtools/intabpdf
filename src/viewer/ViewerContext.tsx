@@ -223,9 +223,9 @@ export function ViewerProvider({ children }: { children: ReactNode }) {
           setIsLoading(false);
         }
         return file;
-      } catch (err) {
+      } catch {
         setIsLoading(false);
-        console.error('Failed to pick PDF file:', err);
+        console.error('Failed to pick PDF file.');
         return null;
       }
     },

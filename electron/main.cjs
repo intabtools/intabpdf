@@ -10,7 +10,7 @@ const {
   createOpenPdfExternalUrlHandler,
 } = require('./security.cjs');
 
-const isDev = process.argv.includes('--dev');
+const isDev = !app.isPackaged && process.argv.includes('--dev');
 // INTAB_TEST_DIST lets the automated tests load a fixture page instead of the
 // real frontend. It is ignored in packaged builds.
 const frontendDir =
@@ -35,9 +35,11 @@ function queuePdf(filePath) {
   if (!pendingFiles.includes(resolved)) {
     pendingFiles.push(resolved);
   }
-  flushPendingFiles().catch((error) => {
-    console.error('Failed to process pending PDFs:', error);
-  });
+  flushPendingFiles().catch(logQueueFailure);
+}
+
+function logQueueFailure() {
+  console.error('Failed to process pending PDFs.');
 }
 
 // Deliver queued PDFs in order.
@@ -82,7 +84,7 @@ async function flushPendingFiles() {
         });
       } catch (error) {
         pendingFiles.shift();
-        console.error(`Could not open PDF: ${filePath}`, error);
+        console.error('Could not open PDF.');
         if (win && !win.isDestroyed()) {
           let userError =
             'Could not open this PDF. Check whether the file is damaged, unsupported, or accessible.';
@@ -120,7 +122,7 @@ async function flushPendingFiles() {
     // Resume if new files arrived while the queue was being processed.
     if (rendererReady && pendingFiles.length > 0) {
       queueMicrotask(() => {
-        flushPendingFiles().catch(console.error);
+        flushPendingFiles().catch(logQueueFailure);
       });
     }
   }
@@ -259,8 +261,8 @@ function createWindow() {
   // canonical repository externally in the system's default browser.
   wc.setWindowOpenHandler(({ url }) => {
     if (isAllowedExternalUrl(url)) {
-      shell.openExternal(url).catch((err) => {
-        console.error('Failed to open external URL:', err);
+      shell.openExternal(url).catch(() => {
+        console.error('Failed to open external URL.');
       });
     }
     return { action: 'deny' };
@@ -295,33 +297,27 @@ if (!gotLock) {
       win.focus();
     }
   });
+
+  function isTrustedMainFrame(event) {
+    if (!win || win.isDestroyed() || event.sender !== win.webContents) return false;
+    const frame = event.senderFrame;
+    return Boolean(frame && frame === win.webContents.mainFrame && isAllowedNavigation(frame.url));
+  }
+
   ipcMain.on('has-pending-file', (event) => {
-    if (!win || win.isDestroyed()) {
-      event.returnValue = false;
-      return;
-    }
-    if (event.sender !== win.webContents) {
-      event.returnValue = false;
-      return;
-    }
-    event.returnValue = pendingFiles.length > 0;
+    event.returnValue = isTrustedMainFrame(event) && pendingFiles.length > 0;
   });
   ipcMain.on('clear-pending-file', (event) => {
-    if (!win || win.isDestroyed()) return;
-    if (event.sender !== win.webContents) return;
+    if (!isTrustedMainFrame(event)) return;
     pendingFiles.length = 0;
   });
 
   // Safely open the canonical repository externally via IPC from our trusted main frame.
   ipcMain.on('open-external-url', (event, rawUrl) => {
-    if (!win || win.isDestroyed()) return;
-    if (event.sender !== win.webContents) return;
-    const frame = event.senderFrame;
-    if (!frame || frame !== win.webContents.mainFrame) return;
-    if (!isAllowedNavigation(frame.url)) return;
+    if (!isTrustedMainFrame(event)) return;
     if (typeof rawUrl === 'string' && isAllowedExternalUrl(rawUrl)) {
-      shell.openExternal(rawUrl).catch((err) => {
-        console.error('Failed to open external URL:', err);
+      shell.openExternal(rawUrl).catch(() => {
+        console.error('Failed to open external URL.');
       });
     }
   });
@@ -340,11 +336,7 @@ if (!gotLock) {
 
   // Scoped clipboard write IPC from verified main frame of the application.
   ipcMain.handle('copy-text', (event, rawText) => {
-    if (!win || win.isDestroyed()) return false;
-    if (event.sender !== win.webContents) return false;
-    const frame = event.senderFrame;
-    if (!frame || frame !== win.webContents.mainFrame) return false;
-    if (!isAllowedNavigation(frame.url)) return false;
+    if (!isTrustedMainFrame(event)) return false;
     if (typeof rawText !== 'string') return false;
     clipboard.writeText(rawText);
     return true;
@@ -352,24 +344,16 @@ if (!gotLock) {
 
   // Synchronize viewer copy-permission status for native context menus.
   ipcMain.on('set-viewer-copy-allowed', (event, allowed) => {
-    if (!win || win.isDestroyed()) return;
-    if (event.sender !== win.webContents) return;
-    const frame = event.senderFrame;
-    if (!frame || frame !== win.webContents.mainFrame) return;
-    if (!isAllowedNavigation(frame.url)) return;
+    if (!isTrustedMainFrame(event)) return;
     viewerCopyAllowed = Boolean(allowed);
   });
 
   // Only accept readiness messages from our own renderer's main frame,
   // loaded from an allowed origin.
   ipcMain.on('renderer-ready', (event) => {
-    if (!win || win.isDestroyed()) return;
-    if (event.sender !== win.webContents) return;
-    const frame = event.senderFrame;
-    if (!frame || frame !== win.webContents.mainFrame) return;
-    if (!isAllowedNavigation(frame.url)) return;
+    if (!isTrustedMainFrame(event)) return;
     rendererReady = true;
-    flushPendingFiles().catch(console.error);
+    flushPendingFiles().catch(logQueueFailure);
   });
   app.whenReady().then(() => {
     configureSessionSecurity();

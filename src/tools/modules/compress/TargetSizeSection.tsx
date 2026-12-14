@@ -1,22 +1,27 @@
 // Sub-component for target-size inputs and quick preset buttons in PDF compression.
 import type { ReactNode } from 'react';
 import { AlertCircle, Info } from 'lucide-react';
+import SelectField from '../../../components/SelectField';
 import type { StagedFile } from '../../types';
 import { formatBytes } from '../../../core/formatBytes';
 import { TARGET_PRESETS, type TargetPreset } from './compressConfig';
 
+import { imageUnits, type ImageUnit } from './imageTargetSize';
+
 export interface TargetSizeSectionProps {
+  imageOnly?: boolean;
   file: StagedFile | undefined;
   targetValue: string;
   onTargetValueChange: (val: string) => void;
-  targetUnit: 'KB' | 'MB';
-  onTargetUnitChange: (unit: 'KB' | 'MB') => void;
+  targetUnit: ImageUnit;
+  onTargetUnitChange: (unit: ImageUnit) => void;
   targetBytes: number | null;
   targetLabel: string | null;
   onApplyPreset: (preset: TargetPreset) => void;
 }
 
 export default function TargetSizeSection({
+  imageOnly,
   file,
   targetValue,
   onTargetValueChange,
@@ -27,12 +32,14 @@ export default function TargetSizeSection({
   onApplyPreset,
 }: TargetSizeSectionProps): ReactNode {
   const numericVal = parseFloat(targetValue);
-  const isValid = !isNaN(numericVal) && numericVal > 0;
+  const isValid = imageOnly ? targetBytes !== null : !isNaN(numericVal) && numericVal > 0;
   const isTooSmall = isValid && targetBytes !== null && targetBytes < 30 * 1024;
   const isLargerThanOriginal = Boolean(file && targetBytes && targetBytes >= file.size);
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: '12px', minWidth: 0, width: '100%' }}>
+    <div
+      style={{ display: 'flex', flexDirection: 'column', gap: '12px', minWidth: 0, width: '100%' }}
+    >
       <div>
         <label
           htmlFor="target-size-input"
@@ -44,15 +51,18 @@ export default function TargetSizeSection({
             marginBottom: '6px',
           }}
         >
-          Desired output size
+          {imageOnly ? 'Target per PDF' : 'Desired output size'}
         </label>
 
         {/* Input & Unit Selector Group */}
-        <div style={{ display: 'flex', gap: '8px', alignItems: 'center', minWidth: 0, width: '100%' }}>
+        <div
+          style={{ display: 'flex', gap: '8px', alignItems: 'center', minWidth: 0, width: '100%' }}
+        >
           <input
             id="target-size-input"
             type="number"
-            min="1"
+            min={imageOnly ? undefined : '1'}
+            inputMode="decimal"
             step="any"
             value={targetValue}
             onChange={(e) => onTargetValueChange(e.target.value)}
@@ -73,27 +83,20 @@ export default function TargetSizeSection({
               boxSizing: 'border-box',
             }}
           />
-          <select
-            aria-label="Target size unit"
+          <SelectField<ImageUnit>
+            ariaLabel="Target size unit"
+            variant="compact"
             value={targetUnit}
-            onChange={(e) => onTargetUnitChange(e.target.value as 'KB' | 'MB')}
-            style={{
-              padding: '9px 12px',
-              borderRadius: 'var(--radius-sm)',
-              border: '1px solid var(--border)',
-              background: 'var(--surface-2)',
-              color: 'var(--text)',
-              fontSize: '13px',
-              fontWeight: 600,
-              cursor: 'pointer',
-              minHeight: '42px',
-              flexShrink: 0,
-              boxSizing: 'border-box',
-            }}
-          >
-            <option value="KB">KB</option>
-            <option value="MB">MB</option>
-          </select>
+            onChange={onTargetUnitChange}
+            options={
+              imageOnly
+                ? imageUnits.map((value) => ({ value, label: value }))
+                : [
+                    { value: 'KB', label: 'KB' },
+                    { value: 'MB', label: 'MB' },
+                  ]
+            }
+          />
         </div>
 
         {/* Validation error message */}
@@ -112,7 +115,11 @@ export default function TargetSizeSection({
             }}
           >
             <AlertCircle size={14} style={{ flexShrink: 0 }} />
-            <span>Please enter a valid target size greater than 0.</span>
+            <span>
+              {imageOnly
+                ? 'Enter 1 to 67,108,864 bytes. Use whole bytes or up to six decimal places in larger units.'
+                : 'Please enter a valid target size greater than 0.'}
+            </span>
           </div>
         )}
       </div>
@@ -130,29 +137,25 @@ export default function TargetSizeSection({
         >
           Quick target sizes
         </span>
-        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px', minWidth: 0, maxWidth: '100%' }}>
-          {TARGET_PRESETS.map((p) => {
+        <div
+          style={{ display: 'flex', flexWrap: 'wrap', gap: '6px', minWidth: 0, maxWidth: '100%' }}
+        >
+          {(imageOnly
+            ? [
+                { label: '50 KB', value: '50', unit: 'KB' as const, bytes: 50000 },
+                ...TARGET_PRESETS,
+              ]
+            : TARGET_PRESETS
+          ).map((p) => {
             const isActive = targetValue === p.value && targetUnit === p.unit;
             return (
               <button
                 key={p.label}
                 type="button"
+                className="preset-chip"
                 aria-pressed={isActive}
                 aria-label={`Set target to ${p.label}`}
                 onClick={() => onApplyPreset(p)}
-                style={{
-                  padding: '7px 12px',
-                  borderRadius: 'var(--radius-pill)',
-                  border: isActive ? '1px solid var(--text)' : '1px solid var(--border)',
-                  background: isActive ? 'var(--text)' : 'var(--surface-2)',
-                  color: isActive ? 'var(--background)' : 'var(--text)',
-                  fontSize: '12px',
-                  fontWeight: isActive ? 600 : 500,
-                  cursor: 'pointer',
-                  minHeight: '34px',
-                  boxSizing: 'border-box',
-                  transition: 'all 0.12s',
-                }}
               >
                 {p.label}
               </button>
@@ -181,15 +184,23 @@ export default function TargetSizeSection({
       >
         <Info size={15} style={{ flexShrink: 0, marginTop: '2px' }} />
         <div style={{ minWidth: 0, flex: 1, wordBreak: 'break-word' }}>
-          {isLargerThanOriginal ? (
+          {imageOnly ? (
             <span>
-              The requested target ({targetLabel}) is larger than the original file ({formatBytes(file!.size)}).
-              Stream packing will be applied without loss of image quality.
+              {targetBytes && <strong>{targetBytes.toLocaleString()} bytes per PDF. </strong>}
+              KB and MB are decimal. KiB and MiB use powers of 1024. Targets are best effort.
+              {isLargerThanOriginal && ' The original already fits.'}
+            </span>
+          ) : isLargerThanOriginal ? (
+            <span>
+              The requested target ({targetLabel}) is larger than the original file (
+              {formatBytes(file!.size)}). Stream packing will be applied without loss of image
+              quality.
             </span>
           ) : isTooSmall ? (
             <span>
-              Target size is very small ({targetLabel}). PDFs require structural overhead for fonts, page tables,
-              and cross-reference indices, so this target may not be reachable without losing content.
+              Target size is very small ({targetLabel}). PDFs require structural overhead for fonts,
+              page tables, and cross-reference indices, so this target may not be reachable without
+              losing content.
             </span>
           ) : (
             <span>

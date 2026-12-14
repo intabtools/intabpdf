@@ -1,13 +1,6 @@
 # Commit conventions
 
-Format: `area: short description`
-
-- Use lowercase and the "doing" form: "add", "fix", "update".
-- No full stop at the end.
-- Try to keep it under 70 characters.
-- The **area** tells where the change is. The **description** tells what changed.
-
-Do not worry if you get it wrong. PRs targeting `testing` are squash-merged, so a maintainer can tidy the commit message while merging.
+Use `area: short description`. Start with a lowercase imperative verb such as `add`, `fix` or `update`. Aim for fewer than 70 characters and omit the final full stop. Maintainers can refine the message when squash-merging into `testing`.
 
 ## Areas
 
@@ -15,7 +8,7 @@ Do not worry if you get it wrong. PRs targeting `testing` are squash-merged, so 
 |---|---|
 | `core:` | PDF processing logic |
 | `ui:` | Components, layout, styling, accessibility |
-| `web:` | Browser app, routing, PWA, service worker |
+| `web:` | Browser app, routing, prerendering and metadata |
 | `desktop:` | Electron side (`electron/` main process and preload, `src/platform/electron.ts`) |
 | `android:` | Capacitor side (native config, plugins) |
 | `build:` | Bundler, compiler config, scripts |
@@ -32,7 +25,7 @@ Do not worry if you get it wrong. PRs targeting `testing` are squash-merged, so 
 core: add page rotation to merge
 ui: fix drag-and-drop highlight in dark theme
 desktop: open pdf files passed at launch
-android: request storage permission on file pick
+android: validate shared pdf files
 android: open pdf files from the file manager
 ui: add pdf viewer page
 build: split pdf worker into separate chunk
@@ -45,7 +38,7 @@ logo: update favicon
 
 ## Tips
 
-- If a change touches many areas, use the main one, or leave the area out.
+- If a change touches many areas, use the primary area.
 - For a breaking change, add `!` after the area: `core!: change export format`.
 - Put the "fix" idea in the description, not in the area: `core: fix crash on encrypted PDFs`.
 - Link issues in the body: `Closes #12`.
@@ -55,8 +48,8 @@ logo: update favicon
 
 | Part of the tool | Area |
 |---|---|
-| The PDF logic in `core/` | `core:` |
-| Page, worker and other UI files | `ui:` |
+| PDF logic and workers in `src/core/` | `core:` |
+| Pages and other UI files | `ui:` |
 | Tests | `test:` |
 
 When one PR has all of these, use the main one (usually `core:`) and mention the tool name: `core: add rotate tool`.

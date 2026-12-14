@@ -1,3 +1,5 @@
+import { createPortal } from 'react-dom';
+import { useOverlayFocus } from '../hooks/useOverlayFocus';
 import { useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import {
@@ -10,7 +12,7 @@ import {
   X,
 } from 'lucide-react';
 import type { StagedFile } from '../tools/types';
-import type { NormalizedRect } from '../tools/modules/imagesToPdf/imageFilters';
+import { visToOrig, type NormalizedRect } from '../tools/modules/imagesToPdf/imageFilters';
 
 function formatBytes(bytes: number): string {
   if (bytes >= 1024 * 1024) {
@@ -76,27 +78,8 @@ function CropDrawer({
   };
 
   return (
-    <div
-      onClick={(e) => e.stopPropagation()}
-      style={{
-        background: 'rgba(20, 20, 24, 0.95)',
-        borderTop: '1px solid rgba(255, 255, 255, 0.15)',
-        padding: '12px 20px',
-        color: '#ffffff',
-        display: 'flex',
-        flexDirection: 'column',
-        gap: '10px',
-        zIndex: 10,
-      }}
-    >
-      <div
-        style={{
-          display: 'grid',
-          gridTemplateColumns: 'repeat(auto-fit, minmax(130px, 1fr))',
-          gap: '12px',
-          fontSize: '12px',
-        }}
-      >
+    <div className="crop-drawer" onClick={(e) => e.stopPropagation()}>
+      <div className="crop-insets">
         <label style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
           <span>Top Inset ({insetTop}%)</span>
           <input
@@ -139,7 +122,7 @@ function CropDrawer({
         </label>
       </div>
 
-      <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '8px', marginTop: '4px' }}>
+      <div className="crop-actions">
         <button
           type="button"
           className="cta"
@@ -148,7 +131,6 @@ function CropDrawer({
             background: 'rgba(255, 255, 255, 0.1)',
             color: '#fff',
             fontSize: '12px',
-            padding: '6px 12px',
           }}
         >
           <RotateCcw size={14} />
@@ -162,7 +144,6 @@ function CropDrawer({
             background: 'rgba(255, 255, 255, 0.1)',
             color: '#fff',
             fontSize: '12px',
-            padding: '6px 12px',
           }}
         >
           Cancel
@@ -175,7 +156,6 @@ function CropDrawer({
             background: 'var(--button)',
             color: '#fff',
             fontSize: '12px',
-            padding: '6px 14px',
           }}
         >
           <Check size={14} />
@@ -210,7 +190,7 @@ export default function ImagePreviewModal({
   const imgRef = useRef<HTMLImageElement | null>(null);
   const touchStartXRef = useRef<number | null>(null);
   const closeButtonRef = useRef<HTMLButtonElement | null>(null);
-  const previousFocusRef = useRef<HTMLElement | null>(null);
+  const backdrop = useOverlayFocus(isOpen && Boolean(files[currentIndex]), closeButtonRef);
 
   const [isCropping, setIsCropping] = useState(false);
   const [liveInsets, setLiveInsets] = useState<CropInsets | null>(null);
@@ -235,18 +215,26 @@ export default function ImagePreviewModal({
     };
   }, [isOpen, currentFile]);
 
-  // Manage focus restoration & keyboard navigation
+  // Move focus out of controls that disappear after applying or cancelling a crop.
+  useEffect(() => {
+    if (isOpen && document.activeElement === document.body) closeButtonRef.current?.focus();
+  }, [isOpen, isCropping, currentIndex]);
+
+  // Keyboard navigation
   useEffect(() => {
     if (!isOpen) return;
 
-    previousFocusRef.current = document.activeElement as HTMLElement;
-    closeButtonRef.current?.focus();
-
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.target instanceof HTMLInputElement) return;
+      if ((e.metaKey || e.ctrlKey) && ['k', 'b'].includes(e.key.toLowerCase())) {
+        e.preventDefault();
+        e.stopPropagation();
+        return;
+      }
+      if (e.target instanceof HTMLInputElement && e.key !== 'Escape') return;
 
       if (e.key === 'Escape') {
         e.preventDefault();
+        e.stopPropagation();
         if (isCropping) {
           setIsCropping(false);
           setLiveInsets(null);
@@ -277,11 +265,8 @@ export default function ImagePreviewModal({
       }
     };
 
-    window.addEventListener('keydown', handleKeyDown);
-    return () => {
-      window.removeEventListener('keydown', handleKeyDown);
-      previousFocusRef.current?.focus();
-    };
+    window.addEventListener('keydown', handleKeyDown, true);
+    return () => window.removeEventListener('keydown', handleKeyDown, true);
   }, [isOpen, currentIndex, hasPrev, hasNext, isCropping, onClose, onNavigate, onRotate, onCrop]);
 
   if (!isOpen || !currentFile) {
@@ -319,34 +304,18 @@ export default function ImagePreviewModal({
     setLiveInsets(null);
   };
 
-  // Determine current active crop box for overlay
-  const overlayTop =
-    liveInsets !== null
-      ? liveInsets.top
-      : currentEdit?.crop
-        ? Math.round(currentEdit.crop.y * 100)
-        : 0;
-  const overlayBottom =
-    liveInsets !== null
-      ? liveInsets.bottom
-      : currentEdit?.crop
-        ? Math.round((1 - currentEdit.crop.y - currentEdit.crop.h) * 100)
-        : 0;
-  const overlayLeft =
-    liveInsets !== null
-      ? liveInsets.left
-      : currentEdit?.crop
-        ? Math.round(currentEdit.crop.x * 100)
-        : 0;
-  const overlayRight =
-    liveInsets !== null
-      ? liveInsets.right
-      : currentEdit?.crop
-        ? Math.round((1 - currentEdit.crop.x - currentEdit.crop.w) * 100)
-        : 0;
+  // The guide rotates with the image. Keep the saved crop in visible, normalized coordinates.
+  const visible = liveInsets ? {
+    x: liveInsets.left / 100,
+    y: liveInsets.top / 100,
+    w: 1 - (liveInsets.left + liveInsets.right) / 100,
+    h: 1 - (liveInsets.top + liveInsets.bottom) / 100,
+  } : currentEdit?.crop ?? { x: 0, y: 0, w: 1, h: 1 };
+  const guide = visToOrig(visible, rotation);
 
-  return (
+  return createPortal(
     <div
+      ref={backdrop}
       className="lightbox-scrim"
       role="dialog"
       aria-modal="true"
@@ -396,7 +365,7 @@ export default function ImagePreviewModal({
           )}
         </div>
 
-        <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+        <div className="lightbox-actions">
           {onRotate && (
             <button
               type="button"
@@ -419,9 +388,10 @@ export default function ImagePreviewModal({
                 setLiveInsets(null);
               }}
               aria-label="Crop image"
+              aria-pressed={isCropping}
               title="Crop image (C)"
               style={{
-                color: isCropping ? 'var(--accent)' : '#ffffff',
+                color: '#ffffff',
                 background: isCropping ? 'rgba(255, 255, 255, 0.15)' : undefined,
                 width: '38px',
                 height: '38px',
@@ -450,7 +420,6 @@ export default function ImagePreviewModal({
         onTouchStart={handleTouchStart}
         onTouchEnd={handleTouchEnd}
         onClick={onClose}
-        style={{ position: 'relative' }}
       >
         {hasPrev && !isCropping && (
           <button
@@ -468,45 +437,24 @@ export default function ImagePreviewModal({
         )}
 
         <div
-          style={{
-            position: 'relative',
-            display: 'inline-flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            maxWidth: '90vw',
-            maxHeight: '75vh',
-          }}
+          className="lightbox-frame"
+          data-sideways={rotation % 180 !== 0}
+          style={{ transform: rotation ? `rotate(${rotation}deg)` : undefined }}
           onClick={(e) => e.stopPropagation()}
         >
-          <img
-            ref={imgRef}
-            alt={currentFile.name}
-            className="lightbox-img"
-            style={{
-              transform: rotation ? `rotate(${rotation}deg)` : undefined,
-              transition: 'transform 0.15s ease',
-              display: 'block',
-              maxWidth: '90vw',
-              maxHeight: '75vh',
-              objectFit: 'contain',
-            }}
-          />
-
-          {/* Interactive Crop Boundary Guide Overlay */}
+          <img ref={imgRef} alt={currentFile.name} className="lightbox-img" />
           {(isCropping || currentEdit?.crop) && (
-            <div
-              style={{
-                position: 'absolute',
-                top: `${overlayTop}%`,
-                bottom: `${overlayBottom}%`,
-                left: `${overlayLeft}%`,
-                right: `${overlayRight}%`,
-                border: isCropping ? '2px dashed #3b82f6' : '1px solid rgba(59, 130, 246, 0.5)',
-                boxShadow: isCropping ? '0 0 0 9999px rgba(0, 0, 0, 0.5)' : undefined,
-                pointerEvents: 'none',
-                transition: 'all 0.1s ease',
-              }}
-            />
+            <div className="crop-mask">
+              <div
+                className={isCropping ? 'crop-guide editing' : 'crop-guide'}
+                style={{
+                  top: `${guide.y * 100}%`,
+                  left: `${guide.x * 100}%`,
+                  width: `${guide.w * 100}%`,
+                  height: `${guide.h * 100}%`,
+                }}
+              />
+            </div>
           )}
         </div>
 
@@ -540,6 +488,7 @@ export default function ImagePreviewModal({
           onLiveChange={setLiveInsets}
         />
       )}
-    </div>
+    </div>,
+    document.body,
   );
 }

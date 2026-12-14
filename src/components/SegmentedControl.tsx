@@ -22,6 +22,8 @@ export interface SegmentedControlProps<T extends string | number = string> {
   disabled?: boolean;
   /** Size variant: 'sm' (compact visual with expanded 44px hit area) or 'md' (default, 44px) */
   size?: 'sm' | 'md';
+  /** Presentation variant: 'segmented' (default pill bar) or 'cards' (selectable option cards) */
+  variant?: 'segmented' | 'cards';
   /** Grid column count for 2D option layouts (e.g. 2 for 2x2 grid) */
   columns?: number;
   /** Whether the control spans 100% of its container width. Defaults to true. */
@@ -43,6 +45,7 @@ export default function SegmentedControl<T extends string | number = string>({
   onChange,
   disabled = false,
   size = 'md',
+  variant = 'segmented',
   columns,
   fullWidth = true,
   className = '',
@@ -151,6 +154,7 @@ export default function SegmentedControl<T extends string | number = string>({
   const containerClasses = [
     'segmented-control',
     size === 'sm' ? 'sm' : '',
+    variant === 'cards' ? 'segmented-cards' : '',
     fullWidth ? 'full-width' : '',
     columns && columns > 1 ? 'grid' : '',
     className,
@@ -208,7 +212,21 @@ export default function SegmentedControl<T extends string | number = string>({
               onClick={() => selectOption(index)}
               onKeyDown={(e) => handleKeyDown(e, index)}
             >
-              {option.label}
+              {variant === 'cards' || option.icon || option.description ? (
+                <>
+                  {option.icon && (
+                    <span className="segmented-control-icon" aria-hidden="true">
+                      {option.icon}
+                    </span>
+                  )}
+                  <span className="segmented-control-label">{option.label}</span>
+                  {option.description && (
+                    <span className="segmented-control-desc">{option.description}</span>
+                  )}
+                </>
+              ) : (
+                option.label
+              )}
             </button>
           );
         })}

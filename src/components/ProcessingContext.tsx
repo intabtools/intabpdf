@@ -1,126 +1,108 @@
-// Provider managing global file-processing loading state, accurate messages, and stale request protection.
+// Provider managing global file-processing loading state, operation descriptors, and genuine progress.
 import { useCallback, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { ProcessingContext, type ProcessingContextType } from './processingContextDef';
+import {
+  normalizeLoadingDescriptor,
+  type LoadingOperationDescriptor,
+  type LoadingProgress,
+} from './loadingOperations';
 
 export function ProcessingProvider({ children }: { children: ReactNode }) {
-  const [isProcessing, setIsProcessing] = useState(false);
+  const [importDescriptor, setImportDescriptor] = useState<LoadingOperationDescriptor | null>(null);
+  const [operationDescriptor, setOperationDescriptor] = useState<LoadingOperationDescriptor | null>(null);
+  const [progress, setProgress] = useState<LoadingProgress | null>(null);
   const [isCancelling, setIsCancelling] = useState(false);
-  const [message, setMessage] = useState('Processing PDF…');
   const [cancelHandler, setCancelHandlerState] = useState<(() => void) | null>(null);
-  const activeRequestIdRef = useRef(0);
-  const activeControllerRef = useRef<AbortController | null>(null);
-  const isBusyRef = useRef(false);
+  const importRequestId = useRef(0);
+  const activeController = useRef<AbortController | null>(null);
 
   const cancelProcessing = useCallback(() => {
-    if (!isBusyRef.current || !activeControllerRef.current) return;
-    setIsCancelling(true);
-    activeControllerRef.current.abort();
+    activeController.current?.abort();
   }, []);
 
-  const setCancelHandler = useCallback((handler: (() => void) | null) => {
-    setCancelHandlerState(() => handler);
+  const startProcessing = useCallback((messageOrConfig: string | LoadingOperationDescriptor): number => {
+    const id = ++importRequestId.current;
+    setImportDescriptor(normalizeLoadingDescriptor(messageOrConfig));
+    return id;
   }, []);
 
-  const startProcessing = useCallback((msg: string): number => {
-    const nextId = ++activeRequestIdRef.current;
-    setMessage(msg);
-    setIsProcessing(true);
-    setIsCancelling(false);
-    return nextId;
-  }, []);
-
-  const stopProcessing = useCallback((requestId?: number) => {
-    if (requestId !== undefined && requestId !== activeRequestIdRef.current) {
-      // Stale completion request: do not dismiss a newer active loader
-      return;
-    }
-    isBusyRef.current = false;
-    setIsProcessing(false);
-    setIsCancelling(false);
-    setCancelHandlerState(null);
-    if (activeControllerRef.current) {
-      activeControllerRef.current = null;
-    }
-  }, []);
-
-  const updateMessage = useCallback((msg: string) => {
-    setMessage(msg);
+  const stopProcessing = useCallback((id: number) => {
+    if (id === importRequestId.current) setImportDescriptor(null);
   }, []);
 
   const runWithProcessing = useCallback(
-    async <T,>(msg: string, task: (signal: AbortSignal) => Promise<T>): Promise<T> => {
-      // Policy B Concurrency Guard: reject concurrent invocations to protect memory and state
-      if (isBusyRef.current) {
+    async <T,>(
+      messageOrConfig: string | LoadingOperationDescriptor,
+      task: (
+        signal: AbortSignal,
+        updateMessage: (message: string) => void,
+        updateProgress?: (progress: LoadingProgress | null) => void,
+      ) => Promise<T>,
+      controller = new AbortController(),
+    ): Promise<T> => {
+      if (activeController.current) {
         throw new Error('Another operation is already in progress. Please wait for it to complete or cancel it.');
       }
-
-      // Safely retire previous controller if lingering
-      if (activeControllerRef.current) {
-        activeControllerRef.current.abort();
-        activeControllerRef.current = null;
-      }
-
-      const reqId = ++activeRequestIdRef.current;
-      const controller = new AbortController();
-      activeControllerRef.current = controller;
-      isBusyRef.current = true;
-
-      setMessage(msg);
-      setIsProcessing(true);
+      controller.signal.throwIfAborted();
+      activeController.current = controller;
+      const onAbort = () => setIsCancelling(true);
+      controller.signal.addEventListener('abort', onAbort, { once: true });
+      setOperationDescriptor(normalizeLoadingDescriptor(messageOrConfig));
+      setProgress(null);
       setIsCancelling(false);
-
       setCancelHandlerState(() => () => {
-        if (activeRequestIdRef.current === reqId) {
-          setIsCancelling(true);
-          controller.abort();
-        }
+        if (activeController.current === controller) controller.abort();
       });
 
-      // Yield to the event loop so the browser/WebView paints the full-screen loader immediately
-      await new Promise((resolve) => setTimeout(resolve, 0));
-
       try {
-        return await task(controller.signal);
+        // Let the shell paint the loader before starting the operation.
+        await new Promise((resolve) => setTimeout(resolve, 0));
+        controller.signal.throwIfAborted();
+        const result = await task(
+          controller.signal,
+          (message) => {
+            if (activeController.current === controller && !controller.signal.aborted) {
+              setOperationDescriptor((prev) => (prev ? { ...prev, message } : null));
+            }
+          },
+          (nextProgress) => {
+            if (activeController.current === controller && !controller.signal.aborted) {
+              setProgress(nextProgress);
+            }
+          },
+        );
+        controller.signal.throwIfAborted();
+        return result;
       } finally {
-        if (activeRequestIdRef.current === reqId) {
-          isBusyRef.current = false;
-          setIsProcessing(false);
-          setIsCancelling(false);
-          setCancelHandlerState(null);
-          activeControllerRef.current = null;
-        }
+        controller.signal.removeEventListener('abort', onAbort);
+        activeController.current = null;
+        setOperationDescriptor(null);
+        setProgress(null);
+        setIsCancelling(false);
+        setCancelHandlerState(null);
       }
-    },
-    []
+    }, []
   );
 
-  const value = useMemo<ProcessingContextType>(
-    () => ({
-      isProcessing,
-      isCancelling,
-      message,
-      startProcessing,
-      stopProcessing,
-      updateMessage,
-      runWithProcessing,
-      cancelProcessing,
-      cancelHandler,
-      setCancelHandler,
-    }),
-    [
-      isProcessing,
-      isCancelling,
-      message,
-      startProcessing,
-      stopProcessing,
-      updateMessage,
-      runWithProcessing,
-      cancelProcessing,
-      cancelHandler,
-      setCancelHandler,
-    ]
-  );
+  const activeDescriptor = operationDescriptor ?? importDescriptor;
+  const activeProgress = operationDescriptor ? progress : null;
+
+  const value = useMemo<ProcessingContextType>(() => ({
+    isProcessing: activeDescriptor !== null,
+    isCancelling,
+    message: activeDescriptor?.message ?? 'Processing PDF…',
+    description: activeDescriptor?.description,
+    progress: activeProgress,
+    startProcessing,
+    stopProcessing,
+    runWithProcessing,
+    cancelProcessing,
+    cancelHandler,
+  }), [
+    activeDescriptor, activeProgress, isCancelling, startProcessing, stopProcessing,
+    runWithProcessing, cancelProcessing, cancelHandler,
+  ]);
 
   return (
     <ProcessingContext.Provider value={value}>

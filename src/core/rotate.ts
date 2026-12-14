@@ -1,5 +1,6 @@
 // Pure core operation for rotating pages in a PDF document in 90-degree increments.
-import { PDFDocument, degrees } from 'pdf-lib';
+import { degrees } from 'pdf-lib';
+import { loadEditablePdf } from './editablePdf';
 
 export interface RotateOptions {
   clockwise?: boolean;
@@ -162,12 +163,10 @@ export async function rotatePdfPages(
     throw signal.reason || new DOMException('Operation was aborted.', 'AbortError');
   }
 
-  const pdfDoc = await PDFDocument.load(pdfBuffer, { ignoreEncryption: true });
+  const pdfDoc = await loadEditablePdf(pdfBuffer);
   const totalPages = pdfDoc.getPageCount();
 
-  if (totalPages === 0) {
-    throw new Error('PDF document contains no pages to rotate.');
-  }
+  signal?.throwIfAborted();
 
   const angleDelta =
     options.rotationDegrees !== undefined

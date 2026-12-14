@@ -1,6 +1,12 @@
 import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest';
 import { renderToString } from 'react-dom/server';
 import ProcessingLoadingScreen from './ProcessingLoadingScreen';
+import {
+  getImportLoadingDescriptor,
+  getLoadingOperationDescriptor,
+  normalizeLoadingProgress,
+} from './loadingOperations';
+import { TOOLS } from '../tools/registry';
 
 describe('ProcessingLoadingScreen Unit & UI Regression Tests', () => {
   let listeners: Record<string, ((e: Event | KeyboardEvent) => void)[]> = {};
@@ -30,7 +36,7 @@ describe('ProcessingLoadingScreen Unit & UI Regression Tests', () => {
     expect(html).toContain('role="status"');
     expect(html).toContain('aria-live="polite"');
     expect(html).toContain('Processing PDF…');
-    expect(html).toContain('processing-loading-spinner');
+    expect(html).toContain('paper-orbit');
     expect(html).not.toContain('processing-cancel-btn');
   });
 
@@ -142,7 +148,52 @@ describe('ProcessingLoadingScreen Unit & UI Regression Tests', () => {
     expect(buttonLabel).toBe('Cancelling…');
 
     // Invariant: The loading screen container and spinner remain intact during cancellation
-    expect(normalHtml).toContain('processing-loading-spinner');
+    expect(normalHtml).toContain('paper-orbit');
     expect(normalHtml).toContain('processing-loading-view');
+  });
+
+  it('renders operation description and omits fake progressbar when indeterminate', () => {
+    const html = renderToString(
+      <ProcessingLoadingScreen
+        message="Protecting PDF…"
+        description="Applying password encryption locally on your device."
+      />
+    );
+    expect(html).toContain('Protecting PDF…');
+    expect(html).toContain('Applying password encryption locally on your device.');
+    expect(html).not.toContain('role="progressbar"');
+    expect(html).not.toContain('%');
+  });
+
+  it('renders genuine determinate progressbar when valid progress is provided', () => {
+    const html = renderToString(
+      <ProcessingLoadingScreen
+        message="Converting PDF to images…"
+        description="Rendering high-clarity page images locally."
+        progress={{ current: 3, total: 10, percent: 30, label: 'Page 3 of 10' }}
+      />
+    );
+    expect(html).toContain('role="progressbar"');
+    expect(html).toContain('aria-valuenow="30"');
+    expect(html).toContain('Page 3 of 10');
+    expect(html).toContain('30%');
+    expect(html).toContain('width:30%');
+  });
+
+  it('provides operation descriptors for all registered tools and rejects invalid progress', () => {
+    for (const tool of TOOLS) {
+      const desc = getLoadingOperationDescriptor(tool.id, 2);
+      expect(desc.message.length).toBeGreaterThan(0);
+      expect(desc.description?.length).toBeGreaterThan(0);
+    }
+    expect(getImportLoadingDescriptor(false, 1).message).toBe('Preparing your document…');
+    expect(normalizeLoadingProgress({ current: 1, total: 0 })).toBeNull();
+    expect(normalizeLoadingProgress({ current: -1, total: 5 })).toBeNull();
+    expect(normalizeLoadingProgress({ current: 12, total: 10 })).toEqual({
+      current: 10,
+      total: 10,
+      percent: 100,
+      label: undefined,
+    });
   });
 });

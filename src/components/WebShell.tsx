@@ -5,6 +5,7 @@ import { Moon, Search, Sun } from 'lucide-react';
 import { Link, useLocation } from 'react-router-dom';
 import CommandPalette from './CommandPalette';
 import Logo from './Logo';
+import { useWebHeader } from '../hooks/useWebHeader';
 import { useShell } from '../hooks/useShell';
 import { useRouteScrollRestoration } from '../hooks/useRouteScrollRestoration';
 import { APP_VERSION } from '../config';
@@ -56,9 +57,20 @@ export default function WebShell({
     }
   }, [isDark]);
 
+  const viewer = useContext(ViewerContext);
+  const processing = useContext(ProcessingContext);
+  const isViewerLoading = viewer?.isLoading ?? false;
+  const isProcessingActive = processing?.isProcessing ?? false;
+  const isFullScreenOverlay = isViewerLoading || isProcessingActive;
+  useWebHeader(webScrollRef, showAppLayout && !isFullScreenOverlay, location.key);
+
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       const isMod = e.ctrlKey || e.metaKey;
+      if (isProcessingActive) {
+        if (isMod && ['k', 'b'].includes(e.key.toLowerCase())) e.preventDefault();
+        return;
+      }
       if (isMod && e.key.toLowerCase() === 'k') {
         e.preventDefault();
         setIsPaletteOpen((prev) => !prev);
@@ -73,15 +85,11 @@ export default function WebShell({
 
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isPaletteOpen, showAppLayout, setShowAppLayout]);
+  }, [isProcessingActive, isPaletteOpen, showAppLayout, setShowAppLayout]);
 
   const isHomeActive = location.pathname === '/' || location.pathname.startsWith('/tool/');
   const isAboutActive = location.pathname === '/about';
-  const viewer = useContext(ViewerContext);
-  const processing = useContext(ProcessingContext);
-  const isViewerLoading = viewer?.isLoading ?? false;
-  const isProcessingActive = processing?.isProcessing ?? false;
-  const isFullScreenOverlay = isViewerLoading || isProcessingActive;
+
 
   return (
     <div
@@ -94,6 +102,8 @@ export default function WebShell({
       {!isViewerLoading && isProcessingActive && (
         <ProcessingLoadingScreen
           message={processing?.message || 'Processing PDF…'}
+          description={processing?.description}
+          progress={processing?.progress}
           onCancel={processing?.cancelHandler ?? undefined}
         />
       )}
@@ -118,7 +128,7 @@ export default function WebShell({
               <Link
                 to="/"
                 className={isHomeActive ? 'on' : ''}
-                aria-current={isHomeActive ? 'page' : undefined}
+                aria-current={location.pathname === '/' ? 'page' : undefined}
               >
                 Tools
               </Link>
@@ -186,7 +196,8 @@ export default function WebShell({
               onClick={() => setIsDark((prev) => !prev)}
               aria-label="Toggle light/dark theme"
             >
-              {isDark ? <Sun size={22} strokeWidth={1.8} /> : <Moon size={22} strokeWidth={1.8} />}
+              <Sun className="theme-sun" size={22} strokeWidth={1.8} />
+              <Moon className="theme-moon" size={22} strokeWidth={1.8} />
             </button>
           </div>
         </header>
@@ -224,7 +235,7 @@ export default function WebShell({
       </div>
 
       <CommandPalette
-        isOpen={isPaletteOpen}
+        isOpen={isPaletteOpen && !isProcessingActive}
         onClose={() => setIsPaletteOpen(false)}
       />
     </div>

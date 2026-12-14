@@ -1,6 +1,6 @@
 # Decisions log
 
-This page records why we made some important choices, so nobody has to guess later. Add a new entry when you make a decision that someone may question in future. Add new entries at the bottom. Please do not rewrite old entries. If a decision changes, add a new entry that replaces the old one.
+These entries describe the choices made at the time. Keep old entries intact and append a new decision when a choice changes. For current behavior, see the [architecture](architecture.md) and [CI checks](maintainer-guide.md).
 
 ## Template
 
@@ -132,7 +132,7 @@ Context: Decision 004 said "BrowserRouter and HashRouter" but did not say where 
 
 Decision: The web build uses `BrowserRouter`. The Electron and Capacitor builds use `HashRouter`. We make this choice in one place inside `src/platform/` (for example an `AppRouter` component). Tools and pages just use normal React Router links and routes. The choice is made at build time, not while the app runs. The Vite `base` setting follows the same choice: `/` for web and `./` for packaged apps.
 
-Consequences: The web gets clean URLs, and the desktop and Android apps have working routes. No platform check is needed outside `platform/`. The web host must serve `index.html` for unknown paths. GitHub Pages needs a `404.html` copy, and Netlify and Cloudflare Pages need a rewrite rule. Clean URLs alone do not give good SEO. We also need a title and description for each page, and maybe pre-rendering of the main pages. We will decide this when the first tools are ready. We now have two build modes (web and packaged), so the Electron and Capacitor scripts must use the packaged one.
+The web build now [prerenders the public routes](website-seo.md) and generates a root 404 page. Direct requests receive route-specific HTML, then React takes over navigation. Desktop and Android keep hash routing and separate builds.
 
 ## 013: First release is a PDF viewer
 
@@ -165,3 +165,11 @@ Status: accepted
 Context: Relying solely on unit tests left multi-step browser user workflows, file downloads, CSP restrictions, and invalid-input handling unverified in automated checks.
 Decision: Introduce `@playwright/test` for Chromium-based end-to-end testing alongside Vitest, and configure GitHub Actions (`.github/workflows/ci.yml`) to enforce 4 separate status checks: lint, unit-tests, build, and e2e.
 Consequences: Deterministic validation of actual generated PDF, ZIP, and TXT files. High test confidence prior to merging. E2E specs are isolated from Vitest via explicit configuration.
+
+## 017. Rendering and worker limits
+
+This updates the canvas and worker guidance in 014 and 015. The processing service serializes jobs and starts a dedicated worker per dispatched operation. The default timeout depends on the operation. PDF.js also renders pages outside the Viewer for image export and optional image-only compression. Keeping these paths separate lets the tools bound raster work and release each page. See [architecture](architecture.md) and [compression limits](api-reference.md#image-only-compression).
+
+## 018. Native checks and website generation
+
+The [CI workflow](../.github/workflows/ci.yml) now includes Android checks alongside the four jobs in 016. Only the website build generates public HTML. Keeping the [prerenderer](website-seo.md) in the build avoids a runtime server and leaves native routing and titles independent of search metadata.

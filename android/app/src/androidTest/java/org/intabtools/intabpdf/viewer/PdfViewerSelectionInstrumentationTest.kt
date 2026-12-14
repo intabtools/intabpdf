@@ -1,20 +1,23 @@
 package org.intabtools.intabpdf.viewer
 
 import android.content.ClipboardManager
+import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
 import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.pdf.PdfDocument
+import android.os.Build
 import android.os.SystemClock
+import android.provider.MediaStore
 import android.view.MotionEvent
 import android.view.View
 import android.view.accessibility.AccessibilityNodeInfo
 import android.webkit.WebView
-import androidx.core.content.FileProvider
 import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.filters.SdkSuppress
 import androidx.test.platform.app.InstrumentationRegistry
 import org.intabtools.intabpdf.MainActivity
 import org.json.JSONObject
@@ -23,20 +26,16 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
-import java.io.File
-import java.io.FileOutputStream
+import java.util.UUID
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicReference
 
 @RunWith(AndroidJUnit4::class)
+@SdkSuppress(minSdkVersion = Build.VERSION_CODES.Q)
 class PdfViewerSelectionInstrumentationTest {
 
-    private fun createSamplePdf(context: Context): File {
-        val dir = File(context.cacheDir, "viewer_test").apply { mkdirs() }
-        val file = File(dir, "sample_selection.pdf")
-        val doc = PdfDocument()
-
+    private fun addSamplePages(doc: PdfDocument) {
         val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = Color.BLACK
             textSize = 24f
@@ -73,10 +72,6 @@ class PdfViewerSelectionInstrumentationTest {
         p6.canvas.drawColor(Color.WHITE)
         p6.canvas.drawText("SixthPage offscreen placeholder target €42", 60f, 140f, paint)
         doc.finishPage(p6)
-
-        FileOutputStream(file).use { out -> doc.writeTo(out) }
-        doc.close()
-        return file
     }
 
     private fun evalJsSync(webView: WebView, script: String): String {
@@ -257,22 +252,46 @@ class PdfViewerSelectionInstrumentationTest {
         assertFalse("$label must NOT contain 'Search tools' UI text, got: $text", text.contains("Search tools"))
     }
 
-    private fun launchPdfAndWaitForTextLayer(context: Context): Pair<ActivityScenario<MainActivity>, WebView> {
-        val pdfFile = createSamplePdf(context)
-        val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", pdfFile)
-        val intent = Intent(context, MainActivity::class.java).apply {
-            action = Intent.ACTION_VIEW
-            setDataAndType(uri, "application/pdf")
-            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+    private fun launchPdfAndWaitForTextLayer(context: Context, test: (WebView) -> Unit) {
+        // External launches reject our own FileProvider. Publish only the finished PDF.
+        val resolver = context.contentResolver
+        val values = ContentValues().apply {
+            put(MediaStore.Downloads.DISPLAY_NAME, "viewer-selection-${UUID.randomUUID()}.pdf")
+            put(MediaStore.Downloads.MIME_TYPE, "application/pdf")
+            put(MediaStore.Downloads.IS_PENDING, 1)
         }
+        val uri = checkNotNull(resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values))
+        try {
+            val doc = PdfDocument()
+            try {
+                addSamplePages(doc)
+                checkNotNull(resolver.openOutputStream(uri)).use { doc.writeTo(it) }
+            } finally {
+                doc.close()
+            }
+            val publish = ContentValues().apply { put(MediaStore.Downloads.IS_PENDING, 0) }
+            check(resolver.update(uri, publish, null, null) == 1)
 
-        val scenario = ActivityScenario.launch<MainActivity>(intent)
+            val intent = Intent(context, MainActivity::class.java).apply {
+                action = Intent.ACTION_VIEW
+                setDataAndType(uri, "application/pdf")
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            ActivityScenario.launch<MainActivity>(intent).use { scenario ->
+                test(waitForTextLayer(scenario))
+            }
+        } finally {
+            check(resolver.delete(uri, null, null) == 1) { "Failed to delete Viewer test PDF" }
+        }
+    }
+
+    private fun waitForTextLayer(scenario: ActivityScenario<MainActivity>): WebView {
         val webViewRef = AtomicReference<WebView?>(null)
         val readyDeadline = SystemClock.uptimeMillis() + 15_000L
         while (SystemClock.uptimeMillis() < readyDeadline) {
             var uiReady = false
             scenario.onActivity { activity ->
-                if (activity.isWebUiReadyForTest() && !activity.isSplashOverlayAttachedForTest()) {
+                if (activity.isWebUiReadyForTest()) {
                     webViewRef.compareAndSet(null, activity.bridge?.webView)
                     uiReady = true
                 }
@@ -304,14 +323,13 @@ class PdfViewerSelectionInstrumentationTest {
             SystemClock.sleep(250L)
         }
         assertTrue("Timed out waiting for PDF textLayer; got='$readyText'", readyText.contains("Alpha"))
-        return scenario to wv
+        return wv
     }
 
     @Test
     fun nativeAndroidSelectAllAndCopyExcludesInTabPdfLogoAndChromeAndPreservesUnicode() {
         val context = ApplicationProvider.getApplicationContext<Context>()
-        val (scenario, webView) = launchPdfAndWaitForTextLayer(context)
-        try {
+        launchPdfAndWaitForTextLayer(context) { webView ->
             // Confirm header logo exists in the viewer DOM
             val headerLogo = evalJsSync(webView, "document.querySelector('.hdr .hb')?.textContent || ''")
             assertTrue("Expected header brand to exist in viewer DOM, got '$headerLogo'", headerLogo.contains("InTab"))
@@ -413,16 +431,13 @@ class PdfViewerSelectionInstrumentationTest {
             val clipCafe = clipText.indexOf("Café")
             val clipSearch = clipText.indexOf("SearchTarget")
             assertTrue("Expected clipboard reading order: alpha=$clipAlpha, cafe=$clipCafe, search=$clipSearch", clipAlpha in 0 until clipCafe && clipCafe < clipSearch)
-        } finally {
-            scenario.close()
         }
     }
 
     @Test
     fun offscreenPlaceholderScrollThenNativeSelectAllAndCopyExcludesBrandingAndPlaceholders() {
         val context = ApplicationProvider.getApplicationContext<Context>()
-        val (scenario, webView) = launchPdfAndWaitForTextLayer(context)
-        try {
+        launchPdfAndWaitForTextLayer(context) { webView ->
             // Scroll to Page 6 so Page 1 unmounts to an offscreen .pg-placeholder
             evalJsSync(webView, "document.querySelector('.pg-item[data-page=\"6\"]')?.scrollIntoView(); 'ok'")
             var p6Ready = false
@@ -488,16 +503,13 @@ class PdfViewerSelectionInstrumentationTest {
             assertNoHeaderOrChromeText("Page 6 Clipboard", clipText)
             assertFalse("Page 6 Clipboard must NOT contain Page 1 placeholder, got: $clipText", clipText.contains("Page 1"))
             assertTrue("Page 6 Clipboard must contain Page 6 text, got: $clipText", clipText.contains("SixthPage offscreen placeholder target €42"))
-        } finally {
-            scenario.close()
         }
     }
 
     @Test
     fun wordMultiLineAndSearchWithSelectionExcludeLogoAndWorkTogether() {
         val context = ApplicationProvider.getApplicationContext<Context>()
-        val (scenario, webView) = launchPdfAndWaitForTextLayer(context)
-        try {
+        launchPdfAndWaitForTextLayer(context) { webView ->
             // 1. Verify individual word and multi-line selection within page 1 spans
             val singleWordSelected = evalJsSync(
                 webView,
@@ -621,8 +633,6 @@ class PdfViewerSelectionInstrumentationTest {
             assertTrue("Expected copied Page 2 text with SearchTarget, got '$p2Clip'", p2Clip.contains("SecondPage") && p2Clip.contains("SearchTarget"))
             assertNoHeaderOrChromeText("Page 2 Clipboard with active search", p2Clip)
             assertFalse("Page 2 Clipboard must NOT contain '2 of 2', got '$p2Clip'", p2Clip.contains("2 of 2"))
-        } finally {
-            scenario.close()
         }
     }
 }

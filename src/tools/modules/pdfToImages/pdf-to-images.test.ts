@@ -3,7 +3,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { renderToString } from 'react-dom/server';
 import { PDFDocument } from 'pdf-lib';
 import { parseImagePageSelection } from './pageSelection';
-import { canvasToBytes, renderPdfToImages } from './renderer';
+import { canvasToBytes, renderPdfPageImages, renderPdfToImages } from './renderer';
+import * as zip from '../../../core/zip';
+import { executeBatchOperation } from '../../batchOperation';
 import { LARGE_BATCH_THRESHOLD_3X, MAX_CUMULATIVE_BYTES } from './types';
 import ProcessingLoadingScreen from '../../../components/ProcessingLoadingScreen';
 import PdfToImagesTool from '../PdfToImagesTool';
@@ -309,12 +311,32 @@ describe('PDF to Images Feature Suite', () => {
       ).rejects.toThrow('No pages selected for conversion.');
     });
 
+    it('packages rendered page buffers only once for a PDF batch', async () => {
+      const pdf = await createTestPdf(2);
+      const createZip = vi.spyOn(zip, 'createZip');
+      const stagedFiles = ['first', 'second'].map(id => ({
+        id, name: `${id}.pdf`, size: pdf.byteLength, bytes: pdf,
+      }));
+      await executeBatchOperation({
+        actionVerb: 'Converting',
+        stagedFiles,
+        processFile: async (file) => {
+          const images = await renderPdfPageImages(file.bytes, { format: 'png', scale: 1, pages: [1, 2] });
+          return images.map(image => ({ name: `${file.id}-${image.fileName}`, bytes: image.bytes }));
+        },
+      });
+      expect(createZip).toHaveBeenCalledTimes(1);
+      expect(createZip.mock.calls[0][0].map(entry => entry.name)).toEqual([
+        'first-page-001.png', 'first-page-002.png', 'second-page-001.png', 'second-page-002.png',
+      ]);
+    });
+
     it('enforces cumulative output memory threshold safeguard (MAX_CUMULATIVE_BYTES)', async () => {
       const pdfBytes = await createTestPdf(3);
 
       // Supply a 5-byte maxCumulativeBytes threshold to simulate exceeding memory limit
       await expect(
-        renderPdfToImages(pdfBytes, {
+        renderPdfPageImages(pdfBytes, {
           format: 'png',
           scale: 1,
           pages: [1, 2, 3],

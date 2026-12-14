@@ -66,7 +66,20 @@ describe('Web PDF viewing in new tab', () => {
 
     const success = openPdfInNewTab(dummyPdfBytes, 'blocked.pdf');
     expect(success).toBe(false);
+    expect(getTrackedBlobUrlCount()).toBe(0);
+    expect(URL.revokeObjectURL).toHaveBeenCalledOnce();
   });
+
+  it.each([() => ({ closed: true }), () => { throw new Error('blocked'); }])(
+    'releases the PDF when the window closes immediately or opening throws',
+    (open) => {
+      vi.spyOn(console, 'error').mockImplementation(() => {});
+      vi.stubGlobal('window', { open });
+      expect(openPdfInNewTab(dummyPdfBytes, 'blocked.pdf')).toBe(false);
+      expect(getTrackedBlobUrlCount()).toBe(0);
+      expect(URL.revokeObjectURL).toHaveBeenCalledOnce();
+    },
+  );
 
   it('tracks and safely revokes all Blob URLs without memory leaks', () => {
     openPdfInNewTab(dummyPdfBytes, 'doc1.pdf');

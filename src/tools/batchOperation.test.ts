@@ -182,3 +182,14 @@ describe('Batch Operations Cancellation & Retry Safety Tests', () => {
     expect(stagedFiles.length).toBe(3);
   });
 });
+
+it('reports every failed input including an empty item list', async () => {
+  const stagedFiles = ['bad.pdf', 'cancel.pdf'].map(name => createDummyStagedFile(name, name));
+  await expect(executeBatchOperation({
+    actionVerb: 'Converting', stagedFiles,
+    processFile: async (_, index) => {
+      if (index) throw new Error('Invalid PDF');
+      return [];
+    },
+  })).rejects.toThrow(/bad.pdf.*no output.*cancel.pdf.*Invalid PDF/i);
+});

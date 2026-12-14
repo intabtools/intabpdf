@@ -6,13 +6,13 @@ InTabPDF processes your files locally on your device with no automatic uploads. 
 
 Do not open a public GitHub issue for security vulnerabilities. This repository is public, so issue details are visible to everyone.
 
-**Option 1: GitHub private reporting (preferred)**
+### GitHub private reporting (preferred)
 
 1. Open the **Security** tab of this repository.
 2. Click **Report a vulnerability**.
 3. Include reproduction steps, affected platform/version, and impact.
 
-**Option 2: Email**
+### Email
 
 Email **intabtools@gmail.com** with `Security` in the subject line. Do not share exploit details publicly while a fix is pending.
 
@@ -34,10 +34,12 @@ We are a small student-led open-source team. We aim to reply within 7 days, reso
 
 ## Official distribution channels
 
-Official builds of InTabPDF are published only through:
+Use these official sources.
 
 - **Web App:** [https://intabpdf.pages.dev](https://intabpdf.pages.dev)
-- **GitHub Releases:** [https://github.com/intabtools/intabpdf/releases](https://github.com/intabtools/intabpdf/releases) (every release provides `SHA256SUMS.txt` and `SHA256SUMS.txt.asc`)
+- **GitHub Releases:** [https://github.com/intabtools/intabpdf/releases](https://github.com/intabtools/intabpdf/releases)
+
+The release workflow attaches checksums and a detached signature after packaging. [Verify downloads](docs/platforms.md#verify-a-download) before installation.
 
 Report unofficial mirrors or impersonating packages through the same private channels above.
 

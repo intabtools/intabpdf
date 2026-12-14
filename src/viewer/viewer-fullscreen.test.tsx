@@ -10,6 +10,7 @@ import ViewerPage from './ViewerPage';
 import ViewerToolbar from './ViewerToolbar';
 import ViewerFullscreenControls from './ViewerFullscreenControls';
 import ViewerPageNavigation from './ViewerPageNavigation';
+import * as platformModule from '../platform';
 import type { PdfDocument } from './renderPage';
 
 // Mock renderPage functions for unit tests
@@ -521,6 +522,63 @@ describe('Stage 2 — PDF Viewer Overhaul & Fullscreen Controls', () => {
       expect(fullscreenControlsHtml).toContain('Toggle thumbnails');
       expect(fullscreenControlsHtml).toContain('500 / 500');
       expect(fullscreenControlsHtml).toContain('Fit (85%)');
+    });
+
+    it('hides toolbar Share PDF button on Electron Desktop while preserving it on Android and Web', () => {
+      const mockDoc = { numPages: 12 } as unknown as PdfDocument;
+      const renderToolbarFor = (platform: 'electron' | 'android' | 'web') => {
+        vi.spyOn(platformModule, 'getPlatformType').mockReturnValue(platform);
+        return renderToString(
+          <ViewerToolbar
+            pdfDoc={mockDoc}
+            isLoading={false}
+            onOpenClick={() => {}}
+            onOpenPalette={() => {}}
+            onCloseDocument={() => {}}
+            showThumbnails={false}
+            mobileThumbnailsOpen={false}
+            onToggleThumbnails={() => {}}
+            numPages={12}
+            currentPage={1}
+            onJumpToPage={() => {}}
+            isEditingPage={false}
+            setIsEditingPage={() => {}}
+            pageInputRef={{ current: null }}
+            pageInputValue="1"
+            setPageInputValue={() => {}}
+            onPageJumpSubmit={() => {}}
+            onStartPageEdit={() => {}}
+            zoom={100}
+            onZoomIn={() => {}}
+            onZoomOut={() => {}}
+            isFitToWidth
+            fitScale={1}
+            onToggleFitOrZoom={() => {}}
+            isSearchOpen={false}
+            onToggleSearch={() => {}}
+            isFullscreen={false}
+            onToggleFullscreen={() => {}}
+            autoHideControls={false}
+            onToggleAutoHide={() => {}}
+            isDistractionFree={false}
+            onToggleDistractionFree={() => {}}
+            onSharePdf={() => {}}
+          />
+        );
+      };
+
+      const electronHtml = renderToolbarFor('electron');
+      expect(electronHtml).not.toContain('Share PDF');
+      expect(electronHtml).toContain('Find text in document (Ctrl+F)');
+      expect(electronHtml).toContain('Enter full screen (F)');
+
+      const androidHtml = renderToolbarFor('android');
+      expect(androidHtml).toContain('aria-label="Share PDF"');
+
+      const webHtml = renderToolbarFor('web');
+      expect(webHtml).toContain('aria-label="Share PDF"');
+
+      vi.restoreAllMocks();
     });
 
     it('adapts --vtb-page-digits CSS property for large page counts in normal and fullscreen navigation', () => {

@@ -16,12 +16,12 @@ const FAQ_ITEMS = [
   {
     question: 'Does it work offline?',
     answer:
-      'Yes. Once loaded, no internet connection is needed. The desktop and mobile apps work offline from the first launch.',
+      'The desktop and Android apps work offline. The website may need a connection to load a tool or its processing code.',
   },
   {
     question: 'Is there a size limit?',
     answer:
-      'Only what your device can hold in memory. Very large files can take a few seconds on older devices, but processing remains private and local.',
+      'Limits depend on the tool and your device. Large files or high-resolution pages can exceed processing limits.',
   },
 ];
 
@@ -66,7 +66,7 @@ export default function AboutPage(): ReactNode {
       )}
 
       <section className="card id">
-        <h2>About InTab PDF</h2>
+        {shell === 'web' ? <h1>About InTab PDF</h1> : <h2>About InTab PDF</h2>}
         <p>
           Privacy-first, open-source PDF toolkit built by students for everyone.
           Processes documents directly in your browser or native device shell.
@@ -132,7 +132,7 @@ export default function AboutPage(): ReactNode {
         <nav className="bc" aria-label="Breadcrumb">
           <Link to="/">All tools</Link>
           <span aria-hidden="true">/</span>
-          <b>About</b>
+          <b aria-current="page">About</b>
         </nav>
         {content}
       </div>

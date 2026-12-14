@@ -1,4 +1,4 @@
-import { useCallback, useContext, useEffect, useRef, useState } from 'react';
+import { useCallback, useContext, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { Capacitor } from '@capacitor/core';
@@ -16,6 +16,15 @@ import NavigationRail from './NavigationRail';
 import Sidebar from './Sidebar';
 import StatusBar from './StatusBar';
 import { getPlatformType } from '../platform';
+import { getToolById } from '../tools/registry';
+
+// The phone header is tinted. Wider layouts and full-bleed screens use
+// different surfaces, so sample the rendered colors after each layout change.
+function surfaceRgb(element: Element): number {
+  const rgb = getComputedStyle(element).backgroundColor.match(/\d+/g);
+  if (!rgb || rgb.length !== 3) return -1;
+  return (Number(rgb[0]) << 16) | (Number(rgb[1]) << 8) | Number(rgb[2]);
+}
 
 interface AppShellProps {
   children: ReactNode;
@@ -27,6 +36,8 @@ export default function AppShell({ children, onSwitchToWeb, showAppLayout = true
   const location = useLocation();
   const navigate = useNavigate();
   const { setShowAppLayout } = useShell();
+  const processing = useContext(ProcessingContext);
+  const isProcessingActive = processing?.isProcessing ?? false;
   const isAndroid = getPlatformType() === 'android';
 
   // Dark mode state with persistence in localStorage (permitted by privacy rules)
@@ -59,8 +70,8 @@ export default function AppShell({ children, onSwitchToWeb, showAppLayout = true
   // Command palette state
   const [isPaletteOpen, setIsPaletteOpen] = useState(false);
 
-  // Synchronize data-theme attribute on root element
-  useEffect(() => {
+  // Publish the selected theme before the next paint.
+  useLayoutEffect(() => {
     document.documentElement.dataset.theme = isDark ? 'dark' : 'light';
     try {
       localStorage.setItem('intab.theme', isDark ? 'dark' : 'light');
@@ -97,6 +108,10 @@ export default function AppShell({ children, onSwitchToWeb, showAppLayout = true
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       const isMod = e.ctrlKey || e.metaKey;
+      if (isProcessingActive) {
+        if (isMod && ['k', 'b'].includes(e.key.toLowerCase())) e.preventDefault();
+        return;
+      }
 
       if (isMod && e.key.toLowerCase() === 'k') {
         e.preventDefault();
@@ -119,7 +134,7 @@ export default function AppShell({ children, onSwitchToWeb, showAppLayout = true
 
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isPaletteOpen, isDrawerOpen, toggleSidebarCollapse, showAppLayout, setShowAppLayout]);
+  }, [isProcessingActive, isPaletteOpen, isDrawerOpen, toggleSidebarCollapse, showAppLayout, setShowAppLayout]);
 
   // Android hardware back button integration
   useEffect(() => {
@@ -131,6 +146,7 @@ export default function AppShell({ children, onSwitchToWeb, showAppLayout = true
     App.addListener('backButton', () => {
       const escapeEvent = new KeyboardEvent('keydown', {
         key: 'Escape',
+        code: 'BrowserBack',
         bubbles: true,
         cancelable: true,
       });
@@ -139,7 +155,9 @@ export default function AppShell({ children, onSwitchToWeb, showAppLayout = true
         return;
       }
 
-      if (!showAppLayout) {
+      if (isProcessingActive && location.pathname.startsWith('/tool/')) {
+        navigate(-1);
+      } else if (!showAppLayout) {
         setShowAppLayout(true);
       } else if (isPaletteOpen) {
         setIsPaletteOpen(false);
@@ -162,7 +180,7 @@ export default function AppShell({ children, onSwitchToWeb, showAppLayout = true
       isMounted = false;
       if (cleanup) cleanup();
     };
-  }, [isPaletteOpen, isDrawerOpen, location.pathname, navigate, showAppLayout, setShowAppLayout]);
+  }, [isPaletteOpen, isDrawerOpen, isProcessingActive, location.pathname, navigate, showAppLayout, setShowAppLayout]);
 
   // Close mobile drawer when route changes during render
   const [prevPathname, setPrevPathname] = useState(location.pathname);
@@ -182,10 +200,24 @@ export default function AppShell({ children, onSwitchToWeb, showAppLayout = true
   const animateMainWrap = !isAndroid || hasNavigatedSinceMount;
   useRouteScrollRestoration(mainScrollRef, { disabled: isViewerPage });
   const viewer = useContext(ViewerContext);
-  const processing = useContext(ProcessingContext);
   const isViewerLoading = viewer?.isLoading ?? false;
-  const isProcessingActive = processing?.isProcessing ?? false;
   const isFullScreenOverlay = isViewerLoading || isProcessingActive;
+
+  useLayoutEffect(() => {
+    const bridge = window.NativeIntent;
+    if (!isAndroid || !bridge?.setSystemBarTheme) return;
+
+    const syncBars = () => {
+      const header = document.querySelector('.app > .hdr');
+      const nav = document.querySelector<HTMLElement>('.app > .vt');
+      const top = surfaceRgb(header ?? document.body);
+      const bottom = surfaceRgb(nav?.offsetHeight ? nav : document.body);
+      bridge.setSystemBarTheme?.(isDark, top, bottom);
+    };
+    syncBars();
+    window.addEventListener('resize', syncBars);
+    return () => window.removeEventListener('resize', syncBars);
+  }, [isAndroid, isDark, showAppLayout, isFullScreenOverlay]);
 
   // Derive page title for breadcrumb
   let subTitle: string | undefined;
@@ -195,7 +227,7 @@ export default function AppShell({ children, onSwitchToWeb, showAppLayout = true
     subTitle = 'About';
   } else if (location.pathname.startsWith('/tool/')) {
     const toolId = location.pathname.replace('/tool/', '');
-    subTitle = toolId
+    subTitle = getToolById(toolId)?.name ?? toolId
       .split('-')
       .map((word) => word.charAt(0).toUpperCase() + word.slice(1))
       .join(' ');
@@ -213,6 +245,8 @@ export default function AppShell({ children, onSwitchToWeb, showAppLayout = true
       {!isViewerLoading && isProcessingActive && (
         <ProcessingLoadingScreen
           message={processing?.message || 'Processing PDF…'}
+          description={processing?.description}
+          progress={processing?.progress}
           onCancel={processing?.cancelHandler ?? undefined}
         />
       )}
@@ -255,7 +289,7 @@ export default function AppShell({ children, onSwitchToWeb, showAppLayout = true
       )}
 
       <CommandPalette
-        isOpen={isPaletteOpen}
+        isOpen={isPaletteOpen && !isProcessingActive}
         onClose={() => setIsPaletteOpen(false)}
       />
     </div>

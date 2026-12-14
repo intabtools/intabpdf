@@ -16,6 +16,7 @@ declare global {
             onContextSelectAll?(callback: () => void): () => void;
         };
         NativeIntent?: {
+            setSystemBarTheme?(dark: boolean, headerRgb: number, navigationRgb: number): void;
             hasPendingPdf?(): boolean;
             getPendingPdf?(): string;
             clearPendingPdf?(): void;

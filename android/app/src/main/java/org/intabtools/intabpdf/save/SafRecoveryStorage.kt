@@ -55,7 +55,7 @@ object SafRecoveryStorage {
         )
         if (result is RecoveryMigrationResult.FailedPreservingLegacy) {
             runCatching {
-                Log.w(TAG, "Recovery storage migration incomplete: ${result.errorMessage}")
+                Log.w(TAG, "Recovery storage migration incomplete")
             }
         }
         return result

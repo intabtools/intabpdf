@@ -25,136 +25,89 @@
   <a href="SECURITY.md"><strong>Security</strong></a>
 </p>
 
----
+Open a tool in your browser, choose your files and save the result. For offline use, download the Windows, Linux or Android app.
 
-## What InTabPDF does
+## Screenshots
 
-InTabPDF gives you 13 PDF tools on Web, Windows, Linux, and Android:
+<details>
+<summary>View screenshots</summary>
 
-- **Create PDFs:** Turn images (`JPG`, `PNG`, `WebP`) or plain text into PDF files.
-- **Organize pages:** Merge PDFs, split pages out, reorder pages, rotate pages, and remove pages.
-- **Compress and secure:** Reduce file size (presets or target size), add password protection and permissions, and unlock supported encrypted PDFs (`RC4` and `AES-256`) when you have the password.
-- **Add visual signatures:** Draw, type, or upload an image signature (with an optional date). Note: this places a visual stamp, not a cryptographic digital signature.
-- **Convert and extract:** Export PDF pages as `PNG` or `JPEG` images (or `.zip`), and extract text into `.txt`.
-- **View PDFs:** Read documents in the built-in viewer on Desktop and Android (zoom, text search, thumbnails, and distraction-free reading), or open them in your browser's PDF tab on the Web.
-- **Scan documents (Android only):** Capture multi-page scans from your phone camera or gallery, crop and filter pages, and export them as a PDF. You can also save files shared from other apps using **InTabPDF - Save to Device**.
+### Desktop
 
----
+<p align="center">
+  <a href="docs/screenshots/desktop-viewer.png"><img src="docs/screenshots/desktop-viewer.png" width="48%" alt="Linux desktop Viewer with page thumbnails and a trail report"></a>
+  <a href="docs/screenshots/desktop-compression.png"><img src="docs/screenshots/desktop-compression.png" width="48%" alt="Preserve text compression presets and image settings"></a>
+</p>
 
-## Download and installation
+<p align="center">
+  <a href="docs/screenshots/desktop-results.png"><img src="docs/screenshots/desktop-results.png" width="48%" alt="Image-only result within a custom 150 KB target"></a>
+  <a href="docs/screenshots/desktop-preview.png"><img src="docs/screenshots/desktop-preview.png" width="48%" alt="Preview of the compressed trail survey before saving"></a>
+</p>
 
-Download installers and Android APKs from **[GitHub Releases](https://github.com/intabtools/intabpdf/releases/latest)**. Every release includes `SHA256SUMS.txt` and `SHA256SUMS.txt.asc` so you can verify your download.
+### Android
 
-| Platform | Download file (`<version>` = e.g. `2.2.0`) | Notes |
-|---|---|---|
-| **Web** | [intabpdf.pages.dev](https://intabpdf.pages.dev) | Open in any modern browser, no install required |
-| **Windows (x64)** | `intabpdf-<version>-windows-x64-setup.exe` | Standard Windows installer (**recommended for Windows**) |
-| **Windows (x64)** | `intabpdf-<version>-windows-x64-portable.zip` | Extract and run without installing |
-| **Linux (x64)** | `intabpdf-<version>-linux-x64.AppImage` | Single portable executable (**recommended if unsure**) |
-| **Linux (x64)** | `intabpdf-<version>-linux-x64.deb` | Debian, Ubuntu, Linux Mint, Pop!\_OS |
-| **Linux (x64)** | `intabpdf-<version>-linux-x64.rpm` | Fedora, RHEL, openSUSE |
-| **Linux (x64)** | `intabpdf-<version>-linux-x64.tar.gz` | Manual archive for 64-bit Linux |
-| **Android (ARM only)** | `intabpdf-<version>-android-universal.apk` | Works on ARM64 and ARMv7 (**recommended for most users**) |
-| **Android (ARM64)** | `intabpdf-<version>-android-arm64-v8a.apk` | Smaller APK for modern 64-bit ARM devices |
-| **Android (ARMv7)** | `intabpdf-<version>-android-armeabi-v7a.apk` | APK for older 32-bit ARM devices |
+<p align="center">
+  <a href="fastlane/metadata/android/en-US/images/phoneScreenshots/1_home_dark.jpg"><img src="fastlane/metadata/android/en-US/images/phoneScreenshots/1_home_dark.jpg" width="31%" alt="Android tool catalog in dark mode"></a>
+  <a href="fastlane/metadata/android/en-US/images/phoneScreenshots/3_pdf_viewer.jpg"><img src="fastlane/metadata/android/en-US/images/phoneScreenshots/3_pdf_viewer.jpg" width="31%" alt="PDF Viewer displaying a four-page report"></a>
+  <a href="docs/screenshots/android-compression.png"><img src="docs/screenshots/android-compression.png" width="31%" alt="One-bit black and white compression with a 200 KB target"></a>
+</p>
 
-> **Notes:**
-> - Desktop installers support **64-bit Windows (`x64`)** and **64-bit Linux (`x64`)** only. There is no macOS build yet.
-> - Windows installers are not Authenticode-signed, so Windows SmartScreen may show a warning before running. Verify the file using `SHA256SUMS.txt`.
+<p align="center">
+  <a href="fastlane/metadata/android/en-US/images/phoneScreenshots/4_reorder_pages.jpg"><img src="fastlane/metadata/android/en-US/images/phoneScreenshots/4_reorder_pages.jpg" width="31%" alt="Reversed page order with controls to move individual pages"></a>
+  <a href="fastlane/metadata/android/en-US/images/phoneScreenshots/5_save_pdf.jpg"><img src="fastlane/metadata/android/en-US/images/phoneScreenshots/5_save_pdf.jpg" width="31%" alt="Android save options when a file already exists"></a>
+  <a href="fastlane/metadata/android/en-US/images/phoneScreenshots/6_scanner.jpg"><img src="fastlane/metadata/android/en-US/images/phoneScreenshots/6_scanner.jpg" width="31%" alt="Document scanner reviewing an imported chart"></a>
+</p>
 
----
+### Web
 
-## Which download file should I choose?
+<p align="center">
+  <a href="docs/screenshots/website.png"><img src="docs/screenshots/website.png" width="48%" alt="Web tool catalog and search in light mode"></a>
+  <a href="docs/screenshots/web-images-to-pdf.png"><img src="docs/screenshots/web-images-to-pdf.png" width="48%" alt="Images to PDF with three charts and page sizing options in dark mode"></a>
+</p>
 
-- **No install:** Use the [Web App](https://intabpdf.pages.dev) directly in your browser.
-- **Windows:** Pick **`intabpdf-<version>-windows-x64-setup.exe`** for a regular install, or **`windows-x64-portable.zip`** if you prefer a portable folder.
-- **Linux:** Pick **`.deb`** on Ubuntu/Debian or **`.rpm`** on Fedora/openSUSE. If you use another distro or are unsure, download **`.AppImage`**, allow running it (`chmod +x`), and open it.
-- **Android:** Pick **`intabpdf-<version>-android-universal.apk`** if you do not know your phone's CPU type. Pick **`arm64-v8a`** for a smaller download on modern Android phones, or **`armeabi-v7a`** on older 32-bit ARM phones. Android APKs support **ARM processors only** (`arm64-v8a` and `armeabi-v7a`); `x86` and `x86_64` devices and emulators are not supported.
+<p align="center">
+  <a href="docs/screenshots/web-merge.png"><img src="docs/screenshots/web-merge.png" width="48%" alt="Merge two PDF files and choose bookmark and page numbering options"></a>
+  <a href="docs/screenshots/web-pdf-to-images.png"><img src="docs/screenshots/web-pdf-to-images.png" width="48%" alt="Export PDF pages as images and choose a resolution"></a>
+</p>
 
----
+</details>
 
-## Platform differences
+## What you can do
 
-All 13 PDF tools are available on Web, Windows, Linux, and Android, while viewing, saving, and device features differ by platform:
+- Rotate pages, or merge, split, reorder and remove pages while keeping [supported forms](docs/api-reference.md#interactive-forms-in-page-operations) editable.
+- Create PDFs from images or text. Export pages as PNG or JPEG, or extract existing text. There’s no OCR for scans.
+- Compress a PDF or a batch. Keep text by default, or turn pages into color, grayscale or one-bit black-and-white images.
+- Set a password or [unlock supported PDFs](docs/api-reference.md#editing-protected-pdfs). Draw, type or import a signature. This adds a visual stamp and does not digitally certify the file.
+- Read PDFs in a browser tab or use the built-in Viewer on desktop and Android. On Android you can also scan paper documents.
 
-- **Web:** Runs tools in browser memory (`Web Workers`), opens PDFs in a new browser tab, and saves files as browser downloads (or via Web Share where supported). Does not include the embedded viewer route or camera scanner.
-- **Desktop (Windows and Linux):** Adds the built-in PDF viewer, opens PDFs directly from your OS file manager or command line (up to `200 MiB` on launch), asks for confirmation before opening links inside a PDF, and saves files normally to disk.
-- **Android (Android 7.0+ / API 24+, ARM only):** Adds the built-in PDF viewer, enforces a `100 MiB` native PDF-opening limit, saves into user-picked folders through Android's Storage Access Framework (keeping crash-recovery backups locally if replacing a file fails), and includes the camera/gallery **Document Scanner** and **Save to Device** share target.
+For a strict upload limit, choose **Image-only** and enter the exact number of bytes per PDF. This removes searchable text and interactive fields. Check the [compression options](docs/api-reference.md#choosing-a-compression-method) and preview the result. Some files will miss the target or grow.
 
----
+## Platforms and privacy
 
-## Privacy overview
+The web app processes files in your browser. The desktop apps support Windows and Linux on x64. Android packages support ARM devices. See [installation and download verification](docs/platforms.md#installation) for package choices and the Windows signing warning.
 
-- **Local file processing:** PDFs, images, and text stay on your device during processing. There are no accounts, no analytics, no ads, and no automatic uploads.
-- **User-triggered outbound links:** External requests happen only when you choose an action, such as clicking a GitHub link, choosing **Search the web** in the viewer text menu (opens Google Search with up to 200 characters), or clicking an HTTP/HTTPS link inside a PDF (Desktop confirms first).
-- **Local storage and temp files:** Web and Desktop store only UI preferences (such as theme and sidebar state) in browser storage. Android does not request the `INTERNET` permission; temporary cache files for opening, sharing, scanning, or saving stay in app-private storage and are cleaned up automatically.
+InTabPDF has no document server. If you share a file, save to a synced folder or search the web for selected text, the destination receives what you send. Read [how InTabPDF handles your data](docs/privacy.md).
 
-See [docs/privacy.md](docs/privacy.md) for the full technical privacy rules.
+## Documentation
 
----
-
-## Quick start
-
-1. Open the [Web App](https://intabpdf.pages.dev), or install the Windows, Linux, or Android package.
-2. Pick a PDF tool on the home screen (or open a `.pdf` file on Desktop/Android to read it).
-3. Choose your file, adjust any options, run the tool, and save the output file.
-
----
-
-## Developer setup
-
-You need **[Node.js](https://nodejs.org) 22.12+ (or 24+)**. Building native Android APKs also needs **Java 21** and **Android SDK 36**.
-
-```bash
-git clone https://github.com/intabtools/intabpdf.git
-cd intabpdf
-npm install
-npm run dev
-```
-
-Useful commands:
-
-```bash
-npm run lint              # Run ESLint
-npm test                  # Run Vitest unit tests
-npm run test:e2e          # Run Playwright Chromium tests
-npm run build             # Build web app into dist/
-npm run build:desktop     # Build web assets for Electron
-npm run dist              # Package Electron installers into release/installers/
-npm run android:build     # Sync web assets and build Android debug APKs
-```
-
-### Documentation
-
-| Document | Topic |
+| Document | Description |
 |---|---|
-| [Developer & Contributing Guide](docs/contributing.md) | Requirements, setup, scripts, PR flow, and checklist |
-| [Platforms & Packaging](docs/platforms.md) | Web (Cloudflare Pages), Electron, and Android build details |
-| [Architecture Guide](docs/architecture.md) | App layers, Web Workers, bundle splits, and Electron IPC |
-| [Privacy Guide](docs/privacy.md) | Privacy rules, CSP headers, Electron and Android checks |
-| [Folder Guide](docs/folder-guide.md) | Directory layout and file naming rules |
-| [Adding a Tool](docs/adding-a-tool.md) | Step-by-step guide to adding a PDF tool |
-| [API Reference](docs/api-reference.md) | Core interfaces, worker messages, and native bridges |
-| [Code Quality](docs/code-quality.md) | Code, test, and accessibility habits |
-| [Dependencies](docs/dependencies.md) | Dependency policy and tooling notes |
-| [Commit Conventions](docs/commit-conventions.md) | Commit message format and prefixes |
-| [Maintainer Guide](docs/maintainer-guide.md) | PR review, 5-job CI checks, and release process |
-| [Decisions Log](docs/decisions.md) | Architecture Decision Records |
+| [Platforms and installation](docs/platforms.md) | Choose a download, verify it and learn how each platform saves files. |
+| [Privacy](docs/privacy.md) | What stays on your device and what happens when you share a file. |
+| [Contributing](docs/contributing.md) | Set up the project, run checks and open a pull request. |
+| [Architecture](docs/architecture.md) | How the interface, PDF workers and native apps fit together. |
+| [Folder guide](docs/folder-guide.md) | Where to find code, assets and configuration. |
+| [API reference](docs/api-reference.md) | Tool interfaces, compression limits, forms and protected files. |
+| [Adding a tool](docs/adding-a-tool.md) | Build, register and test a new PDF tool. |
+| [Code quality](docs/code-quality.md) | Testing, accessibility, error handling and resource cleanup. |
+| [Commit conventions](docs/commit-conventions.md) | Commit message format and examples. |
+| [Dependencies](docs/dependencies.md) | Library selection, licensing and updates. |
+| [Decisions log](docs/decisions.md) | Why the project made key design choices. |
+| [Maintainer guide](docs/maintainer-guide.md) | Review changes, triage issues and prepare releases. |
+| [Website SEO](docs/website-seo.md) | Prerender public pages, check metadata and verify indexing. |
 
----
+Please [report security issues privately](SECURITY.md).
 
-## Contributing
+## License
 
-1. Create a feature branch from **`testing`** (for example, `fix/rotate-order` or `docs/update-readme`).
-2. Make focused changes and run `npm run lint`, `npm test`, and `npm run build`.
-3. Open a pull request targeting **`testing`**.
-4. Maintainers review PRs on `testing` and promote verified changes from `testing` to **`main`**.
-
-Read [docs/contributing.md](docs/contributing.md) before opening your first PR.
-
----
-
-## Security and license
-
-- Do not post security or privacy bugs in public issues. Follow [SECURITY.md](SECURITY.md) to report them privately.
-- Released under the [MIT License](LICENSE). Third-party software notices are in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+[MIT](LICENSE) · [Third-party notices](THIRD_PARTY_NOTICES.md)

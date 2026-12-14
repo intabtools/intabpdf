@@ -6,11 +6,15 @@ import {
   PDFArray,
   PDFRef,
   PDFObject,
+  PDFString,
+  PDFHexString,
   PDFNumber,
   StandardFonts,
   rgb,
-  degrees,
 } from 'pdf-lib';
+import { preparePageCopy } from './pageCopy';
+import { preparePageDrawing, visiblePage } from './pagePlacement';
+import { loadEditablePdf } from './editablePdf';
 
 export interface MergeOptions {
   /**
@@ -20,10 +24,63 @@ export interface MergeOptions {
   keepBookmarks?: boolean;
 
   /**
-   * If true, adds bottom-center page numbers ("X / Y") on every page.
+   * If true, adds bottom-center page numbers ("X / Y") on every page by default.
    * Defaults to false.
    */
   addPageNumbers?: boolean;
+  /** Optional zero-based output indices. Labels still use the full document's page positions. */
+  pageNumberIndices?: number[];
+}
+
+// Named destinations belong to the source catalog, which is not copied with
+// the pages. Expand local links before copying so input names cannot collide.
+function resolveNamedLinks(doc: PDFDocument) {
+  const key = PDFName.of;
+  const legacy = doc.catalog.lookupMaybe(key('Dests'), PDFDict);
+  const root = doc.catalog.lookupMaybe(key('Names'), PDFDict)?.lookupMaybe(key('Dests'), PDFDict);
+  if (!legacy && !root) return;
+  const names = new Map<string, PDFObject>();
+  const pending = root ? [root] : [];
+  const seen = new Set<PDFDict>();
+  while (pending.length) {
+    const node = pending.pop()!;
+    if (seen.has(node)) continue;
+    seen.add(node);
+    const pairs = node.lookupMaybe(key('Names'), PDFArray);
+    if (pairs) for (let i = 0; i + 1 < pairs.size(); i += 2) {
+      const name = pairs.lookup(i);
+      if (name instanceof PDFString || name instanceof PDFHexString) names.set(name.decodeText(), pairs.get(i + 1));
+    }
+    for (const child of node.lookupMaybe(key('Kids'), PDFArray)?.asArray() ?? []) {
+      pending.push(doc.context.lookup(child, PDFDict));
+    }
+  }
+  function expand(dict: PDFDict, field: PDFName) {
+    const dest = dict.lookup(field);
+    const value = dest instanceof PDFName ? legacy?.get(dest) :
+      dest instanceof PDFString || dest instanceof PDFHexString ? names.get(dest.decodeText()) : undefined;
+    const entry = doc.context.lookup(value);
+    const array = entry instanceof PDFDict ? entry.lookup(key('D')) : entry;
+    if (array instanceof PDFArray) dict.set(field, array);
+  }
+  function expandItem(item: PDFDict) {
+    expand(item, key('Dest'));
+    const action = item.lookup(key('A'));
+    if (action instanceof PDFDict && action.lookup(key('S')) === key('GoTo')) expand(action, key('D'));
+  }
+  for (const page of doc.getPages()) {
+    for (const ref of page.node.Annots()?.asArray() ?? []) {
+      const annot = doc.context.lookup(ref);
+      if (annot instanceof PDFDict) expandItem(annot);
+    }
+  }
+  return expandItem;
+}
+
+interface BookmarkSource {
+  doc: PDFDocument;
+  pageOffset: number;
+  expandNamedDestination?: (item: PDFDict) => void;
 }
 
 /**
@@ -31,7 +88,7 @@ export interface MergeOptions {
  */
 function transferBookmarks(
   mergedDoc: PDFDocument,
-  sourceDocs: { doc: PDFDocument; pageOffset: number; pageCount: number }[]
+  sourceDocs: BookmarkSource[]
 ): void {
   const mergedOutlinesDict = mergedDoc.context.obj({ Type: 'Outlines' });
   const mergedOutlinesRef = mergedDoc.context.register(mergedOutlinesDict);
@@ -41,7 +98,7 @@ function transferBookmarks(
   let rootPrevRef: PDFRef | null = null;
   let rootCount = 0;
 
-  for (const { doc: srcDoc, pageOffset } of sourceDocs) {
+  for (const { doc: srcDoc, pageOffset, expandNamedDestination } of sourceDocs) {
     const outlinesRef = srcDoc.catalog.get(PDFName.of('Outlines'));
     if (!outlinesRef) continue;
 
@@ -57,34 +114,17 @@ function transferBookmarks(
       const item = srcDoc.context.lookup(itemRef);
       if (!(item instanceof PDFDict)) return null;
 
-      const title = item.get(PDFName.of('Title'));
+      const title = item.lookup(PDFName.Title);
       if (!title) return null;
 
-      let targetPageRef: PDFRef | null = null;
-      const dest = item.get(PDFName.of('Dest'));
-      if (dest instanceof PDFArray && dest.size() > 0) {
-        const origRef = dest.get(0);
-        if (origRef instanceof PDFRef) {
-          const origIdx = srcPageMap.get(origRef.toString());
-          if (origIdx !== undefined && pageOffset + origIdx < mergedDoc.getPageCount()) {
-            targetPageRef = mergedDoc.getPage(pageOffset + origIdx).ref;
-          }
-        }
-      } else {
-        const action = item.get(PDFName.of('A'));
-        if (action instanceof PDFDict) {
-          const actionDest = action.get(PDFName.of('D'));
-          if (actionDest instanceof PDFArray && actionDest.size() > 0) {
-            const origRef = actionDest.get(0);
-            if (origRef instanceof PDFRef) {
-              const origIdx = srcPageMap.get(origRef.toString());
-              if (origIdx !== undefined && pageOffset + origIdx < mergedDoc.getPageCount()) {
-                targetPageRef = mergedDoc.getPage(pageOffset + origIdx).ref;
-              }
-            }
-          }
-        }
-      }
+      expandNamedDestination?.(item);
+      const action = item.lookup(PDFName.of('A'));
+      const dest = item.lookup(PDFName.of('Dest')) ??
+        (action instanceof PDFDict && action.lookup(PDFName.of('S')) === PDFName.of('GoTo')
+          ? action.lookup(PDFName.of('D')) : undefined);
+      const origRef = dest instanceof PDFArray ? dest.get(0) : undefined;
+      const origIdx = origRef instanceof PDFRef ? srcPageMap.get(origRef.toString()) : undefined;
+      const targetPageRef = origIdx === undefined ? undefined : mergedDoc.getPage(pageOffset + origIdx).ref;
 
       const newItemDict = mergedDoc.context.obj({
         Title: title,
@@ -189,10 +229,17 @@ function transferBookmarks(
  */
 async function addPageNumbersToDocument(
   mergedDoc: PDFDocument,
+  indices?: number[],
   signal?: AbortSignal
 ): Promise<void> {
-  const font = await mergedDoc.embedFont(StandardFonts.Helvetica);
   const totalPages = mergedDoc.getPageCount();
+  const selected = indices && new Set(indices);
+  if (indices?.some(i => !Number.isInteger(i) || i < 0 || i >= totalPages)) {
+    throw new Error('Invalid page index for numbering.');
+  }
+  if (selected?.size === 0) return;
+  preparePageDrawing(mergedDoc, [PDFName.Font], selected);
+  const font = await mergedDoc.embedFont(StandardFonts.Helvetica);
   const fontSize = 10;
   const textColor = rgb(0.25, 0.25, 0.25);
   const margin = 20;
@@ -201,49 +248,22 @@ async function addPageNumbersToDocument(
     if (signal?.aborted) {
       throw signal.reason || new DOMException('Operation was aborted.', 'AbortError');
     }
+    if (selected && !selected.has(i)) continue;
     const page = mergedDoc.getPage(i);
-    const { width, height } = page.getSize();
+    const view = visiblePage(page);
     const text = `${i + 1} / ${totalPages}`;
     const textWidth = font.widthOfTextAtSize(text, fontSize);
-    const rot = ((page.getRotation().angle % 360) + 360) % 360;
-
-    if (rot === 0) {
-      page.drawText(text, {
-        x: (width - textWidth) / 2,
-        y: margin,
-        size: fontSize,
-        font,
-        color: textColor,
-        rotate: degrees(0),
-      });
-    } else if (rot === 90) {
-      page.drawText(text, {
-        x: width - margin,
-        y: (height - textWidth) / 2,
-        size: fontSize,
-        font,
-        color: textColor,
-        rotate: degrees(90),
-      });
-    } else if (rot === 180) {
-      page.drawText(text, {
-        x: (width + textWidth) / 2,
-        y: height - margin,
-        size: fontSize,
-        font,
-        color: textColor,
-        rotate: degrees(180),
-      });
-    } else if (rot === 270) {
-      page.drawText(text, {
-        x: margin,
-        y: (height + textWidth) / 2,
-        size: fontSize,
-        font,
-        color: textColor,
-        rotate: degrees(270),
-      });
-    }
+    const scale = view.fitScale(textWidth, fontSize);
+    const x = (view.width - textWidth * scale) / 2;
+    // On short pages center the line vertically, with space below the baseline.
+    const size = fontSize * scale;
+    const y = Math.min(margin, (view.height - size) / 2 + size * 0.2);
+    page.drawText(text, {
+      ...view.placement(x, y),
+      size,
+      font,
+      color: textColor,
+    });
   }
 }
 
@@ -263,10 +283,10 @@ export async function mergePdfs(
   }
 
   const mergedDoc = await PDFDocument.create();
-  const loadedSources: { doc: PDFDocument; pageOffset: number; pageCount: number }[] = [];
+  const loadedSources: BookmarkSource[] = [];
   let currentOffset = 0;
 
-  for (const buffer of pdfBuffers) {
+  for (const [index, buffer] of pdfBuffers.entries()) {
     if (signal?.aborted) {
       throw signal.reason || new DOMException('Operation was aborted.', 'AbortError');
     }
@@ -276,21 +296,19 @@ export async function mergePdfs(
       throw signal.reason || new DOMException('Operation was aborted.', 'AbortError');
     }
 
-    const srcDoc = await PDFDocument.load(buffer, { ignoreEncryption: true });
-    const pageIndices = srcDoc.getPageIndices();
-    const copiedPages = await mergedDoc.copyPages(srcDoc, pageIndices);
-
-    for (const page of copiedPages) {
-      mergedDoc.addPage(page);
+    try {
+      const srcDoc = await loadEditablePdf(buffer);
+      signal?.throwIfAborted();
+      const expandNamedDestination = resolveNamedLinks(srcDoc);
+      const copyPages = preparePageCopy(srcDoc);
+      copyPages(mergedDoc, srcDoc.getPageIndices(), signal);
+      loadedSources.push({ doc: srcDoc, pageOffset: currentOffset, expandNamedDestination });
+      currentOffset += srcDoc.getPageCount();
+    } catch (error) {
+      signal?.throwIfAborted();
+      const reason = error instanceof Error ? error.message : 'Failed to read PDF.';
+      throw new Error(`File ${index + 1} — ${reason}`, { cause: error });
     }
-
-    loadedSources.push({
-      doc: srcDoc,
-      pageOffset: currentOffset,
-      pageCount: pageIndices.length,
-    });
-
-    currentOffset += pageIndices.length;
   }
 
   if (signal?.aborted) {
@@ -304,7 +322,7 @@ export async function mergePdfs(
 
   // Add page numbers if requested
   if (options.addPageNumbers) {
-    await addPageNumbersToDocument(mergedDoc, signal);
+    await addPageNumbersToDocument(mergedDoc, options.pageNumberIndices, signal);
   }
 
   if (signal?.aborted) {

@@ -1,10 +1,9 @@
 // Tool module for compressing PDF documents to target file sizes or quality presets.
-import { useContext, useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
 import type { ReactNode } from 'react';
 import { FileDown, Gauge, Info, Sparkles, Target, Zap } from 'lucide-react';
 import OutputFilenameInput from '../../components/OutputFilenameInput';
 import NoticeBanner from '../../components/NoticeBanner';
-import { ProcessingContext } from '../../components/processingContextDef';
 import type { ToolComponentProps } from '../types';
 import type { CompressionPreset } from '../../core/compress';
 import { analyzePdfDocument } from '../../core/document-analysis';
@@ -15,10 +14,12 @@ import {
   type CompressionMode,
   type TargetPreset,
 } from './compress/compressConfig';
+import ImageOnlySettings from './compress/ImageOnlySettings';
 import TargetSizeSection from './compress/TargetSizeSection';
 import { executeBatchCompression } from './compress/batchCompress';
 
 export default function CompressTool({
+  extraState,
   tool,
   stagedFiles,
   optionsState,
@@ -31,7 +32,7 @@ export default function CompressTool({
   defaultBaseName,
   outputExtension,
 }: ToolComponentProps): ReactNode {
-  const processing = useContext(ProcessingContext);
+  const [imageOnly, setImageOnly] = useState(Boolean(extraState?.imageSettings));
   const file = stagedFiles[0];
 
   // Primary mode: 'recommended' | 'smaller' | 'high-quality' | 'target'
@@ -41,13 +42,18 @@ export default function CompressTool({
   useEffect(() => {
     let cancelled = false;
     if (stagedFiles.length > 0) {
-      Promise.all(stagedFiles.map((f) => analyzePdfDocument(f.bytes).catch(() => null)))
-        .then((analyses) => {
-          if (!cancelled) {
-            const anySignatures = analyses.some((a) => a?.hasSignatures);
-            setHasSignatures(anySignatures);
+      // Inspect one source at a time and stop as soon as the warning is needed.
+      void (async () => {
+        for (const f of stagedFiles) {
+          const analysis = await analyzePdfDocument(f.bytes).catch(() => null);
+          if (cancelled) return;
+          if (analysis?.hasSignatures) {
+            setHasSignatures(true);
+            return;
           }
-        });
+        }
+        setHasSignatures(false);
+      })();
     }
     return () => {
       cancelled = true;
@@ -84,6 +90,7 @@ export default function CompressTool({
 
   // Inform parent ToolPage of active target/preset so results card can format accurate metrics
   useEffect(() => {
+    if (imageOnly) return;
     if (mode === 'target') {
       onExtraStateChange?.('targetBytes', targetBytes);
       onExtraStateChange?.('targetLabel', targetLabel);
@@ -95,7 +102,7 @@ export default function CompressTool({
       onExtraStateChange?.('presetName', activePresetCard.name);
       onExtraStateChange?.('strategySummary', activePresetCard.strategySummary);
     }
-  }, [mode, targetBytes, targetLabel, activePresetCard, onExtraStateChange]);
+  }, [imageOnly, mode, targetBytes, targetLabel, activePresetCard, onExtraStateChange]);
 
   const toggleOption = (id: string) => {
     onOptionsChange({
@@ -116,6 +123,10 @@ export default function CompressTool({
       return;
     }
 
+    onExtraStateChange?.('imageResults', undefined);
+    onExtraStateChange?.('imageSettings', undefined);
+    onExtraStateChange?.('batchStats', undefined);
+    onExtraStateChange?.('successfulOriginalBytes', undefined);
     onExtraStateChange?.('targetBytes', mode === 'target' ? targetBytes : undefined);
     onExtraStateChange?.('targetLabel', mode === 'target' ? targetLabel : undefined);
     onExtraStateChange?.(
@@ -129,7 +140,7 @@ export default function CompressTool({
         : activePresetCard.strategySummary
     );
 
-    await onExecute(async (signal) => {
+    await onExecute(async (signal, updateMessage, updateProgress) => {
       const corePreset: CompressionPreset | undefined =
         mode === 'target'
           ? undefined
@@ -161,7 +172,8 @@ export default function CompressTool({
           stripMetadata: optionsState['strip-meta'] ?? false,
         },
         {
-          updateMessage: processing?.updateMessage,
+          updateMessage,
+          updateProgress,
           onExtraStateChange,
           signal,
         }
@@ -185,6 +197,17 @@ export default function CompressTool({
     : stagedFiles.length > 1
     ? `Compress ${stagedFiles.length} files (${activePresetCard.name})`
     : `Compress PDF (${activePresetCard.name})`;
+
+  const filename = (
+    <div className="opts-filename">
+        <OutputFilenameInput
+          value={outputBaseName ?? ''}
+          onChange={onOutputBaseNameChange ?? (() => {})}
+          placeholder={defaultBaseName ?? 'compressed-document'}
+          extension={outputExtension ?? '.pdf'}
+        />
+      </div>
+  );
 
   return (
     <div className="card opts">
@@ -230,209 +253,48 @@ export default function CompressTool({
         </NoticeBanner>
       )}
 
+      <div role="group" aria-label="Compression method" className="compress-mode-grid">
+        <button type="button" className="preset-chip" aria-pressed={!imageOnly}
+          disabled={isProcessing} onClick={() => setImageOnly(false)}>Preserve text</button>
+        <button type="button" className="preset-chip" aria-pressed={imageOnly}
+          disabled={isProcessing} onClick={() => setImageOnly(true)}>Image-only (advanced)</button>
+      </div>
+      {imageOnly ? (
+        <ImageOnlySettings
+          key={JSON.stringify(stagedFiles.map(f => f.id))}
+          stagedFiles={stagedFiles} isProcessing={isProcessing} extraState={extraState}
+          onExecute={onExecute} onExtraStateChange={onExtraStateChange}
+        >{filename}</ImageOnlySettings>
+      ) : <>
       {/* Preset & Mode Selection */}
       <div
         role="tablist"
         aria-label="Compression preset modes"
-        style={{
-          display: 'grid',
-          gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 105px), 1fr))',
-          gap: '6px',
-          background: 'var(--surface-2)',
-          padding: '4px',
-          borderRadius: 'var(--radius-md)',
-          marginBottom: '14px',
-          width: '100%',
-          boxSizing: 'border-box',
-        }}
+        className="compress-mode-grid"
       >
-        <button
-          type="button"
-          role="tab"
-          aria-selected={mode === 'recommended'}
-          onClick={() => setMode('recommended')}
-          style={{
-            padding: '8px 6px',
-            fontSize: '12px',
-            fontWeight: mode === 'recommended' ? 600 : 500,
-            borderRadius: 'var(--radius-sm)',
-            border: 0,
-            cursor: 'pointer',
-            background: mode === 'recommended' ? 'var(--background)' : 'transparent',
-            color: mode === 'recommended' ? 'var(--text)' : 'var(--text-muted)',
-            boxShadow: mode === 'recommended' ? '0 1px 3px rgba(0,0,0,0.1)' : 'none',
-            display: 'flex',
-            flexDirection: 'column',
-            alignItems: 'center',
-            justifyContent: 'center',
-            gap: '3px',
-            minHeight: '44px',
-            minWidth: 0,
-            boxSizing: 'border-box',
-            transition: 'all 0.12s',
-          }}
-        >
-          <div style={{ display: 'flex', alignItems: 'center', gap: '4px', minWidth: 0, maxWidth: '100%' }}>
-            <Gauge size={13} style={{ flexShrink: 0 }} />
-            <span style={{ minWidth: 0, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>Recommended</span>
-          </div>
-          <span
-            style={{
-              fontSize: '10px',
-              opacity: mode === 'recommended' ? 0.9 : 0.7,
-              textTransform: 'uppercase',
-              letterSpacing: '0.04em',
-              minWidth: 0,
-              whiteSpace: 'nowrap',
-              overflow: 'hidden',
-              textOverflow: 'ellipsis',
-              maxWidth: '100%',
-            }}
+        {(
+          [
+            { id: 'recommended', label: 'Recommended', badge: 'Balanced', icon: <Gauge size={14} style={{ flexShrink: 0 }} /> },
+            { id: 'smaller', label: 'Smaller file', badge: 'Smallest', icon: <Zap size={14} style={{ flexShrink: 0 }} /> },
+            { id: 'high-quality', label: 'High quality', badge: 'Fidelity', icon: <Sparkles size={14} style={{ flexShrink: 0 }} /> },
+            { id: 'target', label: 'Target size', badge: 'Custom', icon: <Target size={14} style={{ flexShrink: 0 }} /> },
+          ] as const
+        ).map((item) => (
+          <button
+            key={item.id}
+            type="button"
+            role="tab"
+            aria-selected={mode === item.id}
+            className="compress-mode-card"
+            onClick={() => setMode(item.id)}
           >
-            Balanced
-          </span>
-        </button>
-
-        <button
-          type="button"
-          role="tab"
-          aria-selected={mode === 'smaller'}
-          onClick={() => setMode('smaller')}
-          style={{
-            padding: '8px 6px',
-            fontSize: '12px',
-            fontWeight: mode === 'smaller' ? 600 : 500,
-            borderRadius: 'var(--radius-sm)',
-            border: 0,
-            cursor: 'pointer',
-            background: mode === 'smaller' ? 'var(--background)' : 'transparent',
-            color: mode === 'smaller' ? 'var(--text)' : 'var(--text-muted)',
-            boxShadow: mode === 'smaller' ? '0 1px 3px rgba(0,0,0,0.1)' : 'none',
-            display: 'flex',
-            flexDirection: 'column',
-            alignItems: 'center',
-            justifyContent: 'center',
-            gap: '3px',
-            minHeight: '44px',
-            minWidth: 0,
-            boxSizing: 'border-box',
-            transition: 'all 0.12s',
-          }}
-        >
-          <div style={{ display: 'flex', alignItems: 'center', gap: '4px', minWidth: 0, maxWidth: '100%' }}>
-            <Zap size={13} style={{ flexShrink: 0 }} />
-            <span style={{ minWidth: 0, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>Smaller file</span>
-          </div>
-          <span
-            style={{
-              fontSize: '10px',
-              opacity: mode === 'smaller' ? 0.9 : 0.7,
-              textTransform: 'uppercase',
-              letterSpacing: '0.04em',
-              minWidth: 0,
-              whiteSpace: 'nowrap',
-              overflow: 'hidden',
-              textOverflow: 'ellipsis',
-              maxWidth: '100%',
-            }}
-          >
-            Smallest
-          </span>
-        </button>
-
-        <button
-          type="button"
-          role="tab"
-          aria-selected={mode === 'high-quality'}
-          onClick={() => setMode('high-quality')}
-          style={{
-            padding: '8px 6px',
-            fontSize: '12px',
-            fontWeight: mode === 'high-quality' ? 600 : 500,
-            borderRadius: 'var(--radius-sm)',
-            border: 0,
-            cursor: 'pointer',
-            background: mode === 'high-quality' ? 'var(--background)' : 'transparent',
-            color: mode === 'high-quality' ? 'var(--text)' : 'var(--text-muted)',
-            boxShadow: mode === 'high-quality' ? '0 1px 3px rgba(0,0,0,0.1)' : 'none',
-            display: 'flex',
-            flexDirection: 'column',
-            alignItems: 'center',
-            justifyContent: 'center',
-            gap: '3px',
-            minHeight: '44px',
-            minWidth: 0,
-            boxSizing: 'border-box',
-            transition: 'all 0.12s',
-          }}
-        >
-          <div style={{ display: 'flex', alignItems: 'center', gap: '4px', minWidth: 0, maxWidth: '100%' }}>
-            <Sparkles size={13} style={{ flexShrink: 0 }} />
-            <span style={{ minWidth: 0, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>High quality</span>
-          </div>
-          <span
-            style={{
-              fontSize: '10px',
-              opacity: mode === 'high-quality' ? 0.9 : 0.7,
-              textTransform: 'uppercase',
-              letterSpacing: '0.04em',
-              minWidth: 0,
-              whiteSpace: 'nowrap',
-              overflow: 'hidden',
-              textOverflow: 'ellipsis',
-              maxWidth: '100%',
-            }}
-          >
-            Fidelity
-          </span>
-        </button>
-
-        <button
-          type="button"
-          role="tab"
-          aria-selected={mode === 'target'}
-          onClick={() => setMode('target')}
-          style={{
-            padding: '8px 6px',
-            fontSize: '12px',
-            fontWeight: mode === 'target' ? 600 : 500,
-            borderRadius: 'var(--radius-sm)',
-            border: 0,
-            cursor: 'pointer',
-            background: mode === 'target' ? 'var(--background)' : 'transparent',
-            color: mode === 'target' ? 'var(--text)' : 'var(--text-muted)',
-            boxShadow: mode === 'target' ? '0 1px 3px rgba(0,0,0,0.1)' : 'none',
-            display: 'flex',
-            flexDirection: 'column',
-            alignItems: 'center',
-            justifyContent: 'center',
-            gap: '3px',
-            minHeight: '44px',
-            minWidth: 0,
-            boxSizing: 'border-box',
-            transition: 'all 0.12s',
-          }}
-        >
-          <div style={{ display: 'flex', alignItems: 'center', gap: '4px', minWidth: 0, maxWidth: '100%' }}>
-            <Target size={13} style={{ flexShrink: 0 }} />
-            <span style={{ minWidth: 0, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>Target size</span>
-          </div>
-          <span
-            style={{
-              fontSize: '10px',
-              opacity: mode === 'target' ? 0.9 : 0.7,
-              textTransform: 'uppercase',
-              letterSpacing: '0.04em',
-              minWidth: 0,
-              whiteSpace: 'nowrap',
-              overflow: 'hidden',
-              textOverflow: 'ellipsis',
-              maxWidth: '100%',
-            }}
-          >
-            Custom
-          </span>
-        </button>
+            <div className="compress-mode-title">
+              {item.icon}
+              <span>{item.label}</span>
+            </div>
+            <span className="compress-mode-badge">{item.badge}</span>
+          </button>
+        ))}
       </div>
 
       {/* Target Size Configuration Mode */}
@@ -442,7 +304,9 @@ export default function CompressTool({
           targetValue={targetValue}
           onTargetValueChange={setTargetValue}
           targetUnit={targetUnit}
-          onTargetUnitChange={setTargetUnit}
+          onTargetUnitChange={(unit) => {
+            if (unit === 'KB' || unit === 'MB') setTargetUnit(unit);
+          }}
           targetBytes={targetBytes}
           targetLabel={targetLabel}
           onApplyPreset={handleApplyPreset}
@@ -528,16 +392,7 @@ export default function CompressTool({
         })}
       </div>
 
-      {/* Output filename */}
-      <div className="opts-filename">
-        <OutputFilenameInput
-          value={outputBaseName ?? ''}
-          onChange={onOutputBaseNameChange ?? (() => {})}
-          placeholder={defaultBaseName ?? 'compressed-document'}
-          extension={outputExtension ?? '.pdf'}
-        />
-      </div>
-
+      {filename}
       {/* Primary Action Button */}
       <button
         type="button"
@@ -550,6 +405,7 @@ export default function CompressTool({
         {mode === 'target' ? <Target size={16} style={{ flexShrink: 0 }} /> : <FileDown size={16} style={{ flexShrink: 0 }} />}
         <span style={{ minWidth: 0, textAlign: 'center', lineHeight: 1.3 }}>{actionLabel}</span>
       </button>
+      </>}
     </div>
   );
 }

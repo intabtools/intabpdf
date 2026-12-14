@@ -107,6 +107,7 @@ export function usePdfDocumentLoader(): UsePdfDocumentLoaderResult {
   const lastOpenedFileRef = useRef<OpenedFile | null>(
     isSessionActive ? currentFile : null
   );
+  const pendingLoadRef = useRef<{ requestId: number; file: OpenedFile } | null>(null);
 
   const submitPassword = useCallback((password: string) => {
     if (!passwordCallbackRef.current) return;
@@ -137,12 +138,14 @@ export function usePdfDocumentLoader(): UsePdfDocumentLoaderResult {
     void clearDocumentSession?.();
     setCurrentFile(null);
     lastOpenedFileRef.current = null;
+    pendingLoadRef.current = null;
     platform.clearPendingFile?.();
   }, [clearDocumentSession, setCurrentFile, setLoading]);
 
   const openDocument = useCallback(
     async (file: OpenedFile) => {
       const requestId = ++loadRequestRef.current;
+      pendingLoadRef.current = { requestId, file };
       if (activeLoadingTaskRef.current) {
         void activeLoadingTaskRef.current.destroy().catch(() => undefined);
         activeLoadingTaskRef.current = null;
@@ -254,7 +257,7 @@ export function usePdfDocumentLoader(): UsePdfDocumentLoaderResult {
               loadError.name === 'RenderingCancelledException');
 
           if (!isCancelled) {
-            console.error('Failed to open PDF:', loadError);
+            console.error('Failed to open PDF.');
             const isDamaged =
               (loadError instanceof Error && loadError.name === 'InvalidPDFException') ||
               (loadError instanceof Error && loadError.message.toLowerCase().includes('corrupt'));
@@ -276,6 +279,9 @@ export function usePdfDocumentLoader(): UsePdfDocumentLoaderResult {
           }
         }
       } finally {
+        if (pendingLoadRef.current?.requestId === requestId) {
+          pendingLoadRef.current = null;
+        }
         if (requestId === loadRequestRef.current) {
           setLoading(false);
         }
@@ -303,6 +309,11 @@ export function usePdfDocumentLoader(): UsePdfDocumentLoaderResult {
   useEffect(() => {
     return () => {
       loadRequestRef.current += 1;
+      // Allow React StrictMode's remount pass to retry an in-flight load aborted by cleanup.
+      if (pendingLoadRef.current && lastOpenedFileRef.current === pendingLoadRef.current.file) {
+        lastOpenedFileRef.current = null;
+      }
+      pendingLoadRef.current = null;
       if (activeLoadingTaskRef.current) {
         void activeLoadingTaskRef.current.destroy().catch(() => undefined);
         activeLoadingTaskRef.current = null;
@@ -376,8 +387,8 @@ export function usePdfDocumentLoader(): UsePdfDocumentLoaderResult {
         bytes: new Uint8Array(buffer),
       };
       loadFile(opened);
-    } catch (err) {
-      console.error('Failed to read dropped file:', err);
+    } catch {
+      console.error('Failed to read dropped file.');
       setPdfDoc(null);
       setPageSizes([]);
       setError('Could not read that file. Please try selecting it again.');
@@ -414,6 +425,7 @@ export function usePdfDocumentLoader(): UsePdfDocumentLoaderResult {
     setError(null);
     setCurrentFile(null);
     lastOpenedFileRef.current = null;
+    pendingLoadRef.current = null;
     platform.clearPendingFile?.();
   }, [clearDocumentSession, pdfDoc, setCurrentFile, setLoading]);
 

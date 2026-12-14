@@ -2,24 +2,20 @@ package org.intabtools.intabpdf;
 
 import android.content.Intent;
 import android.content.res.Configuration;
+import android.graphics.Color;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.util.Log;
-import android.util.TypedValue;
 import android.graphics.Rect;
 import android.view.ActionMode;
-import android.view.Gravity;
 import android.view.Menu;
 import android.view.MenuItem;
 import android.view.View;
-import android.view.ViewGroup;
 import android.view.ViewTreeObserver;
 import android.webkit.JavascriptInterface;
 import android.webkit.RenderProcessGoneDetail;
 import android.webkit.WebView;
-import android.widget.FrameLayout;
-import android.widget.ImageView;
 import androidx.annotation.VisibleForTesting;
 import androidx.core.content.ContextCompat;
 import androidx.core.splashscreen.SplashScreen;
@@ -52,10 +48,14 @@ public class MainActivity extends BridgeActivity {
     private ActionMode.Callback activeWebViewActionCallback = null;
     private ActionMode wrappedActionMode = null;
     private WebViewListener startupWebViewListener = null;
-    private FrameLayout splashOverlay = null;
-    private boolean isHidingSplashOverlay = false;
-    private Runnable pendingFallbackRemoval = null;
     private Runnable pendingSplashBarSync = null;
+    // React owns the selected theme. Cache it only for this activity, including
+    // updates received while the launch screen is still covering the WebView.
+    private boolean hasAppTheme;
+    private boolean appDark;
+    private int headerColor;
+    private int navigationColor;
+    private ThemePaint pendingThemePaint;
 
     public static NativePdfLaunchCoordinator getLaunchCoordinator() {
         return LAUNCH_COORDINATOR;
@@ -63,10 +63,9 @@ public class MainActivity extends BridgeActivity {
 
     @Override
     public void onCreate(Bundle savedInstanceState) {
-        SplashScreen.installSplashScreen(this);
+        SplashScreen splash = SplashScreen.installSplashScreen(this);
         isWebUiReady = false;
         isPdfSelectionActive = false;
-        isHidingSplashOverlay = false;
 
         registerPlugin(DocumentScannerPlugin.class);
         registerPlugin(DocumentSavePlugin.class);
@@ -78,7 +77,9 @@ public class MainActivity extends BridgeActivity {
         setTheme(org.intabtools.intabpdf.R.style.AppTheme_NoActionBar);
         handleIntent(getIntent());
         applyInitialWindowColors();
-        attachSplashOverlay();
+        // Keep Android's launch screen until the WebView can draw React's first
+        // frame. A frame-commit callback cannot run while pre-draw is held.
+        splash.setKeepOnScreenCondition(() -> !isWebUiReady);
 
         if (!isProcessInitialized) {
             isProcessInitialized = true;
@@ -120,152 +121,33 @@ public class MainActivity extends BridgeActivity {
         LAUNCH_COORDINATOR.onLaunchIntent(action, uri != null ? uri.toString() : null, getPackageName());
     }
 
-    private void attachSplashOverlay() {
-        ViewGroup content = findViewById(android.R.id.content);
-        if (content == null) {
-            return;
-        }
-        int splashBgColor = ContextCompat.getColor(this, org.intabtools.intabpdf.R.color.splash_background);
-        int iconSizePx = Math.round(TypedValue.applyDimension(
-            TypedValue.COMPLEX_UNIT_DIP, 288f, getResources().getDisplayMetrics()
-        ));
-        ImageView iconView = new ImageView(this);
-        iconView.setImageResource(org.intabtools.intabpdf.R.mipmap.ic_launcher_foreground);
-        iconView.setScaleType(ImageView.ScaleType.FIT_CENTER);
-
-        FrameLayout overlay = new FrameLayout(this) {
-            @Override
-            protected void onLayout(boolean changed, int left, int top, int right, int bottom) {
-                super.onLayout(changed, left, top, right, bottom);
-                layoutSplashIconInWindowBounds(this, iconView);
-            }
-        };
-        overlay.setBackgroundColor(splashBgColor);
-        overlay.setClickable(true);
-        overlay.setFocusable(true);
-
-        FrameLayout.LayoutParams iconParams = new FrameLayout.LayoutParams(
-            iconSizePx,
-            iconSizePx,
-            Gravity.CENTER
-        );
-        overlay.addView(iconView, iconParams);
-        content.addView(overlay, new FrameLayout.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT,
-            ViewGroup.LayoutParams.MATCH_PARENT
-        ));
-        splashOverlay = overlay;
-        reapplySplashSystemBarAppearanceIfActive();
-        // Run after SystemBars.initSystemBars() main-thread setStyle() so bars stay on splash_background until reveal.
-        pendingSplashBarSync = () -> {
-            pendingSplashBarSync = null;
-            reapplySplashSystemBarAppearanceIfActive();
-        };
-        overlay.post(pendingSplashBarSync);
-    }
-
-    private void layoutSplashIconInWindowBounds(View overlay, View iconView) {
-        if (iconView.getVisibility() == View.GONE) {
-            return;
-        }
-        View decorView = getWindow() != null ? getWindow().getDecorView() : null;
-        if (decorView == null) {
-            return;
-        }
-        int rootWidth = decorView.getWidth();
-        int rootHeight = decorView.getHeight();
-        if (rootWidth <= 0 || rootHeight <= 0) {
-            return;
-        }
-        int offsetX = 0;
-        int offsetY = 0;
-        View current = overlay;
-        while (current != null && current != decorView) {
-            offsetX += current.getLeft();
-            offsetY += current.getTop();
-            Object parent = current.getParent();
-            current = parent instanceof View ? (View) parent : null;
-        }
-        if (current != decorView) {
-            return;
-        }
-        int iconW = iconView.getMeasuredWidth();
-        int iconH = iconView.getMeasuredHeight();
-        int targetLeft = Math.round((rootWidth - iconW) / 2f) - offsetX;
-        int targetTop = Math.round((rootHeight - iconH) / 2f) - offsetY;
-        iconView.layout(targetLeft, targetTop, targetLeft + iconW, targetTop + iconH);
-    }
-
     private void reapplySplashSystemBarAppearanceIfActive() {
-        if (splashOverlay == null || isHidingSplashOverlay || isFinishing() || isDestroyed()) {
+        if (isWebUiReady || isFinishing() || isDestroyed()) {
             return;
         }
         int splashBgColor = ContextCompat.getColor(this, org.intabtools.intabpdf.R.color.splash_background);
-        applySystemBarAppearance(splashBgColor, !isSystemNightMode());
+        applySystemBarAppearance(splashBgColor, splashBgColor, !isSystemNightMode());
     }
 
-    private void revealMainContentAfterHwuiCommit() {
-        if (isWebUiReady || isHidingSplashOverlay) {
-            return;
-        }
-        if (isFinishing() || isDestroyed()) {
-            removeSplashOverlayImmediate();
-            return;
-        }
-        isHidingSplashOverlay = true;
-        WebView webView = getBridge() != null ? getBridge().getWebView() : null;
-        if (webView == null || splashOverlay == null) {
-            removeSplashOverlayImmediate();
-            return;
-        }
-        webView.invalidate();
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            ViewTreeObserver observer = webView.getViewTreeObserver();
-            if (observer.isAlive()) {
-                observer.registerFrameCommitCallback(this::removeSplashOverlayImmediate);
-                return;
-            }
-        }
-        pendingFallbackRemoval = () -> {
-            pendingFallbackRemoval = null;
-            if (isFinishing() || isDestroyed()) {
-                removeSplashOverlayImmediate();
-                return;
-            }
-            WebView currentWebView = getBridge() != null ? getBridge().getWebView() : null;
-            if (currentWebView == null) {
-                removeSplashOverlayImmediate();
-                return;
-            }
-            pendingFallbackRemoval = this::removeSplashOverlayImmediate;
-            currentWebView.postOnAnimation(pendingFallbackRemoval);
-        };
-        webView.postOnAnimation(pendingFallbackRemoval);
-    }
-
-    private void removeSplashOverlayImmediate() {
+    private void releaseSplashScreen() {
+        if (isWebUiReady) return;
         isWebUiReady = true;
-        isHidingSplashOverlay = true;
-        if (pendingFallbackRemoval != null) {
-            WebView webView = getBridge() != null ? getBridge().getWebView() : null;
-            if (webView != null) {
-                webView.removeCallbacks(pendingFallbackRemoval);
-            }
-            pendingFallbackRemoval = null;
+        if (pendingSplashBarSync != null) {
+            getWindow().getDecorView().removeCallbacks(pendingSplashBarSync);
+            pendingSplashBarSync = null;
         }
-        if (splashOverlay != null) {
-            if (pendingSplashBarSync != null) {
-                splashOverlay.removeCallbacks(pendingSplashBarSync);
-                pendingSplashBarSync = null;
-            }
-            if (splashOverlay.getParent() instanceof ViewGroup parent) {
-                parent.removeView(splashOverlay);
-            }
-            splashOverlay = null;
-            int bgColor = ContextCompat.getColor(this, org.intabtools.intabpdf.R.color.app_background);
-            applySystemBarAppearance(bgColor, !isSystemNightMode());
+        applyAppSystemBars();
+    }
+
+    private void applyAppSystemBars() {
+        if (!isWebUiReady || isFinishing() || isDestroyed()) return;
+        if (hasAppTheme) {
+            applySystemBarAppearance(headerColor, navigationColor, !appDark);
+        } else {
+            // The WebView error path can release the splash without mounting React.
+            int background = ContextCompat.getColor(this, R.color.app_background);
+            applySystemBarAppearance(background, background, !isSystemNightMode());
         }
-        pendingSplashBarSync = null;
     }
 
     private boolean isSystemNightMode() {
@@ -273,10 +155,16 @@ public class MainActivity extends BridgeActivity {
             == Configuration.UI_MODE_NIGHT_YES;
     }
 
-    private void applySystemBarAppearance(int barColor, boolean lightBars) {
-        getWindow().getDecorView().setBackgroundColor(barColor);
-        getWindow().setStatusBarColor(barColor);
-        getWindow().setNavigationBarColor(barColor);
+    @SuppressWarnings("deprecation")
+    private void applySystemBarAppearance(int top, int bottom, boolean lightBars) {
+        // Capacitor owns the decor insets. On edge-to-edge Android the transparent
+        // status bar shows this backing directly. Never add another inset listener.
+        getWindow().getDecorView().setBackgroundColor(top);
+        if (Build.VERSION.SDK_INT < 35) {
+            getWindow().setStatusBarColor(top);
+        }
+        // Still used for three-button navigation. API 24–25 only have white icons.
+        getWindow().setNavigationBarColor(Build.VERSION.SDK_INT < 26 ? Color.BLACK : bottom);
         WindowInsetsControllerCompat controller = WindowCompat.getInsetsController(
             getWindow(), getWindow().getDecorView()
         );
@@ -290,14 +178,19 @@ public class MainActivity extends BridgeActivity {
         if (getBridge() != null && getBridge().getWebView() != null) {
             getBridge().getWebView().addJavascriptInterface(new NativeIntentBridge(), "NativeIntent");
         } else {
-            removeSplashOverlayImmediate();
+            releaseSplashScreen();
         }
     }
 
     private void applyInitialWindowColors() {
         int bgColor = ContextCompat.getColor(this, org.intabtools.intabpdf.R.color.app_background);
-        int splashBgColor = ContextCompat.getColor(this, org.intabtools.intabpdf.R.color.splash_background);
-        getWindow().getDecorView().setBackgroundColor(splashBgColor);
+        reapplySplashSystemBarAppearanceIfActive();
+        // Capacitor also posts its initial system bar style to the UI thread.
+        pendingSplashBarSync = () -> {
+            pendingSplashBarSync = null;
+            reapplySplashSystemBarAppearanceIfActive();
+        };
+        getWindow().getDecorView().post(pendingSplashBarSync);
         if (getBridge() != null && getBridge().getWebView() != null) {
             getBridge().getWebView().setBackgroundColor(bgColor);
         }
@@ -306,17 +199,23 @@ public class MainActivity extends BridgeActivity {
     @Override
     public void onConfigurationChanged(Configuration newConfig) {
         super.onConfigurationChanged(newConfig);
-        if (splashOverlay != null && !isHidingSplashOverlay) {
+        if (!isWebUiReady) {
             reapplySplashSystemBarAppearanceIfActive();
         } else {
-            int bgColor = ContextCompat.getColor(this, org.intabtools.intabpdf.R.color.app_background);
-            applySystemBarAppearance(bgColor, !isSystemNightMode());
+            // Capacitor reapplies its defaults in super.onConfigurationChanged.
+            applyAppSystemBars();
         }
+    }
+
+    @Override
+    public void onResume() {
+        super.onResume();
+        applyAppSystemBars();
     }
 
     private void setupStartupListeners() {
         if (getBridge() == null) {
-            removeSplashOverlayImmediate();
+            releaseSplashScreen();
             return;
         }
         startupWebViewListener = new WebViewListener() {
@@ -339,7 +238,7 @@ public class MainActivity extends BridgeActivity {
 
             @Override
             public boolean onRenderProcessGone(WebView view, RenderProcessGoneDetail detail) {
-                removeSplashOverlayImmediate();
+                releaseSplashScreen();
                 return super.onRenderProcessGone(view, detail);
             }
         };
@@ -347,19 +246,20 @@ public class MainActivity extends BridgeActivity {
     }
 
     private void markInitialUiReadyAfterPaint() {
-        if (isWebUiReady || isHidingSplashOverlay || isFinishing() || isDestroyed()) {
-            removeSplashOverlayImmediate();
+        if (isWebUiReady) return;
+        if (isFinishing() || isDestroyed()) {
+            releaseSplashScreen();
             return;
         }
         WebView webView = getBridge() != null ? getBridge().getWebView() : null;
         if (webView == null) {
-            removeSplashOverlayImmediate();
+            releaseSplashScreen();
             return;
         }
         webView.postVisualStateCallback(0L, new WebView.VisualStateCallback() {
             @Override
             public void onComplete(long requestId) {
-                revealMainContentAfterHwuiCommit();
+                releaseSplashScreen();
             }
         });
     }
@@ -546,6 +446,7 @@ public class MainActivity extends BridgeActivity {
 
     @Override
     public void onDestroy() {
+        if (pendingThemePaint != null) pendingThemePaint.detach();
         isPdfSelectionActive = false;
         activeWebViewActionMode = null;
         activeWebViewActionCallback = null;
@@ -554,7 +455,7 @@ public class MainActivity extends BridgeActivity {
             getBridge().removeWebViewListener(startupWebViewListener);
             startupWebViewListener = null;
         }
-        removeSplashOverlayImmediate();
+        releaseSplashScreen();
         super.onDestroy();
     }
 
@@ -563,12 +464,63 @@ public class MainActivity extends BridgeActivity {
         return isWebUiReady;
     }
 
-    @VisibleForTesting
-    public boolean isSplashOverlayAttachedForTest() {
-        return splashOverlay != null;
+    // Publish a live theme change in one draw. The bridge arrives before the
+    // WebView repaints, but the new web frame can precede its ready callback.
+    private class ThemePaint extends WebView.VisualStateCallback implements ViewTreeObserver.OnPreDrawListener {
+        private final WebView webView = getBridge().getWebView();
+        private int skippedDraws;
+
+        void start() {
+            webView.getViewTreeObserver().addOnPreDrawListener(this);
+            webView.postVisualStateCallback(0L, this);
+        }
+
+        void detach() {
+            webView.getViewTreeObserver().removeOnPreDrawListener(this);
+            pendingThemePaint = null;
+        }
+
+        @Override
+        public boolean onPreDraw() {
+            // Fail open if the renderer stops responding.
+            if (++skippedDraws < 6) return false;
+            onComplete(0L);
+            return true;
+        }
+
+        @Override
+        public void onComplete(long requestId) {
+            if (pendingThemePaint != this) return;
+            detach();
+            applyAppSystemBars();
+        }
     }
 
     public class NativeIntentBridge {
+
+        @JavascriptInterface
+        public void setSystemBarTheme(boolean dark, int topRgb, int bottomRgb) {
+            if (topRgb < 0 || topRgb > 0xffffff || bottomRgb < 0 || bottomRgb > 0xffffff) return;
+            runOnUiThread(() -> {
+                if (isFinishing() || isDestroyed()) return;
+                int top = Color.BLACK | topRgb;
+                int bottom = Color.BLACK | bottomRgb;
+                if (hasAppTheme && appDark == dark && headerColor == top && navigationColor == bottom) return;
+                boolean switching = hasAppTheme && appDark != dark;
+                appDark = dark;
+                headerColor = top;
+                navigationColor = bottom;
+                hasAppTheme = true;
+                if (!isWebUiReady) return; // Splash release owns the first draw.
+                if (switching) {
+                    if (pendingThemePaint != null) pendingThemePaint.detach();
+                    pendingThemePaint = new ThemePaint();
+                    pendingThemePaint.start();
+                } else if (pendingThemePaint == null) {
+                    applyAppSystemBars();
+                }
+            });
+        }
 
         @JavascriptInterface
         public void notifyInitialUiReady() {

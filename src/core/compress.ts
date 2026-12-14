@@ -482,14 +482,19 @@ async function runCompressionPass(
   const lookupObj = (value: PDFObject) => doc.context.lookup(value);
   const protectedMaskRefs = collectReferencedMaskRefs(doc);
   const objects = doc.context.enumerateIndirectObjects();
+  let nextYieldAt = 0;
   for (const [ref, obj] of objects) {
     if (signal?.aborted) {
       throw signal.reason || new DOMException('Operation was aborted.', 'AbortError');
     }
-    // Micro-yield between objects to ensure responsive cancellation
-    await new Promise((resolve) => setTimeout(resolve, 0));
-    if (signal?.aborted) {
-      throw signal.reason || new DOMException('Operation was aborted.', 'AbortError');
+    // The dedicated worker is cancelled by termination. The main-thread fallback
+    // has a signal and yields at object boundaries after about half a 60 Hz frame.
+    if (signal && performance.now() >= nextYieldAt) {
+      await new Promise<void>((resolve) => setTimeout(resolve, 0));
+      if (signal.aborted) {
+        throw signal.reason || new DOMException('Operation was aborted.', 'AbortError');
+      }
+      nextYieldAt = performance.now() + 8;
     }
 
     if (!(obj instanceof PDFRawStream) || !obj.dict) continue;

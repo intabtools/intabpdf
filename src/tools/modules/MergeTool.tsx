@@ -3,11 +3,12 @@ import type { ReactNode } from 'react';
 import { Layers } from 'lucide-react';
 import OutputFilenameInput from '../../components/OutputFilenameInput';
 import type { ToolComponentProps } from '../types';
+import { useEditablePdfs } from './useEditablePdfs';
 import { pdfProcessingService } from '../../core/worker/service';
 
 export default function MergeTool({
   tool,
-  stagedFiles,
+  stagedFiles: originals,
   optionsState,
   onOptionsChange,
   onExecute,
@@ -17,6 +18,7 @@ export default function MergeTool({
   defaultBaseName,
   outputExtension,
 }: ToolComponentProps): ReactNode {
+  const { files: stagedFiles, ready, controls } = useEditablePdfs(originals);
   const toggleOption = (id: string) => {
     onOptionsChange({
       ...optionsState,
@@ -25,6 +27,7 @@ export default function MergeTool({
   };
 
   const handleRun = async () => {
+    if (!ready) return;
     await onExecute(async (signal) => {
       const keepBookmarks = optionsState['bookmarks'] ?? true;
       const addPageNumbers = optionsState['page-nums'] ?? false;
@@ -44,6 +47,7 @@ export default function MergeTool({
 
   return (
     <div className="card opts">
+      {controls}
       {tool.options.map((opt) => {
         const checked = optionsState[opt.id] ?? opt.defaultValue;
         return (
@@ -77,7 +81,7 @@ export default function MergeTool({
         type="button"
         className="cta"
         onClick={handleRun}
-        disabled={isProcessing || stagedFiles.length === 0}
+        disabled={isProcessing || !ready}
       >
         <Layers size={16} style={{ flexShrink: 0 }} />
         <span style={{ minWidth: 0, textAlign: 'center', lineHeight: 1.3 }}>

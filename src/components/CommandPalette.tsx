@@ -1,3 +1,5 @@
+import { createPortal } from 'react-dom';
+import { useOverlayFocus } from '../hooks/useOverlayFocus';
 import { useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { Search } from 'lucide-react';
@@ -19,6 +21,7 @@ export default function CommandPalette({ isOpen, onClose }: CommandPaletteProps)
   const [selectedIndex, setSelectedIndex] = useState(0);
   const [prevIsOpen, setPrevIsOpen] = useState(isOpen);
   const inputRef = useRef<HTMLInputElement>(null);
+  const backdrop = useOverlayFocus(isOpen, inputRef);
   const listRef = useRef<HTMLDivElement>(null);
   const navigate = useNavigate();
   const { showToast } = useToast();
@@ -125,13 +128,6 @@ export default function CommandPalette({ isOpen, onClose }: CommandPaletteProps)
   }, [isOpen, activeIndex, filteredItems.length]);
 
   useEffect(() => {
-    if (isOpen) {
-      const timer = setTimeout(() => inputRef.current?.focus(), 50);
-      return () => clearTimeout(timer);
-    }
-  }, [isOpen]);
-
-  useEffect(() => {
     if (!isOpen) return;
 
     const handleKeyDown = (e: KeyboardEvent) => {
@@ -146,7 +142,7 @@ export default function CommandPalette({ isOpen, onClose }: CommandPaletteProps)
         setSelectedIndex((prev) =>
           filteredItems.length ? (prev - 1 + filteredItems.length) % filteredItems.length : 0,
         );
-      } else if (e.key === 'Enter') {
+      } else if (e.key === 'Enter' && e.target === inputRef.current) {
         e.preventDefault();
         const selected = filteredItems[activeIndex];
         if (selected) {
@@ -161,8 +157,9 @@ export default function CommandPalette({ isOpen, onClose }: CommandPaletteProps)
 
   if (!isOpen) return null;
 
-  return (
+  const palette = (
     <div
+      ref={backdrop}
       className="mo"
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
@@ -207,4 +204,5 @@ export default function CommandPalette({ isOpen, onClose }: CommandPaletteProps)
       </div>
     </div>
   );
+  return typeof document === 'undefined' ? palette : createPortal(palette, document.body);
 }

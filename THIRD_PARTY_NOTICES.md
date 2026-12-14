@@ -59,7 +59,7 @@ This distribution incorporates third-party open-source libraries across the bund
 ### `react`, `react-dom` (`19.3.0`) & `scheduler` (`0.28.0`) — MIT License
 - Copyright (c) Meta Platforms, Inc. and affiliates.
 
-### `react-router` & `react-router-dom` (`7.18.4`) — MIT License
+### `react-router` & `react-router-dom` (`7.18.7`) — MIT License
 - Copyright (c) React Training LLC 2015-2019
 - Copyright (c) Remix Software Inc. 2020-2021
 - Copyright (c) Shopify Inc. 2022-2023
@@ -76,7 +76,7 @@ This distribution incorporates third-party open-source libraries across the bund
 - Copyright 2020-present Ionic (`@capacitor/app`, `@capacitor/share`)
 - Copyright (c) 2025 Ionic (`@capacitor/filesystem`)
 
-### Electron Desktop Runtime (`electron` `44.9.1`) — MIT License & Chromium Notices
+### Electron Desktop Runtime (`electron` `44.12.2`) — MIT License & Chromium Notices
 - Copyright (c) Electron contributors
 - Copyright (c) 2013-2020 GitHub Inc.
 - Packaged desktop distributions also include Chromium and Electron third-party notices in `LICENSE` and `LICENSES.chromium.html` alongside the Electron executable.

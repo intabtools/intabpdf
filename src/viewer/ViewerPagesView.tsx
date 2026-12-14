@@ -1,9 +1,11 @@
 // Main canvas pages viewport for the PDF viewer, with empty, loading, error, and page render states.
 import type { ReactNode, RefObject } from 'react';
 import { AlertTriangle } from 'lucide-react';
+import PaperOrbit from '../components/PaperOrbit';
 import DropZone from '../components/DropZone';
 import { getPlatformType, notifyFileOpenError, type OpenedFile } from '../platform';
 import VisiblePage from './VisiblePage';
+import { useViewerDragPan } from './useViewerDragPan';
 import type { PageSize, PdfDocument } from './renderPage';
 import type { PdfLinkService } from './pdfLinks';
 import type { SearchMatch } from './types';
@@ -30,6 +32,7 @@ interface ViewerPagesViewProps {
   searchQuery: string;
   matches: SearchMatch[];
   currentMatchIndex: number;
+  selectedMatch?: SearchMatch | null;
   linkService?: PdfLinkService;
   allowCopying?: boolean;
 }
@@ -54,37 +57,28 @@ export default function ViewerPagesView({
   searchQuery,
   matches,
   currentMatchIndex,
+  selectedMatch,
   linkService,
   allowCopying = true,
 }: ViewerPagesViewProps): ReactNode {
+  const { canPan, isPanning } = useViewerDragPan({
+    scrollRootRef,
+    pagesWrapperRef,
+    enabled: Boolean(pdfDoc && !error),
+    allowCopying,
+    scale: effectiveScale,
+    numPages,
+  });
+
   return (
     <main
       ref={scrollRootRef}
-      className={`cvs ${isFitToWidth ? 'fit-mode' : 'manual-zoom-mode'}`}
+      className={`cvs ${isFitToWidth ? 'fit-mode' : 'manual-zoom-mode'} ${canPan ? 'can-pan' : ''} ${isPanning ? 'is-panning' : ''}`.trim()}
       onScroll={onScroll}
     >
       {isLoading && !pdfDoc && (
         <div className="pdf-loading-view" role="status" aria-live="polite">
-          <div className="pdf-loading-spinner" aria-hidden="true">
-            <svg viewBox="0 0 48 48" className="pdf-spinner-svg">
-              <circle
-                className="pdf-spinner-track"
-                cx="24"
-                cy="24"
-                r="18"
-                fill="none"
-                strokeWidth="4"
-              />
-              <circle
-                className="pdf-spinner-arc"
-                cx="24"
-                cy="24"
-                r="18"
-                fill="none"
-                strokeWidth="4"
-              />
-            </svg>
-          </div>
+          <PaperOrbit size={40} />
           <span className="pdf-loading-text">Opening PDF…</span>
         </div>
       )}
@@ -145,6 +139,7 @@ export default function ViewerPagesView({
                 searchQuery={searchQuery}
                 matches={matches}
                 currentMatchIndex={currentMatchIndex}
+                selectedMatch={selectedMatch?.pageNumber === pageNumber ? selectedMatch : null}
                 linkService={linkService}
                 allowCopying={allowCopying}
               />

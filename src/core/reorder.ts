@@ -1,6 +1,7 @@
 // Pure core operation for reordering pages in a PDF document.
 // Zero DOM or browser dependencies: accepts typed byte array (Uint8Array) and returns transformed byte array.
 import { PDFDocument } from 'pdf-lib';
+import { preparePageCopy } from './pageCopy';
 
 export interface ReorderOptions {
   baseName?: string;
@@ -65,7 +66,7 @@ export async function reorderPdfPages(
     throw new Error('Reorder operation requires a valid PDF buffer.');
   }
 
-  const srcDoc = await PDFDocument.load(buffer, { ignoreEncryption: true });
+  const srcDoc = await PDFDocument.load(buffer);
   const pageCount = srcDoc.getPageCount();
 
   const validation = validatePageOrder(pageOrder, pageCount);
@@ -78,15 +79,8 @@ export async function reorderPdfPages(
   }
 
   const newDoc = await PDFDocument.create();
-
-  // Copy pages in the new specified order
-  const copiedPages = await newDoc.copyPages(srcDoc, pageOrder);
-  for (const page of copiedPages) {
-    if (signal?.aborted) {
-      throw signal.reason || new DOMException('Operation was aborted.', 'AbortError');
-    }
-    newDoc.addPage(page);
-  }
+  const copyPages = preparePageCopy(srcDoc);
+  copyPages(newDoc, pageOrder, signal);
 
   if (signal?.aborted) {
     throw signal.reason || new DOMException('Operation was aborted.', 'AbortError');

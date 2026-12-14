@@ -261,32 +261,35 @@ class SafSaveRepository(
         )
     }
 
-    fun stageBytesToCache(payload: ByteArray): File {
-        if (payload.isEmpty()) {
-            throw IllegalArgumentException("Source payload is empty.")
-        }
+    fun allocateStagingFile(): File {
         synchronized(stagingLock) {
             if (!stagingDir.exists()) {
                 stagingDir.mkdirs()
             }
             val file = File(stagingDir, "stage_${clockMillis()}_${UUID.randomUUID()}.bin")
             activeStagingPaths.add(file.absolutePath)
-            try {
-                FileOutputStream(file, false).use { out ->
-                    out.write(payload)
-                    out.flush()
-                }
-                if (!file.exists() || file.length() != payload.size.toLong()) {
-                    file.delete()
-                    activeStagingPaths.remove(file.absolutePath)
-                    throw IllegalStateException("Prepared payload staging verification failed.")
-                }
-                return file
-            } catch (ex: Throwable) {
-                file.delete()
-                activeStagingPaths.remove(file.absolutePath)
-                throw ex
+            return file
+        }
+    }
+
+    fun stageBytesToCache(payload: ByteArray): File {
+        if (payload.isEmpty()) {
+            throw IllegalArgumentException("Source payload is empty.")
+        }
+        val file = allocateStagingFile()
+        try {
+            FileOutputStream(file, false).use { out ->
+                out.write(payload)
+                out.flush()
             }
+            if (!file.exists() || file.length() != payload.size.toLong()) {
+                releaseStagedFile(file)
+                throw IllegalStateException("Prepared payload staging verification failed.")
+            }
+            return file
+        } catch (ex: Throwable) {
+            releaseStagedFile(file)
+            throw ex
         }
     }
 

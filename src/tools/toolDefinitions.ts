@@ -13,7 +13,7 @@ export const TOOLS: ToolDefinition[] = [
   {
     id: 'images-to-pdf',
     name: 'Images to PDF',
-    description: 'Turn photos into one PDF',
+    description: 'Turn images into one PDF',
     category: 'Create',
     icon: 'image',
     fileType: 'img',
@@ -235,7 +235,7 @@ export const TOOLS: ToolDefinition[] = [
     name: 'PDF to images',
     description: 'Save each page as a picture',
     category: 'Sign and convert',
-    icon: 'image',
+    icon: 'image-export',
     fileType: 'pdf',
     actionVerb: 'Convert',
     noun: 'file',

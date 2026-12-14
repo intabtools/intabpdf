@@ -44,15 +44,13 @@ export default function QualityPresetSection({
             <button
               key={conf.id}
               type="button"
+              className="quality-preset"
               role="radio"
               aria-checked={isSelected}
               onClick={() => onPresetChange(conf.corePreset || 'recommended')}
               style={{
                 display: 'flex',
                 flexDirection: 'column',
-                background: isSelected ? 'var(--text)' : 'var(--surface-2)',
-                color: isSelected ? 'var(--background)' : 'var(--text)',
-                border: isSelected ? '1px solid var(--text)' : '1px solid var(--border)',
                 borderRadius: 'var(--radius-sm)',
                 padding: '10px 6px',
                 fontSize: '12px',
@@ -66,12 +64,11 @@ export default function QualityPresetSection({
                 width: '100%',
                 boxSizing: 'border-box',
                 cursor: 'pointer',
-                transition: 'all 0.12s',
               }}
             >
               <div style={{ display: 'flex', alignItems: 'center', gap: '4px', minWidth: 0, maxWidth: '100%' }}>
                 <Icon size={14} style={{ flexShrink: 0 }} />
-                <span style={{ fontWeight: 600, minWidth: 0, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{conf.name}</span>
+                <span style={{ fontWeight: 600, minWidth: 0, overflowWrap: 'anywhere' }}>{conf.name}</span>
               </div>
               <span
                 style={{
@@ -80,9 +77,7 @@ export default function QualityPresetSection({
                   textTransform: 'uppercase',
                   letterSpacing: '0.04em',
                   minWidth: 0,
-                  whiteSpace: 'nowrap',
-                  overflow: 'hidden',
-                  textOverflow: 'ellipsis',
+                  overflowWrap: 'anywhere',
                   maxWidth: '100%',
                 }}
               >

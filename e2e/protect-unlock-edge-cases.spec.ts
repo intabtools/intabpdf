@@ -93,6 +93,7 @@ test.describe('Phase 3 & 8: Protect and Unlock Encryption Edge Cases', () => {
 
     const pwdInput = page.locator('input[placeholder="Enter password to open this PDF"]');
     await pwdInput.fill('café');
+    await page.locator('summary', { hasText: 'Encryption and permissions' }).click();
     await page.getByRole('radio', { name: /RC4-128/i }).click();
 
     await expect(page.locator('text=RC4-128 supports ASCII passwords only')).toBeVisible();
@@ -108,6 +109,7 @@ test.describe('Phase 3 & 8: Protect and Unlock Encryption Edge Cases', () => {
     await page.locator('button[aria-label^="Remove "]').click();
     await page.locator('input[type="file"]').first().setInputFiles(samplePdf);
     await expect(page.locator('text=Set Document Password')).toBeVisible({ timeout: 10000 });
+    await page.locator('summary', { hasText: 'Encryption and permissions' }).click();
     await expect(pwdInput).toHaveValue('');
     await expect(page.locator('input[placeholder="Re-enter password to confirm"]')).toHaveValue('');
     await expect(page.getByRole('radio', { name: /AES-256/i })).toHaveAttribute('aria-checked', 'true');

@@ -26,7 +26,8 @@ export default function PageThumbnail({
 
     const observer = new IntersectionObserver(
       ([entry]) => setIsVisible(entry.isIntersecting),
-      { rootMargin: '200px 0px' },
+      // The drawer slides in from outside the viewport. Observe within its scrolling list.
+      { root: element.closest('.mobile-thm-list'), rootMargin: '200px 0px' },
     );
 
     observer.observe(element);

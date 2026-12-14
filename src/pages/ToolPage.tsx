@@ -1,16 +1,24 @@
 // Screen component for staging files, executing operations, and downloading results for PDF tools.
-import { Suspense, createElement, lazy, useEffect, useMemo, useRef, useState } from 'react';
+import { Suspense, createElement, lazy, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { MouseEvent as ReactMouseEvent, ReactNode } from 'react';
-import { useLocation, useNavigate, useParams } from 'react-router-dom';
-import DropZone from '../components/DropZone';
+import { useBlocker, useNavigate, useParams } from 'react-router-dom';
+import DropZone, { type ReadFailure } from '../components/DropZone';
+import ToolIcon from '../components/ToolIcon';
+import ModalDialog from '../components/ModalDialog';
+import type { Blocker } from 'react-router-dom';
 
 const ImagePreviewModal = lazy(() => import('../components/ImagePreviewModal'));
 import { useShell } from '../hooks/useShell';
 import { useToast } from '../hooks/useToast';
 import { useViewer } from '../hooks/useViewer';
-import { resolveViewerNavigationTarget } from '../viewer/viewerContextDef';
 import { useProcessing } from '../hooks/useProcessing';
 import { getPlatformType, openPdfInNewTab, platform } from '../platform';
+import { sharePdfDocument } from '../platform/share';
+import {
+  getImportLoadingDescriptor,
+  getLoadingOperationDescriptor,
+  type LoadingProgress,
+} from '../components/loadingOperations';
 import { useSaveRecovery } from '../hooks/useSaveRecovery';
 import type { OpenedFile } from '../platform';
 import {
@@ -19,42 +27,23 @@ import {
   sanitizeOutputFileName,
 } from '../tools/filename';
 import { TOOLS, getToolById, getToolComponent, isToolImplemented } from '../tools/registry';
-import type { StagedFile } from '../tools/types';
+import type { StagedFile, ToolComponentProps } from '../tools/types';
 import type { NormalizedRect } from '../tools/modules/imagesToPdf/imageFilters';
 import StagedFileList from './tool/StagedFileList';
 import ToolMissingState from './tool/ToolMissingState';
 import ToolResultCard from './tool/ToolResultCard';
 import ToolStatusCards from './tool/ToolStatusCards';
+import { toolCopy } from '../web/pages';
 import ToolWebLayout from './tool/ToolWebLayout';
 import { useFileReorder } from './tool/useFileReorder';
 
-function getOperationMessage(toolId: string, count = 1): string {
-  switch (toolId) {
-    case 'images-to-pdf':
-    case 'text-to-pdf':
-      return 'Creating PDF…';
-    case 'compress':
-      return count > 1 ? `Compressing ${count} PDFs…` : 'Compressing PDF…';
-    case 'merge':
-      return 'Merging PDFs…';
-    case 'split':
-      return 'Splitting PDF…';
-    case 'rotate':
-      return count > 1 ? `Rotating ${count} PDFs…` : 'Rotating pages…';
-    case 'remove-pages':
-      return 'Removing pages…';
-    case 'extract-text':
-      return count > 1 ? `Extracting text from ${count} PDFs…` : 'Extracting text…';
-    case 'pdf-to-images':
-      return count > 1 ? `Converting ${count} PDFs to images…` : 'Converting to images…';
-    default:
-      return 'Processing PDF…';
-  }
+function ToolOptions(props: ToolComponentProps) {
+  const Component = getToolComponent(props.tool);
+  return Component ? createElement(Component, props) : null;
 }
 
 export default function ToolPage(): ReactNode {
   const { toolId } = useParams<{ toolId: string }>();
-  const location = useLocation();
   const navigate = useNavigate();
   const { loadFile } = useViewer();
   const { shell } = useShell();
@@ -63,6 +52,13 @@ export default function ToolPage(): ReactNode {
   const saveRecovery = useSaveRecovery();
   const activeImportReqRef = useRef<number | null>(null);
   const isSavingRef = useRef(false);
+  const isSharingRef = useRef(false);
+  const activeOperation = useRef<AbortController | null>(null);
+  const returnFocusTarget = useRef<HTMLElement | null>(null);
+  const departing = useRef(false);
+  const currentBlocker = useRef<Blocker | null>(null);
+  const dismissHistoryPrompt = useRef(false);
+  const stayButton = useRef<HTMLButtonElement>(null);
 
   const tool = getToolById(toolId || '');
   const isImplemented = tool ? isToolImplemented(tool.id) : false;
@@ -84,6 +80,47 @@ export default function ToolPage(): ReactNode {
   const [extraState, setExtraState] = useState<Record<string, unknown>>({});
   const [customFileName, setCustomFileName] = useState('');
   const [previewIndex, setPreviewIndex] = useState<number | null>(null);
+  const [hasDraft, setHasDraft] = useState(false);
+  const [isImporting, setIsImporting] = useState(false);
+  const [readFailure, setReadFailure] = useState<ReadFailure | null>(null);
+  const [isSharing, setIsSharing] = useState(false);
+  const [viewerRequested, setViewerRequested] = useState(false);
+
+  useLayoutEffect(() => {
+    if (status !== 'idle' || errorMessage) return;
+    const target = returnFocusTarget.current;
+    returnFocusTarget.current = null;
+    if (target?.isConnected && !departing.current) target.focus();
+  }, [status, errorMessage]);
+
+  const busy = status === 'busy' || isImporting;
+  const unsavedResult = outputBytes !== null && !isSaved;
+  const shouldConfirm = busy || unsavedResult || stagedFiles.length > 0 || hasDraft ||
+    (isDirectInputTool && customFileName.trim().length > 0);
+  const blocker = useBlocker(({ currentLocation, nextLocation, historyAction }) => {
+    if (departing.current || !shouldConfirm || currentLocation.pathname === nextLocation.pathname) {
+      return false;
+    }
+    const pending = currentBlocker.current;
+    if (historyAction === 'POP' && (pending?.state === 'blocked' || viewerRequested)) {
+      dismissHistoryPrompt.current = true;
+    }
+    return true;
+  });
+  useEffect(() => {
+    currentBlocker.current = blocker;
+    if (blocker.state === 'blocked' && dismissHistoryPrompt.current) {
+      dismissHistoryPrompt.current = false;
+      blocker.reset();
+      setViewerRequested(false);
+    }
+  }, [blocker]);
+  useEffect(() => () => {
+    if (activeImportReqRef.current !== null) {
+      stopProcessing(activeImportReqRef.current);
+      activeImportReqRef.current = null;
+    }
+  }, [stopProcessing]);
   const {
     draggedIndex,
     dragOver,
@@ -121,12 +158,10 @@ export default function ToolPage(): ReactNode {
   const resolvedBaseName = customFileName.trim() ? customFileName : defaultBaseName;
   const finalFileName = sanitizeOutputFileName(resolvedBaseName, defaultBaseName, outputExtension);
 
-  const handleExtraStateChange = (key: string, value: unknown) => {
+  const handleExtraStateChange = useCallback((key: string, value: unknown) => {
     setExtraState((prev) => ({ ...prev, [key]: value }));
-  };
+  }, []);
 
-  // Lazily load the tool implementation module on demand
-  const ToolComponent = tool ? getToolComponent(tool) : null;
 
   useEffect(() => {
     if (tool && !isImplemented) {
@@ -139,26 +174,24 @@ export default function ToolPage(): ReactNode {
   }
 
   const handleFilesSelectedStart = (files: FileList | File[]) => {
+    if (activeOperation.current || activeImportReqRef.current !== null || departing.current) return false as const;
     const isImageTool = tool?.id === 'images-to-pdf' || tool?.fileType === 'img';
-    const message = isImageTool
-      ? files.length > 1
-        ? 'Importing photos…'
-        : 'Preparing images…'
-      : files.length > 1
-      ? 'Importing files…'
-      : 'Preparing file…';
-    activeImportReqRef.current = startProcessing(message);
+    const id = startProcessing(getImportLoadingDescriptor(isImageTool, files.length));
+    activeImportReqRef.current = id;
+    setIsImporting(true);
+    return id;
   };
 
-  const handleFilesSelectedEnd = () => {
-    if (activeImportReqRef.current !== null) {
-      stopProcessing(activeImportReqRef.current);
-      activeImportReqRef.current = null;
+  const handleFilesAdded = (files: OpenedFile[], id?: number, failure?: ReadFailure) => {
+    if (id === undefined || id !== activeImportReqRef.current || departing.current) return;
+    stopProcessing(id);
+    activeImportReqRef.current = null;
+    setIsImporting(false);
+    if (failure) {
+      setReadFailure(failure);
+      return;
     }
-  };
-
-  const handleFilesAdded = (files: OpenedFile[]) => {
-    handleFilesSelectedEnd();
+    if (files.length === 0 || activeOperation.current) return;
     if (isSingleFileTool && files.length > 1) {
       showToast(`${tool?.name || 'This tool'} accepts only one PDF at a time. Please select a single file.`);
       return;
@@ -184,30 +217,48 @@ export default function ToolPage(): ReactNode {
     setPreviewIndex(null);
   };
 
-  const handleExecuteRunner = async (runner: (signal: AbortSignal) => Promise<Uint8Array>) => {
+  const handleExecuteRunner = async (
+    runner: (
+      signal: AbortSignal,
+      updateMessage?: (message: string) => void,
+      updateProgress?: (progress: LoadingProgress | null) => void,
+    ) => Promise<Uint8Array>,
+  ) => {
+    if (readFailure || activeOperation.current || activeImportReqRef.current !== null || departing.current) return;
+    const initiatingControl = document.activeElement;
+    const controller = new AbortController();
+    activeOperation.current = controller;
     setStatus('busy');
     setOutputBytes(null);
     setErrorMessage(null);
     setIsSaved(false);
 
-    const message = tool ? getOperationMessage(tool.id, stagedFiles.length) : 'Processing PDF…';
+    const descriptor = getLoadingOperationDescriptor(tool.id, stagedFiles.length);
 
     try {
-      const result = await runWithProcessing(message, (signal) => runner(signal));
+      const result = await runWithProcessing(descriptor, runner, controller);
+      if (departing.current) return;
       setOutputBytes(result);
       setStatus('done');
     } catch (err) {
-      console.error('PDF tool processing failed:', err);
+      if (departing.current) return;
+      // Batch diagnostics include local filenames. Keep them out of logs.
       const isCancelled =
-        err instanceof Error &&
-        (err.name === 'AbortError' ||
-          err.name === 'RenderingCancelledException' ||
-          err.message.toLowerCase().includes('cancel') ||
-          err.message.toLowerCase().includes('aborted'));
+        controller.signal.aborted ||
+        (err instanceof Error && (err.name === 'AbortError' ||
+          err.name === 'RenderingCancelledException' || err.message === 'Conversion cancelled'));
+      if (initiatingControl instanceof HTMLElement) {
+        returnFocusTarget.current = initiatingControl;
+      }
       if (!isCancelled) {
-        setErrorMessage(err instanceof Error ? err.message : 'Processing failed');
+        const reason = err instanceof Error ? err.message : 'Processing failed';
+        const position = tool.id === 'merge' && /^File (\d+) — /.exec(reason);
+        const file = position ? stagedFiles[Number(position[1]) - 1] : undefined;
+        setErrorMessage(file ? `${file.name} — ${reason}` : reason);
       }
       setStatus('idle');
+    } finally {
+      activeOperation.current = null;
     }
   };
 
@@ -239,10 +290,13 @@ export default function ToolPage(): ReactNode {
         return;
       }
       const savedName = (res && res.fileName) || finalFileName;
-      setIsSaved(true);
-      showToast(res?.displayPath ? `Saved ${savedName} to ${res.displayPath}` : `Saved ${savedName}`);
+      const confirmed = res?.saved === true && (res.outcome === 'saved' || res.outcome === 'replaced');
+      setIsSaved(confirmed);
+      showToast(confirmed
+        ? res.displayPath ? `Saved ${savedName} to ${res.displayPath}` : `Saved ${savedName}`
+        : `Download started for ${savedName}`);
     } catch (err) {
-      console.error('Failed to save file:', err);
+      console.error('Failed to save file.');
       const message = err instanceof Error && err.message.trim() ? err.message : 'Failed to save file';
       showToast(message);
     } finally {
@@ -261,22 +315,69 @@ export default function ToolPage(): ReactNode {
         showToast('Pop-up was blocked. Please allow pop-ups for this site, or use Save PDF.');
       }
     } else {
-      loadFile({
-        name: finalFileName,
-        bytes: outputBytes,
-      });
-      const target = resolveViewerNavigationTarget(
-        location.pathname,
-        location.search,
-        typeof window !== 'undefined' ? window.location.search : '',
-      );
-      if (target) {
-        navigate(target);
+      if (shouldConfirm) {
+        setViewerRequested(true);
+      } else {
+        loadFile({ name: finalFileName, bytes: outputBytes });
       }
     }
   };
 
-  const otherTools = TOOLS.filter((t) => t.id !== tool.id).slice(0, 8);
+  const handleSharePdf = async () => {
+    if (
+      platformType !== 'android' ||
+      !outputBytes ||
+      isZipOutput ||
+      outputExtension !== '.pdf' ||
+      isSharingRef.current
+    ) {
+      return;
+    }
+    isSharingRef.current = true;
+    setIsSharing(true);
+    try {
+      const outcome = await sharePdfDocument({
+        fileName: finalFileName,
+        bytes: outputBytes,
+      });
+      if (outcome.status !== 'canceled' && outcome.status !== 'shared') {
+        showToast(outcome.message);
+      }
+    } catch (err) {
+      console.error('Failed to share output PDF.');
+      const message =
+        err instanceof Error && err.message.trim() ? err.message : 'Failed to share PDF.';
+      showToast(message);
+    } finally {
+      isSharingRef.current = false;
+      setIsSharing(false);
+    }
+  };
+
+  const stayHere = () => {
+    blocker.reset?.();
+    setViewerRequested(false);
+  };
+
+  const leaveTool = () => {
+    departing.current = true;
+    activeOperation.current?.abort();
+    if (activeImportReqRef.current !== null) {
+      stopProcessing(activeImportReqRef.current);
+      activeImportReqRef.current = null;
+    }
+    if (blocker.state === 'blocked') {
+      blocker.proceed();
+    } else if (viewerRequested && outputBytes) {
+      loadFile({ name: finalFileName, bytes: outputBytes });
+    }
+  };
+
+  const copy = import.meta.env.MODE !== 'desktop' && import.meta.env.MODE !== 'android' &&
+    shell === 'web' ? toolCopy[tool.id] : undefined;
+  const otherTools = TOOLS.filter((t) => t.id !== tool.id && isToolImplemented(t.id))
+    .sort((a, b) => Number(b.category === tool.category) - Number(a.category === tool.category))
+    .slice(0, 8);
 
   const imageEdits =
     (extraState.imageEdits as Record<
@@ -314,6 +415,56 @@ export default function ToolPage(): ReactNode {
 
   const mainToolContent = (
     <>
+      <ModalDialog
+        isOpen={!!readFailure}
+        onClose={() => setReadFailure(null)}
+        title="Could not add files"
+        description={
+          <>
+            <p>No files from this selection were added. These files could not be read.</p>
+            <ul style={{ overflowWrap: 'anywhere', maxHeight: '30vh', overflowY: 'auto', marginTop: '8px' }}>
+              {readFailure?.names.map((name, i) => <li key={i}><bdi>{name}</bdi></li>)}
+            </ul>
+          </>
+        }
+        dismissOnBackdrop={false}
+        showCloseButton={false}
+      >
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px', justifyContent: 'flex-end', marginTop: '16px' }}>
+          <button type="button" className="btn btn-secondary" onClick={() => setReadFailure(null)}>
+            Cancel import
+          </button>
+          <button type="button" className="btn btn-primary" onClick={() => {
+            setReadFailure(null);
+            readFailure?.retry();
+          }}>
+            Try again
+          </button>
+        </div>
+      </ModalDialog>
+      <ModalDialog
+        isOpen={blocker.state === 'blocked' || viewerRequested}
+        onClose={stayHere}
+        title={busy ? 'Cancel processing and leave?' : 'Leave this tool?'}
+        description={busy
+          ? 'An operation is currently in progress. Leaving will cancel processing and discard your current work.'
+          : unsavedResult
+            ? 'Your generated result has not been saved. Leaving will discard your current work.'
+            : isDirectInputTool
+              ? 'Your text and settings will be lost if you leave this tool.'
+              : 'Your selected files and settings will be lost if you leave this tool.'}
+        initialFocusRef={stayButton}
+        showCloseButton={false}
+      >
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px', justifyContent: 'flex-end' }}>
+          <button ref={stayButton} type="button" className="btn btn-secondary" onClick={stayHere}>
+            Stay here
+          </button>
+          <button type="button" className="btn btn-danger" onClick={leaveTool}>
+            {busy ? 'Cancel and leave' : 'Leave tool'}
+          </button>
+        </div>
+      </ModalDialog>
       {previewIndex !== null && (
         <Suspense fallback={null}>
           <ImagePreviewModal
@@ -332,7 +483,7 @@ export default function ToolPage(): ReactNode {
       <ToolStatusCards
         status={status}
         errorMessage={errorMessage}
-        onClearError={() => setStatus('idle')}
+        onClearError={() => setErrorMessage(null)}
       />
 
       {status === 'done' && outputBytes && (
@@ -350,12 +501,19 @@ export default function ToolPage(): ReactNode {
           platformType={platformType}
           onDownload={() => void handleDownload()}
           onViewPdf={() => void handleViewPdf()}
+          onSharePdf={
+            platformType === 'android' && !isZipOutput && outputExtension === '.pdf'
+              ? () => void handleSharePdf()
+              : undefined
+          }
+          isSharing={isSharing}
           onStartOver={() => {
             setStatus('idle');
             setOutputBytes(null);
           }}
           onClearFiles={() => {
             setStagedFiles([]);
+            setHasDraft(false);
             setStatus('idle');
             setOutputBytes(null);
             setErrorMessage(null);
@@ -369,8 +527,12 @@ export default function ToolPage(): ReactNode {
 
       {status === 'idle' && stagedFiles.length === 0 && !isDirectInputTool && (
         <DropZone
+          className="tool-file-picker"
+          artwork={<ToolIcon name={tool.icon} size={56} />}
+          showDropHint
+          ctaText={tool.fileType === 'img' ? 'Choose images' : isSingleFileTool ? 'Choose a PDF' : 'Choose PDFs'}
           title={tool.name}
-          subtitle={tool.description}
+          subtitle={copy?.hint ?? tool.description}
           multiple={!isSingleFileTool}
           accept={acceptTypes}
           onFilesSelectedStart={handleFilesSelectedStart}
@@ -428,22 +590,22 @@ export default function ToolPage(): ReactNode {
           )}
 
           <Suspense fallback={<div className="card opts"><div className="spin" /></div>}>
-            {ToolComponent &&
-              createElement(ToolComponent, {
-                tool,
-                stagedFiles,
-                onFilesChange: setStagedFiles,
-                optionsState,
-                onOptionsChange: setOptionsState,
-                onExecute: handleExecuteRunner,
-                isProcessing: status === 'busy',
-                extraState,
-                onExtraStateChange: handleExtraStateChange,
-                outputBaseName: customFileName,
-                onOutputBaseNameChange: setCustomFileName,
-                defaultBaseName,
-                outputExtension,
-              })}
+            <ToolOptions
+              tool={tool}
+              stagedFiles={stagedFiles}
+              onFilesChange={setStagedFiles}
+              optionsState={optionsState}
+              onOptionsChange={setOptionsState}
+              onExecute={handleExecuteRunner}
+              onDraftChange={setHasDraft}
+              isProcessing={status === 'busy'}
+              extraState={extraState}
+              onExtraStateChange={handleExtraStateChange}
+              outputBaseName={customFileName}
+              onOutputBaseNameChange={setCustomFileName}
+              defaultBaseName={defaultBaseName}
+              outputExtension={outputExtension}
+            />
           </Suspense>
         </div>
       )}
@@ -453,7 +615,7 @@ export default function ToolPage(): ReactNode {
   if (shell === 'web') {
     return (
       <ToolWebLayout
-        toolName={tool.name}
+        toolName={copy?.heading ?? tool.name}
         otherTools={otherTools}
         onComingSoonClick={(e: ReactMouseEvent) => {
           e.preventDefault();

@@ -46,6 +46,7 @@ export default function ToolStatusCards({
           <button
             type="button"
             className="cta"
+            autoFocus
             onClick={onClearError}
             style={{ background: 'var(--text)', color: 'var(--background)' }}
           >

@@ -1,3 +1,5 @@
+import { existsSync, readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import react from '@vitejs/plugin-react';
 import { defineConfig, type Plugin } from 'vite';
 import tailwindcss from '@tailwindcss/vite';
@@ -19,11 +21,51 @@ function prioritizeStylesheetInHead(): Plugin {
   };
 }
 
+// Vite preview otherwise rewrites even missing URLs to the prerendered homepage.
+// Read the exact-path redirects produced by our website build.
+function previewWebsite(): Plugin {
+  return {
+    name: 'preview-website',
+    configurePreviewServer({ config, middlewares }) {
+      const dir = resolve(config.root, config.build.outDir);
+      const rules = resolve(dir, '_redirects');
+      if (!existsSync(rules)) return;
+      const redirects = new Map<string, string>();
+      for (const line of readFileSync(rules, 'utf8').trim().split('\n')) {
+        const [from, to, status] = line.split(' ');
+        if (status === '301') redirects.set(from, to);
+      }
+      redirects.set('/index.html', '/');
+      for (const target of new Set(redirects.values())) {
+        if (target !== '/') redirects.set(target + '.html', target);
+      }
+      const files = new Set([...redirects.keys()].filter(path => path.endsWith('.html')));
+      const missing = readFileSync(resolve(dir, '404.html'));
+      middlewares.use((req, res, next) => {
+        const [path, query] = (req.url ?? '/').split(/\?(.*)/);
+        const target = redirects.get(path);
+        if (!target) return next();
+        res.writeHead(301, { Location: target + (query ? '?' + query : '') });
+        res.end();
+      });
+      // After Vite has resolved clean URLs to HTML, leave valid pages to Vite.
+      return () => {
+        middlewares.use((req, res, next) => {
+          if (files.has((req.url ?? '').split('?')[0])) return next();
+          res.writeHead(404, { 'Content-Type': 'text/html; charset=utf-8' });
+          res.end(missing);
+        });
+      };
+    },
+  };
+}
+
 // https://vite.dev/config/
-export default defineConfig(({ command, mode }) => {
+export default defineConfig(({ command, mode, isPreview }) => {
   const isBuild = command === 'build';
   return {
-    plugins: [react(), tailwindcss(), prioritizeStylesheetInHead()],
+    appType: isPreview ? 'mpa' : 'spa',
+    plugins: [isPreview && previewWebsite(), react(), tailwindcss(), prioritizeStylesheetInHead()],
     base: mode === 'desktop' || mode === 'android' ? './' : '/',
     define: isBuild
       ? {

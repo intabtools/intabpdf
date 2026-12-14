@@ -1,0 +1,68 @@
+.paper-orbit {
+  display: block;
+  flex: none;
+  --orbit-ink: #fff;
+  --orbit-fold: #aab8ff;
+  --orbit-mid: color-mix(in srgb, var(--button) 62%, var(--orbit-fold));
+}
+
+[data-theme="dark"] .paper-orbit {
+  --orbit-ink: #141826;
+  --orbit-fold: #4f63f0;
+  --orbit-mid: color-mix(in srgb, var(--accent) 35%, var(--button));
+}
+
+/* The resting pose is also the reduced-motion illustration. */
+.paper-orbit-sheet,
+.paper-orbit-bank {
+  transform-box: view-box;
+  transform-origin: 0 0;
+}
+
+.paper-orbit-sheet {
+  transform: rotate(44deg) translateX(36px);
+}
+
+.paper-orbit-back {
+  opacity: 0;
+}
+
+.paper-orbit-bank {
+  transform: rotate(-8deg);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .paper-orbit-sheet {
+    animation: paper-orbit-travel 4.8s linear infinite, paper-orbit-near 4.8s steps(1, end) infinite;
+  }
+
+  .paper-orbit-back {
+    animation-name: paper-orbit-travel, paper-orbit-far;
+  }
+
+  .paper-orbit-bank {
+    animation: paper-orbit-bank 4.8s ease-in-out infinite;
+  }
+}
+
+@keyframes paper-orbit-travel {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+
+@keyframes paper-orbit-near {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0; }
+}
+
+@keyframes paper-orbit-far {
+  0%, 100% { opacity: 0; }
+  50% { opacity: 1; }
+}
+
+@keyframes paper-orbit-bank {
+  0%, 100% { transform: translateX(38px) rotate(0deg) scale(.8, .96); opacity: .9; }
+  25% { transform: translateX(36px) rotate(-4deg) scale(1); opacity: 1; }
+  50% { transform: translateX(38px) rotate(0deg) scale(.8, .96); opacity: .9; }
+  75% { transform: translateX(38px) rotate(1deg) scale(.87); opacity: .76; }
+}

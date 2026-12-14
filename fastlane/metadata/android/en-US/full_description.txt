@@ -1,28 +1,21 @@
-InTab PDF is a simple app for reading and managing PDF files on your Android device.
+Read, scan and edit PDFs offline on your Android device. InTab PDF works without an account, ads or tracking.
 
-All PDF processing happens on your device. Your documents are not uploaded to any server. You can use the app offline without an internet connection.
+Read and organize
+• Search text, zoom, browse thumbnails or hide the controls while reading.
+• Merge files, split a PDF into ranges, reorder pages, rotate pages or remove them.
 
-What you can do with InTab PDF:
+Create and convert
+• Scan several pages with the camera, crop them and save one PDF.
+• Turn JPG, PNG, WebP images or plain text into a PDF.
+• Export pages as PNG or JPEG, or extract existing text. Scans need a text layer for extraction.
 
-• PDF Reader: Open and read PDF files with text search, zoom controls and page thumbnails. Use distraction-free mode for comfortable reading.
+Compress
+• Keep searchable text by default, or convert pages to color, grayscale or one-bit black and white.
+• Set a size target for each PDF. Some files may grow or miss the target.
+• Preview image-only results before saving. Text and forms lose their interactivity, and faint marks or photos can disappear.
 
-• Merge PDF: Combine multiple PDF documents into one file and arrange them in your preferred order.
+Protect and sign
+• Set a password or unlock a supported PDF with its password.
+• Draw, type or import a visual signature. This does not digitally certify the document.
 
-• Rotate PDF: Rotate all pages or selected pages in 90-degree steps.
-
-• Remove Pages: Delete unwanted pages or page ranges.
-
-• Split PDF: Extract selected page ranges or split a document into smaller files.
-
-• Images to PDF: Convert JPG, PNG and WebP images into PDF. Arrange images and choose A4 or fit-to-page sizing.
-
-• Compress PDF: Reduce PDF file size using a target size or compression presets.
-
-• More tools are coming soon.
-
-Privacy:
-
-• No account or login required.
-• No ads, analytics, telemetry or tracking.
-• No backend server or cloud uploads.
-• Your files stay on your device unless you choose to save or share them.
+Save files to a folder you choose or share a PDF with another app. Processing stays on your device. Sharing, saving to a cloud provider or searching the web for selected text sends that data to the destination you choose.

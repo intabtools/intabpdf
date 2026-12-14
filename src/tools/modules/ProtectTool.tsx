@@ -6,6 +6,7 @@ import OutputFilenameInput from '../../components/OutputFilenameInput';
 import PasswordInput from '../../components/PasswordInput';
 import NoticeBanner from '../../components/NoticeBanner';
 import SegmentedControl from '../../components/SegmentedControl';
+import ToolSettingsDisclosure from '../../components/ToolSettingsDisclosure';
 import type { ToolComponentProps } from '../types';
 import { isAsciiPassword, type ProtectPdfOptions } from '../../core/protect';
 import { inspectPdfEncryption, type PdfEncryptionInspection } from '../../core/pdfEncryptionStatus';
@@ -274,7 +275,7 @@ export default function ProtectTool({
           style={{ marginTop: 'auto' }}
         >
           <div>
-            <strong>Client-Side Local Encryption:</strong> Your document is encrypted directly in your browser.
+            <strong>Local encryption:</strong> Your document is encrypted on your device.
             The password is never transmitted to any server. Keep your password safe: there is no recovery option if forgotten.
           </div>
         </NoticeBanner>
@@ -282,98 +283,103 @@ export default function ProtectTool({
 
       {/* Right Column: Security Options & Action */}
       <div className="card opts">
-        {/* Encryption Algorithm Selection */}
-        <div>
-          <label id="protect-algo-label" style={{ fontSize: '13px', fontWeight: 600, display: 'block', marginBottom: '6px' }}>
-            Encryption Algorithm
-          </label>
-          <SegmentedControl<'AES-256' | 'RC4'>
-            ariaLabelledBy="protect-algo-label"
-            size="sm"
-            value={algorithm}
-            onChange={setAlgorithm}
-            options={[
-              { value: 'AES-256', label: 'AES-256 (Modern)' },
-              { value: 'RC4', label: 'RC4-128 (Legacy)' },
-            ]}
-          />
-        </div>
-
-        {/* Permissions Switches */}
-        <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', marginTop: '4px' }}>
-          <span style={{ fontSize: '13px', fontWeight: 600 }}>Document Permissions</span>
-
-          <div className="sw">
-            <span>
-              Allow printing
-              <small>Recipients can print document</small>
-            </span>
-            <button
-              type="button"
-              role="switch"
-              aria-checked={allowPrinting}
-              aria-label="Allow printing"
-              className={`tg ${allowPrinting ? 'on' : ''}`}
-              onClick={() => {
-                const next = !allowPrinting;
-                setAllowPrinting(next);
-                onOptionsChange?.({
-                  ...optionsState,
-                  'block-print': !next,
-                });
-              }}
+        <ToolSettingsDisclosure
+          title="Encryption and permissions"
+          description="Choose how the PDF is encrypted and what recipients can do."
+        >
+          {/* Encryption Algorithm Selection */}
+          <div>
+            <label id="protect-algo-label" style={{ fontSize: '13px', fontWeight: 600, display: 'block', marginBottom: '6px' }}>
+              Encryption Algorithm
+            </label>
+            <SegmentedControl<'AES-256' | 'RC4'>
+              ariaLabelledBy="protect-algo-label"
+              size="sm"
+              value={algorithm}
+              onChange={setAlgorithm}
+              options={[
+                { value: 'AES-256', label: 'AES-256 (Modern)' },
+                { value: 'RC4', label: 'RC4-128 (Legacy)' },
+              ]}
             />
           </div>
 
-          <div className="sw">
-            <span>
-              Allow copying text
-              <small>Recipients can copy text and graphics</small>
-            </span>
-            <button
-              type="button"
-              role="switch"
-              aria-checked={allowCopying}
-              aria-label="Allow copying text"
-              className={`tg ${allowCopying ? 'on' : ''}`}
-              onClick={() => setAllowCopying(!allowCopying)}
-            />
-          </div>
+          {/* Permissions Switches */}
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', marginTop: '4px' }}>
+            <span style={{ fontSize: '13px', fontWeight: 600 }}>Document Permissions</span>
 
-          <div className="sw">
-            <span>
-              Allow modifying
-              <small>Recipients can edit pages</small>
-            </span>
-            <button
-              type="button"
-              role="switch"
-              aria-checked={allowModifying}
-              aria-label="Allow modifying"
-              className={`tg ${allowModifying ? 'on' : ''}`}
-              onClick={() => setAllowModifying(!allowModifying)}
-            />
-          </div>
+            <div className="sw">
+              <span>
+                Allow printing
+                <small>Recipients can print document</small>
+              </span>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={allowPrinting}
+                aria-label="Allow printing"
+                className={`tg ${allowPrinting ? 'on' : ''}`}
+                onClick={() => {
+                  const next = !allowPrinting;
+                  setAllowPrinting(next);
+                  onOptionsChange?.({
+                    ...optionsState,
+                    'block-print': !next,
+                  });
+                }}
+              />
+            </div>
 
-          <div className="sw">
-            <span>
-              Allow annotations
-              <small>Recipients can add comments</small>
-            </span>
-            <button
-              type="button"
-              role="switch"
-              aria-checked={allowAnnotating}
-              aria-label="Allow annotations"
-              className={`tg ${allowAnnotating ? 'on' : ''}`}
-              onClick={() => setAllowAnnotating(!allowAnnotating)}
-            />
-          </div>
+            <div className="sw">
+              <span>
+                Allow copying text
+                <small>Recipients can copy text and graphics</small>
+              </span>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={allowCopying}
+                aria-label="Allow copying text"
+                className={`tg ${allowCopying ? 'on' : ''}`}
+                onClick={() => setAllowCopying(!allowCopying)}
+              />
+            </div>
 
-          <p style={{ margin: '2px 0 0', fontSize: '11.5px', lineHeight: 1.45, color: 'var(--text-muted)' }}>
-            Permission flags (such as disabling copy or print) are enforced by InTabPDF and compliant viewers, but are not DRM and external extraction tools may ignore them. You can still unlock this PDF with your password.
-          </p>
-        </div>
+            <div className="sw">
+              <span>
+                Allow modifying
+                <small>Recipients can edit pages</small>
+              </span>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={allowModifying}
+                aria-label="Allow modifying"
+                className={`tg ${allowModifying ? 'on' : ''}`}
+                onClick={() => setAllowModifying(!allowModifying)}
+              />
+            </div>
+
+            <div className="sw">
+              <span>
+                Allow annotations
+                <small>Recipients can add comments</small>
+              </span>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={allowAnnotating}
+                aria-label="Allow annotations"
+                className={`tg ${allowAnnotating ? 'on' : ''}`}
+                onClick={() => setAllowAnnotating(!allowAnnotating)}
+              />
+            </div>
+
+            <p style={{ margin: '2px 0 0', fontSize: '11.5px', lineHeight: 1.45, color: 'var(--text-muted)' }}>
+              Permission flags (such as disabling copy or print) are enforced by InTabPDF and compliant viewers, but are not DRM and external extraction tools may ignore them. You can still unlock this PDF with your password.
+            </p>
+          </div>
+        </ToolSettingsDisclosure>
 
         {/* Output filename input */}
         <div className="opts-filename">

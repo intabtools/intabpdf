@@ -55,6 +55,8 @@ export interface PdfToImagesOptions {
   signal?: AbortSignal;
   onProgress?: (progress: ConversionProgress) => void;
   maxCumulativeBytes?: number;
+  initialCumulativeBytes?: number;
+  maxZipEntries?: number;
 }
 
 export interface ConvertedPageImage {

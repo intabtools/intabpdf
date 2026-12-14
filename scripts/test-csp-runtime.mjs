@@ -1,3 +1,4 @@
+import assert from 'node:assert/strict';
 import http from 'http';
 import fs from 'fs';
 import path from 'path';
@@ -6,12 +7,14 @@ import { fileURLToPath } from 'url';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
-const distDir = path.resolve(__dirname, '../dist');
+const distDir = process.env.INTABPDF_CSP_DIST
+  ? path.resolve(process.env.INTABPDF_CSP_DIST)
+  : path.resolve(__dirname, '../dist');
 
 // Read headers from dist/_headers
 const headersRaw = fs.readFileSync(path.join(distDir, '_headers'), 'utf-8');
 const customHeaders = {};
-for (const line of headersRaw.split('\n')) {
+for (const line of headersRaw.split('\n\n')[0].split('\n')) {
   const trimmed = line.trim();
   if (!trimmed || trimmed.startsWith('/*')) continue;
   const colonIdx = trimmed.indexOf(':');
@@ -40,13 +43,12 @@ const server = http.createServer((req, res) => {
   if (reqPath === '/') reqPath = '/index.html';
   let filePath = path.join(distDir, reqPath);
 
-  if (!fs.existsSync(filePath)) {
-    filePath = path.join(distDir, 'index.html');
-  }
+  if (!path.extname(filePath)) filePath += '.html';
+  const found = fs.existsSync(filePath) && fs.statSync(filePath).isFile();
+  if (!found) filePath = path.join(distDir, '404.html');
 
   const ext = path.extname(filePath).toLowerCase();
   const contentType = mimeTypes[ext] || 'application/octet-stream';
-  // If fallback to index.html, ensure Content-Type is text/html!
   const finalContentType = filePath.endsWith('index.html') ? 'text/html' : contentType;
 
   for (const [k, v] of Object.entries(customHeaders)) {
@@ -56,7 +58,7 @@ const server = http.createServer((req, res) => {
 
   try {
     const data = fs.readFileSync(filePath);
-    res.writeHead(200);
+    res.writeHead(found ? 200 : 404);
     res.end(data);
   } catch (err) {
     res.writeHead(500);
@@ -64,7 +66,7 @@ const server = http.createServer((req, res) => {
   }
 });
 
-await new Promise((resolve) => server.listen(8090, resolve));
+await new Promise((resolve) => server.listen(8090, 'localhost', resolve));
 console.log('Production server listening on http://localhost:8090');
 
 const browser = await chromium.launch({ headless: true });
@@ -74,31 +76,137 @@ const page = await context.newPage();
 const cspViolations = [];
 const consoleErrors = [];
 
-page.on('console', (msg) => {
-  console.log(`[Browser ${msg.type()}]:`, msg.text());
-  if (msg.type() === 'error') {
-    consoleErrors.push(msg.text());
-  }
-});
-
-page.on('pageerror', (err) => {
-  consoleErrors.push(err.message);
-});
-
-// Register securitypolicyviolation listener
-await page.addInitScript(() => {
-  window.addEventListener('securitypolicyviolation', (e) => {
-    window.__cspViolations = window.__cspViolations || [];
-    window.__cspViolations.push({
-      blockedURI: e.blockedURI,
-      violatedDirective: e.violatedDirective,
-      originalPolicy: e.originalPolicy,
-    });
-    console.error('CSP Violation:', e.blockedURI, e.violatedDirective);
+async function monitorPage(page) {
+  page.on('console', (msg) => {
+    console.log(`[Browser ${msg.type()}]:`, msg.text());
+    if (msg.type() === 'error') consoleErrors.push(msg.text());
   });
-});
+  page.on('pageerror', (err) => consoleErrors.push(err.message));
 
-try {
+  await page.exposeFunction('recordCspViolation', (violation) => cspViolations.push(violation));
+  await page.addInitScript(() => {
+    window.addEventListener('securitypolicyviolation', (event) => {
+      void window.recordCspViolation({
+        url: location.href,
+        blockedURI: event.blockedURI,
+        violatedDirective: event.violatedDirective,
+      });
+    });
+  });
+}
+
+async function verifyPublicPages() {
+  const base = 'http://localhost:8090';
+  const read = file => fs.readFileSync(path.join(distDir, file), 'utf8');
+  const robots = read('robots.txt');
+  assert.match(robots, /User-agent: \*\nAllow: \/\n/);
+  const sitemap = new URL(robots.match(/Sitemap: (\S+)/)[1]);
+  assert.equal(sitemap.protocol, 'https:');
+  assert.equal(sitemap.pathname, '/sitemap.xml');
+  const routes = await page.evaluate(xml => {
+    const doc = new DOMParser().parseFromString(xml, 'application/xml');
+    if (doc.querySelector('parsererror') || doc.documentElement.localName !== 'urlset') {
+      throw Error('Invalid sitemap');
+    }
+    return Array.from(doc.querySelectorAll('url > loc'), loc => loc.textContent);
+  }, read('sitemap.xml'));
+  const urls = new Set(routes);
+  assert.equal(urls.size, routes.length);
+  assert(urls.has(sitemap.origin + '/'));
+  assert(urls.has(sitemap.origin + '/about'));
+  assert(!urls.has(sitemap.origin + '/viewer'));
+  const noJS = await browser.newPage({ javaScriptEnabled: false, viewport: { width: 375, height: 812 } });
+  const titles = new Set();
+  const descriptions = new Set();
+  const live = await browser.newPage({ colorScheme: 'dark' });
+  await monitorPage(live);
+  try {
+    for (const url of routes) {
+      const route = new URL(url).pathname;
+      assert.equal(url, sitemap.origin + route);
+      const response = await noJS.goto(base + route);
+      assert.equal(response.status(), 200);
+      assert.match(await response.text(), /<main[^>]*>.*<h1/s);
+      assert.equal(await noJS.locator('main h1').count(), 1);
+      assert(await noJS.locator('main h1').isVisible());
+      const links = await noJS.locator('a[href^="/"]').evaluateAll(nodes => nodes.map(a => a.pathname));
+      for (const link of links) assert(urls.has(sitemap.origin + link), link);
+      if (route === '/') for (const item of urls) assert(links.includes(new URL(item).pathname), item);
+      const title = await noJS.title();
+      titles.add(title);
+      const description = await noJS.locator('meta[name=description]').getAttribute('content');
+      descriptions.add(description);
+      assert(title && description);
+      assert.equal(await noJS.locator('link[rel=canonical]').getAttribute('href'), url);
+      assert.equal(await noJS.locator('meta[name=robots]').getAttribute('content'), 'index,follow');
+      assert.equal(await noJS.locator('meta[property="og:url"]').getAttribute('content'), url);
+      assert.equal(await noJS.locator('meta[name="twitter:title"]').getAttribute('content'), title);
+      const graph = JSON.parse(await noJS.locator('script[type="application/ld+json"]').textContent());
+      assert.equal(graph['@graph'][0].url, url);
+      await live.goto(base + route, { waitUntil: 'networkidle' });
+      assert.equal(await live.locator('main h1').textContent(), await noJS.locator('main h1').textContent());
+      assert.equal(await live.title(), title);
+      console.log('Static and interactive', route, title);
+    }
+    assert.equal(titles.size, urls.size);
+    assert.equal(descriptions.size, urls.size);
+    const missing = await noJS.goto(base + '/tool/unknown');
+    assert.equal(missing.status(), 404);
+    assert.equal(await noJS.locator('meta[name=robots]').getAttribute('content'), 'noindex');
+    await live.locator('.bc a').click();
+    await live.locator('.hero').waitFor();
+    await live.locator('a[href="/tool/compress"]').first().click();
+    await live.locator('.dz').waitFor();
+    assert.equal(await live.locator('link[rel=canonical]').getAttribute('href'), sitemap.origin + '/tool/compress');
+    await live.goBack();
+    await live.locator('.hero').waitFor();
+    assert.equal(await live.locator('link[rel=canonical]').getAttribute('href'), sitemap.origin + '/');
+  } finally {
+    await noJS.close();
+    await live.close();
+  }
+}
+
+async function verifyStartupTheme() {
+  const cases = [
+    { colorScheme: 'light', saved: 'dark', expected: 'dark' },
+    { colorScheme: 'dark', saved: 'light', expected: 'light' },
+    { colorScheme: 'dark', saved: null, expected: 'dark' },
+    { colorScheme: 'light', saved: null, expected: 'light' },
+  ];
+
+  for (const { colorScheme, saved, expected } of cases) {
+    const startupPage = await browser.newPage({ colorScheme });
+    try {
+      await monitorPage(startupPage);
+      if (saved) {
+        await startupPage.addInitScript((theme) => localStorage.setItem('intab.theme', theme), saved);
+      }
+      // Leave the startup script and CSS intact, but keep React from mounting.
+      await startupPage.route('**/assets/*.js', (route) =>
+        route.fulfill({ contentType: 'application/javascript', body: '' })
+      );
+      await startupPage.goto('http://localhost:8090', { waitUntil: 'load' });
+      const startup = await startupPage.evaluate(() => ({
+        theme: document.documentElement.dataset.theme,
+        background: getComputedStyle(document.body).backgroundColor,
+        heading: document.querySelector('main h1')?.textContent,
+      }));
+      const label = `system ${colorScheme}, saved ${saved ?? 'none'}`;
+      assert.deepEqual(startup, {
+        theme: expected,
+        background: expected === 'dark' ? 'rgb(12, 14, 24)' : 'rgb(242, 244, 250)',
+        heading: 'PDF tools that never leave your device',
+      }, label);
+      console.log(`Startup theme before React: ${label} → ${expected}`);
+    } finally {
+      await startupPage.close();
+    }
+  }
+}
+
+async function verifyWorkflows() {
+  await monitorPage(page);
   console.log('1. Testing Home Page load under CSP...');
   await page.goto('http://localhost:8090', { waitUntil: 'networkidle' });
   const title = await page.title();
@@ -234,10 +342,14 @@ try {
   console.log('   Invalid input correctly rejected with alert:', alertMsg.slice(0, 50));
   fs.unlinkSync(invalidTxtPath);
 
-  // Collect any CSP violations
-  const finalViolations = await page.evaluate(() => window.__cspViolations || []);
-  cspViolations.push(...finalViolations);
+}
 
+try {
+  await verifyStartupTheme();
+  if (!process.argv.includes('--startup-only')) {
+    await verifyPublicPages();
+    await verifyWorkflows();
+  }
 } finally {
   await browser.close();
   server.close();
@@ -254,14 +366,9 @@ if (consoleErrors.length > 0) {
   console.error('Console Errors:', JSON.stringify(consoleErrors, null, 2));
 }
 
-if (cspViolations.length > 0) {
-  console.error('FAILED: CSP Violations occurred.');
+if (cspViolations.length || consoleErrors.length) {
+  console.error('FAILED: CSP or browser errors occurred.');
   process.exit(1);
 } else {
-  console.log('\n✅ VERIFICATION PASSED:');
-  console.log('1. All PDF.js workers and processing Web Workers executed without CSP violations.');
-  console.log('2. Canvas rendering and OffscreenCanvas executed cleanly.');
-  console.log('3. Blob URLs for image cards and file downloads functioned properly.');
-  console.log('4. Output PDF and image generation produced valid non-empty files.');
-  console.log('5. Zero CSP violations were triggered during end-to-end workflows.');
+  console.log('CSP runtime verification passed.');
 }

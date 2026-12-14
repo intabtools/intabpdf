@@ -48,7 +48,8 @@ describe('ProtectTool Component', () => {
       />
     );
 
-    expect(html).toContain('Client-Side Local Encryption:');
+    expect(html).toContain('Local encryption:');
+    expect(html).toContain('Your document is encrypted on your device.');
     expect(html).toContain('password is never transmitted to any server');
   });
 

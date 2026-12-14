@@ -19,6 +19,7 @@ export interface VisiblePageProps {
   searchQuery?: string;
   matches?: SearchMatch[];
   currentMatchIndex?: number;
+  selectedMatch?: SearchMatch | null;
   linkService?: PdfLinkService;
   allowCopying?: boolean;
 }

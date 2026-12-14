@@ -1,6 +1,7 @@
 // Tool module for removing specific pages and page ranges from a PDF.
 import { useEffect, useMemo, useState } from 'react';
 import type { ReactNode } from 'react';
+import { flushSync } from 'react-dom';
 import { AlertCircle, CheckCircle2, Info, Trash2 } from 'lucide-react';
 import OutputFilenameInput from '../../components/OutputFilenameInput';
 import ModalDialog from '../../components/ModalDialog';
@@ -40,7 +41,7 @@ export default function RemovePagesTool({
         },
         (err: unknown) => {
           if (!active) return;
-          setPageError(err instanceof Error ? err.message : 'Failed to inspect PDF');
+          setPageError(`${file.name} — ${err instanceof Error ? err.message : 'Failed to inspect PDF'}`);
           setPageCount(null);
         }
       );
@@ -90,7 +91,11 @@ export default function RemovePagesTool({
     (validation?.indices.length ?? 0) > 0;
 
   const executeRemoval = async () => {
-    setShowConfirmModal(false);
+    if (showConfirmModal) {
+      // Release the modal's inert background and restore the submit button
+      // before onExecute captures the return target and focuses Cancel.
+      flushSync(() => setShowConfirmModal(false));
+    }
     if (!isValidToRemove || !file || !validation || validation.indices.length === 0) return;
 
     await onExecute(async (signal) => {

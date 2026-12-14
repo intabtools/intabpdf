@@ -13,8 +13,8 @@ function resolvePdfArg(arg) {
   if (trimmed.startsWith('file://')) {
     try {
       resolvedPath = fileURLToPath(trimmed);
-    } catch (err) {
-      console.error('Failed to convert file URL to path:', trimmed, err);
+    } catch {
+      console.error('Failed to convert file URL to path.');
       return null;
     }
   }
