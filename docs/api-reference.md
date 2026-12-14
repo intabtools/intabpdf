@@ -84,6 +84,18 @@ export interface ExecuteOptions {
 - `pdfProcessingService.terminateWorker()` terminates only the currently active dispatched worker.
 - Multi-file batch jobs (`executeBatchOperation` in `src/tools/batchOperation.ts`) and `PdfToImagesTool` report per-item progress via `ProcessingContext.updateMessage`.
 
+### Image-only compression
+
+The default Compress workflow still calls the text-preserving worker. Only explicit image-only consent starts `compressImageOnlyToTarget` in `src/tools/modules/compress/imageOnlyTarget.ts`. The UI accepts 1 through 67,108,864 bytes per PDF. KB/MB use 1,000/1,000,000 bytes and KiB/MiB use 1,024/1,048,576. Fractional units allow up to six decimal places and round down to whole bytes. Exact bytes require an integer. Changing the selection or image settings invalidates consent.
+
+The solver measures up to three complete serializations. It chooses the highest tested quality meeting the inclusive cap, otherwise the smallest completed miss. Check both `targetMet` and `smallerThanOriginal`. A target hit can still mean growth. Normal settings span 90–144 DPI and JPEG quality .35–.72. Explicit extreme authorization permits 72 DPI and .30. Grayscale is optional.
+
+PDF.js renders one visible crop at a time. The new page retains the source boxes, rotation and UserUnit. Supported stored appearances become pixels. There is no original text layer, active field, link, annotation object or signature in the copy. This is unsuitable for redaction. Reject locked or malformed inputs, XFA, unreliable widget appearances and ambiguous geometry. Valid-looking stale appearances or unsupported rendering features may still affect fidelity.
+
+Limits per document include 64 MiB input, 250 pages, 25 MP per declared source image, 4 MP and 4,096 pixels per canvas side, 48 MiB encoded streams with allowance for an incumbent, 180 MP total work and a cooperative 180-second deadline. Up to three matching sampled JPEGs share a 4 MiB reuse budget. These limits cannot cap process memory. Native parsing, encoding and serialization may delay cancellation.
+
+Batch files run sequentially. Completed PDFs share a 64 MiB aggregate output cap before ZIP overhead. Exceeding it stops the batch. Other per-file errors are named. Cancelled operations publish no archive. Preview reads one stored member on demand and releases its renderer when closed.
+
 ### Interactive forms in page operations
 
 Merge, Reorder, Split and Remove Pages preserve standard AcroForm fields with identifiable page widgets. Tested controls include text fields, checkboxes, radio groups and dropdowns. Page annotations determine widget ownership. Existing values, appearance streams and form resources travel with the fields.
