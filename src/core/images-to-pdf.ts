@@ -2,6 +2,8 @@
 // Zero DOM or browser dependencies: accepts typed byte arrays (Uint8Array) and returns transformed byte arrays.
 import {
   PDFDocument,
+  type PDFImage,
+  type PDFPage,
   StandardFonts,
   clip,
   degrees,
@@ -262,40 +264,7 @@ export async function imagesToPdf(
       );
     }
 
-    // Native PDF rotation placement
-    if (rot === 0) {
-      page.drawImage(embedded, {
-        x: bx,
-        y: by,
-        width: bw,
-        height: bh,
-        rotate: degrees(0),
-      });
-    } else if (rot === 90) {
-      page.drawImage(embedded, {
-        x: bx,
-        y: by + bh,
-        width: bh,
-        height: bw,
-        rotate: degrees(270),
-      });
-    } else if (rot === 180) {
-      page.drawImage(embedded, {
-        x: bx + bw,
-        y: by + bh,
-        width: bw,
-        height: bh,
-        rotate: degrees(180),
-      });
-    } else if (rot === 270) {
-      page.drawImage(embedded, {
-        x: bx + bw,
-        y: by,
-        width: bh,
-        height: bw,
-        rotate: degrees(90),
-      });
-    }
+    drawFittedImage(page, embedded, rot, bx, by, bw, bh);
 
     if (imageFit === 'cover') {
       page.pushOperators(popGraphicsState());
@@ -336,4 +305,50 @@ export async function imagesToPdf(
   }
 
   return await doc.save({ useObjectStreams: true });
+}
+
+/** Place an image in a PDF rectangle, rotating clockwise about the fitted bounds. */
+export function drawFittedImage(
+  page: PDFPage,
+  embedded: PDFImage,
+  rot: number,
+  bx: number,
+  by: number,
+  bw: number,
+  bh: number
+): void {
+  // Native PDF rotation placement
+  if (rot === 0) {
+    page.drawImage(embedded, {
+      x: bx,
+      y: by,
+      width: bw,
+      height: bh,
+      rotate: degrees(0),
+    });
+  } else if (rot === 90) {
+    page.drawImage(embedded, {
+      x: bx,
+      y: by + bh,
+      width: bh,
+      height: bw,
+      rotate: degrees(270),
+    });
+  } else if (rot === 180) {
+    page.drawImage(embedded, {
+      x: bx + bw,
+      y: by + bh,
+      width: bw,
+      height: bh,
+      rotate: degrees(180),
+    });
+  } else if (rot === 270) {
+    page.drawImage(embedded, {
+      x: bx + bw,
+      y: by,
+      width: bh,
+      height: bw,
+      rotate: degrees(90),
+    });
+  }
 }

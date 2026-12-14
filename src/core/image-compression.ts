@@ -223,9 +223,7 @@ export async function recompressRasterPixels(
           }
         }
 
-        const blob = await new Promise<Blob | null>((resolve) => {
-          finalCanvas.toBlob((b) => resolve(b), 'image/jpeg', quality);
-        });
+        const blob = await encodeCanvasBlob(finalCanvas, 'image/jpeg', quality);
 
         if (blob) {
           const arrayBuffer = await blob.arrayBuffer();
@@ -292,9 +290,7 @@ export async function recompressJpegBytes(
             ctx.imageSmoothingEnabled = true;
             ctx.imageSmoothingQuality = 'high';
             ctx.drawImage(bitmap, 0, 0, targetWidth, targetHeight);
-            resultBlob = await new Promise<Blob | null>((resolve) => {
-              canvas.toBlob((b) => resolve(b), 'image/jpeg', quality);
-            });
+            resultBlob = await encodeCanvasBlob(canvas, 'image/jpeg', quality);
           }
         }
 
@@ -351,9 +347,7 @@ export async function recompressJpegBytes(
       ctx.imageSmoothingEnabled = true;
       ctx.imageSmoothingQuality = 'high';
       ctx.drawImage(img, 0, 0, targetWidth, targetHeight);
-      const resultBlob = await new Promise<Blob | null>((resolve) => {
-        canvas.toBlob((b) => resolve(b), 'image/jpeg', quality);
-      });
+      const resultBlob = await encodeCanvasBlob(canvas, 'image/jpeg', quality);
 
       if (!resultBlob) return null;
       const arrayBuffer = await resultBlob.arrayBuffer();
@@ -370,4 +364,12 @@ export async function recompressJpegBytes(
   }
 
   return null;
+}
+
+export function encodeCanvasBlob(
+  canvas: HTMLCanvasElement,
+  mimeType: string,
+  quality?: number
+): Promise<Blob | null> {
+  return new Promise((resolve) => canvas.toBlob(resolve, mimeType, quality));
 }

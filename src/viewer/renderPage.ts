@@ -26,6 +26,8 @@ export interface PageSize {
 }
 
 export interface LoadPdfOptions {
+  stopAtErrors?: boolean;
+  isImageDecoderSupported?: boolean;
   onPassword?: (
     updatePassword: (password: string | Error) => void,
     reason: number,
@@ -38,7 +40,11 @@ export async function loadPdf(
   options?: LoadPdfOptions,
 ): Promise<PdfDocument> {
   // Copy the bytes so PDF.js transferring data to its worker cannot detach the caller's buffer.
-  const loadingTask = pdfjsLib.getDocument({ data: bytes.slice() });
+  const loadingTask = pdfjsLib.getDocument({
+    data: bytes.slice(),
+    stopAtErrors: options?.stopAtErrors,
+    isImageDecoderSupported: options?.isImageDecoderSupported,
+  });
   if (options?.onLoadingTask) {
     options.onLoadingTask(loadingTask);
   }
