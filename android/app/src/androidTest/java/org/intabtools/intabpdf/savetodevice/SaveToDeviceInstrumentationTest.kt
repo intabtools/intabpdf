@@ -86,7 +86,7 @@ class SaveToDeviceInstrumentationTest {
             },
             PackageManager.MATCH_DEFAULT_ONLY,
         ).first { it.activityInfo.name == SaveToDeviceActivity::class.java.name }
-        assertEquals("InTabPDF – Save to Device", info.loadLabel(pm).toString())
+        assertEquals("Save to", info.loadLabel(pm).toString())
 
         @Suppress("DEPRECATION")
         val pkgInfo = pm.getPackageInfo(context.packageName, PackageManager.GET_PERMISSIONS)
