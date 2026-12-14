@@ -118,9 +118,24 @@ describe('adaptive image-only', () => {
     const { input, render } = await setup([300000], 7);
     const result = await solve(input, { targetBytes: 500000 });
     expect(result.sampledPages).toEqual([1, 4, 7]);
-    expect(render.mock.calls.map((c) => c[1])).toEqual([1, 4, 7, 1, 2, 3, 4, 5, 6, 7]);
+    expect(render.mock.calls.map((c) => c[1])).toEqual([1, 4, 7, 2, 3, 5, 6]);
     expect(loadPdf).toHaveBeenCalledOnce();
     expect(destroyPdf).toHaveBeenCalledOnce();
+  });
+
+  it('reuses matching floor samples but samples mixed page sizes at full detail', async () => {
+    const { input, render } = await setup([110000], 4);
+    const result = await solve(input, { targetBytes: 1000 });
+    expect(result.dpi).toBe(90);
+    expect(render).toHaveBeenCalledTimes(4);
+    const pages = await core.inspectImageOnlySource(input);
+    pages[1].crop[2] /= 2;
+    vi.spyOn(core, 'inspectImageOnlySource').mockResolvedValue(pages);
+    vi.mocked(PDFDocument.prototype.save).mockResolvedValue(new Uint8Array(110000));
+    render.mockClear();
+    await solve(input, { targetBytes: 1000 });
+    expect(render.mock.calls[0][2].scale).toBe(2);
+    expect(render).toHaveBeenCalledTimes(7);
   });
 
   it('bounds cumulative pixels and fails safely before a first complete result', async () => {
