@@ -34,10 +34,10 @@ function isShareCanceledError(err: unknown): boolean {
   return /cancel/i.test(String(err));
 }
 
-async function cleanupOldShareCacheFiles(): Promise<void> {
+async function cleanupOldShareCacheFiles(path: string): Promise<void> {
   try {
     const { Directory, Filesystem } = await import('@capacitor/filesystem');
-    const listing = await Filesystem.readdir({ path: '', directory: Directory.Cache });
+    const listing = await Filesystem.readdir({ path, directory: Directory.Cache });
     const now = Date.now();
     for (const entry of listing.files) {
       if (typeof entry.name === 'string' && entry.name.startsWith(SHARE_CACHE_PREFIX)) {
@@ -45,7 +45,7 @@ async function cleanupOldShareCacheFiles(): Promise<void> {
         const ts = Number.parseInt(tsPart, 10);
         // Remove stale temp share files older than 5 minutes (or unparseable)
         if (!Number.isFinite(ts) || now - ts > 5 * 60 * 1000) {
-          await Filesystem.deleteFile({ path: entry.name, directory: Directory.Cache }).catch(() => undefined);
+          await Filesystem.deleteFile({ path: path ? `${path}/${entry.name}` : entry.name, directory: Directory.Cache }).catch(() => undefined);
         }
       }
     }
@@ -197,8 +197,9 @@ export async function sharePdfDocument(params: {
         }
       }
 
-      await cleanupOldShareCacheFiles();
-      const cacheFileName = `${SHARE_CACHE_PREFIX}${Date.now()}_${safeName}`;
+      await cleanupOldShareCacheFiles(''); // Legacy shares in the cache root
+      await cleanupOldShareCacheFiles('share_tmp');
+      const cacheFileName = `share_tmp/${SHARE_CACHE_PREFIX}${Date.now()}_${safeName}`;
       const { Directory, Filesystem } = await import('@capacitor/filesystem');
       const base64Data = uint8ArrayToBase64(bytes);
       const cacheWrite = await Filesystem.writeFile({

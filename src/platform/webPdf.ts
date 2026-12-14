@@ -76,16 +76,15 @@ export function openPdfInNewTab(bytes: Uint8Array, fileName: string): boolean {
   const safeName = fileName.endsWith('.pdf') ? fileName : `${fileName}.pdf`;
   const urlWithHint = `${rawUrl}#filename=${encodeURIComponent(safeName)}`;
 
-  activeObjectUrls.push({ url: rawUrl, createdAt: Date.now() });
-
   try {
     const newWindow = window.open(urlWithHint, '_blank');
-    if (!newWindow || newWindow.closed || typeof newWindow.closed === 'undefined') {
-      return false;
+    if (newWindow && newWindow.closed === false) {
+      activeObjectUrls.push({ url: rawUrl, createdAt: Date.now() });
+      return true;
     }
-    return true;
-  } catch (err) {
-    console.error('Failed to open PDF in new tab:', err);
-    return false;
+  } catch {
+    console.error('Failed to open PDF in new tab.');
   }
+  URL.revokeObjectURL(rawUrl);
+  return false;
 }

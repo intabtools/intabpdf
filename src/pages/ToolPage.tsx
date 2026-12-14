@@ -295,7 +295,7 @@ export default function ToolPage(): ReactNode {
         ? res.displayPath ? `Saved ${savedName} to ${res.displayPath}` : `Saved ${savedName}`
         : `Download started for ${savedName}`);
     } catch (err) {
-      console.error('Failed to save file:', err);
+      console.error('Failed to save file.');
       const message = err instanceof Error && err.message.trim() ? err.message : 'Failed to save file';
       showToast(message);
     } finally {
@@ -343,7 +343,7 @@ export default function ToolPage(): ReactNode {
         showToast(outcome.message);
       }
     } catch (err) {
-      console.error('Failed to share output PDF:', err);
+      console.error('Failed to share output PDF.');
       const message =
         err instanceof Error && err.message.trim() ? err.message : 'Failed to share PDF.';
       showToast(message);

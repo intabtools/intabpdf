@@ -174,7 +174,7 @@ export default function VisiblePage({
       ) {
         return;
       }
-      console.error(`Failed to render PDF page ${pageNumber}:`, error);
+      console.error(`Failed to render PDF page ${pageNumber}.`);
     });
 
     return () => {
@@ -271,7 +271,7 @@ export default function VisiblePage({
       ) {
         return;
       }
-      console.error(`Failed to render annotations for PDF page ${pageNumber}:`, error);
+      console.error(`Failed to render annotations for PDF page ${pageNumber}.`);
     });
 
     return () => {

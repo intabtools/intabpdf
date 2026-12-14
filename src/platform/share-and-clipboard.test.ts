@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import * as platformModule from './index';
 import { copyTextToClipboard } from './clipboard';
@@ -26,7 +27,7 @@ const mockShare = {
 };
 
 const mockFilesystem = {
-  readdir: vi.fn(async () => ({ files: [] })),
+  readdir: vi.fn(async (): Promise<{ files: { name: string }[] }> => ({ files: [] })),
   writeFile: vi.fn(async ({ path }: { path: string }) => ({ uri: `file:///cache/${path}` })),
   deleteFile: vi.fn(async () => undefined),
 };
@@ -160,6 +161,22 @@ describe('Phase 5 & 6: Electron Security, Clipboard, Context Menu & Sharing', ()
     expect(navWrite).toHaveBeenCalledWith('Web text');
   });
 
+  it('cleans stale fallback shares in both locations and keeps native sessions and recent files', async () => {
+    vi.spyOn(platformModule, 'getPlatformType').mockReturnValue('android');
+    mockFilesystem.readdir
+      .mockResolvedValueOnce({ files: [{ name: '.share_tmp_1_old.pdf' }] })
+      .mockResolvedValueOnce({ files: [
+        { name: '.share_tmp_1_stale.pdf' },
+        { name: 'native-session-id' },
+        { name: `.share_tmp_${Date.now()}_recent.pdf` },
+      ] });
+    await sharePdfDocument({ fileName: 'report.pdf', bytes: new Uint8Array([37, 80, 68, 70, 45]) });
+    expect(mockFilesystem.deleteFile.mock.calls).toEqual([
+      [{ directory: 'CACHE', path: '.share_tmp_1_old.pdf' }],
+      [{ directory: 'CACHE', path: 'share_tmp/.share_tmp_1_stale.pdf' }],
+    ]);
+  });
+
   it('shares PDF from Android via Cache FileProvider URI and shares selected text via Capacitor Share', async () => {
     vi.spyOn(platformModule, 'getPlatformType').mockReturnValue('android');
     const pdfOutcome = await sharePdfDocument({
@@ -169,7 +186,9 @@ describe('Phase 5 & 6: Electron Security, Clipboard, Context Menu & Sharing', ()
 
     expect(pdfOutcome.ok).toBe(true);
     expect(pdfOutcome.status).toBe('shared');
-    expect(mockFilesystem.writeFile).toHaveBeenCalled();
+    expect(mockFilesystem.writeFile).toHaveBeenCalledWith(expect.objectContaining({
+      path: expect.stringMatching(/^share_tmp\/\.share_tmp_/),
+    }));
     expect(mockShare.share).toHaveBeenCalledWith(
       expect.objectContaining({
         title: 'report.pdf',
@@ -290,4 +309,22 @@ describe('Phase 5 & 6: Electron Security, Clipboard, Context Menu & Sharing', ()
     } as unknown as import('../viewer/renderPage').PdfDocument;
     expect(await readDocumentAllowCopying(accessibilityOnlySetDoc)).toBe(false);
   });
+});
+
+it('limits Android FileProvider mappings to staged shares and scanner output', () => {
+  const paths = readFileSync('android/app/src/main/res/xml/file_paths.xml', 'utf8');
+  expect(paths.match(/<[\w-]+-path\b/g)).toEqual(['<cache-path', '<cache-path']);
+  expect(paths).toContain('path="share_tmp/"');
+  expect(paths).toContain('path="scanner_outputs/"');
+});
+
+it('keeps rejected document URLs out of console diagnostics', async () => {
+  const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+  try {
+    const result = await platformModule.openPdfExternalUrl('https://user:private-fixture@example.invalid/');
+    expect(result.status).toBe('blocked');
+    expect(warn.mock.calls.flat().join(' ')).not.toContain('private-fixture');
+  } finally {
+    warn.mockRestore();
+  }
 });

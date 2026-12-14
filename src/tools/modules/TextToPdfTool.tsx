@@ -72,8 +72,8 @@ export default function TextToPdfTool({
           const cleanName = stagedFiles[0].name.replace(/\.[^/.]+$/, '');
           onOutputBaseNameChange(cleanName);
         }
-      } catch (err) {
-        console.error('Failed to decode staged text file:', err);
+      } catch {
+        console.error('Failed to decode staged text file.');
       }
     }
   }

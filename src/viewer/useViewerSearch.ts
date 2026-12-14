@@ -187,9 +187,9 @@ export function useViewerSearch({
 
         publish();
         setIsSearching(false);
-      } catch (err) {
+      } catch {
         if (!active) return;
-        console.warn('Text search encountered an error:', err);
+        console.warn('Text search encountered an error.');
         setMatches([]);
         selectMatch(null);
         setIsSearching(false);
