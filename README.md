@@ -103,7 +103,7 @@ See [docs/privacy.md](docs/privacy.md) for the full technical privacy rules.
 
 ## Developer setup
 
-You need **[Node.js](https://nodejs.org) 22.12+ (or 24+)**. Building native Android APKs also needs **Java 21** and **Android SDK 36**.
+You need **[Node.js](https://nodejs.org) 22.22.2+ on the Node 22 line (or Node 24.15+ on the Node 24 line)**. Building native Android APKs also needs **Java 21** and **Android SDK 36**.
 
 ```bash
 git clone https://github.com/intabtools/intabpdf.git

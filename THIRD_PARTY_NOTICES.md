@@ -76,7 +76,7 @@ This distribution incorporates third-party open-source libraries across the bund
 - Copyright 2020-present Ionic (`@capacitor/app`, `@capacitor/share`)
 - Copyright (c) 2025 Ionic (`@capacitor/filesystem`)
 
-### Electron Desktop Runtime (`electron` `44.9.1`) — MIT License & Chromium Notices
+### Electron Desktop Runtime (`electron` `44.12.2`) — MIT License & Chromium Notices
 - Copyright (c) Electron contributors
 - Copyright (c) 2013-2020 GitHub Inc.
 - Packaged desktop distributions also include Chromium and Electron third-party notices in `LICENSE` and `LICENSES.chromium.html` alongside the Electron executable.

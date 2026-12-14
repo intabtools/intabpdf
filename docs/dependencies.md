@@ -49,7 +49,15 @@ Please check the current licence and how active the project is before choosing. 
 
 `@capacitor/core`, `@capacitor/android` and `@capacitor/cli` are used for the Android app. Check every Capacitor plugin like any other library, and read its source for network code. Do not add plugins that talk to a server (push notifications, analytics, Firebase, crash reporting) without a new entry in the [decisions log](decisions.md). Keep Capacitor and the Android build setup updated.
 
-> **Node.js Engine Note:** Vitest 5 and `@capacitor/cli` v8 target Node.js `22.12+` (used in CI). `scripts/cap.cjs` (`npm run cap`) lets local Node 20 environments run Capacitor sync without failing on `@capacitor/cli`'s engine check.
+Use Node 22.22.2 or later on the CI Node 22 line. The desktop build tree includes node-gyp 13.2.0, which requires that patch level or Node 24.15+ on the Node 24 line. The Capacitor launcher cannot provide missing Node APIs.
+
+### Packaging overrides
+
+Review the npm overrides when upgrading Electron Builder. Remove each override once its parent supports the patched version. Check a clean install, `npm ls --all`, the full audit, Android sync and Linux and Windows packaging.
+
+- tar 8 handles archives on the build host. Keep node-gyp 13.2.0 with it because node-gyp 12 uses an incompatible extraction stream. The app ships no native Node modules.
+- @electron/asar 4 uses a patched glob. The minimatch override covers app-builder-lib and @electron/universal. The exceptions preserve the existing APIs for dir-compare, filelist and temp.
+- The unused Squirrel.Windows dependency chain still resolves glob 7 through temp and rimraf 2. Its callback API prevents a direct glob 14 substitution. Review [the ignore-pattern advisory](https://github.com/advisories/GHSA-c6wh-w8c3-cv3g) before enabling Squirrel or changing packaging targets.
 
 ## Testing tooling
 

@@ -4,7 +4,7 @@ Welcome! Bug reports, feature ideas, tests, documentation fixes, and code contri
 
 ## Requirements
 
-- **Node.js `22.12+` (or `24+`)** and **npm** (used by CI, Vite 8, Vitest 5, and `@capacitor/cli` v8).
+- **Node.js `22.22.2+` on the Node 22 line (or `24.15+` on the Node 24 line)** and **npm** (used by CI, Vite 8, Vitest 5, and `@capacitor/cli` v8).
 - **Android builds only:** **Java 21** and **Android SDK 36** (`platforms;android-36`, `build-tools;36.0.0`).
 - **Linux RPM packaging (optional):** `rpm` and `xz-utils` when building `.rpm` installers locally.
 
