@@ -458,6 +458,27 @@ class DocumentSavePluginInstrumentationTest {
     }
 
     @Test
+    fun fileProviderMapsScannerOutputsAndRejectsUnrelatedCacheFiles() {
+        val authority = "${context.packageName}.fileprovider"
+        val scannerDir = File(context.cacheDir, "scanner_outputs").apply { mkdirs() }
+        val output = File.createTempFile("scanner-test", ".pdf", scannerDir)
+        val privateFile = File.createTempFile("private-test", ".pdf", context.cacheDir)
+        try {
+            val bytes = "%PDF-test".toByteArray()
+            output.writeBytes(bytes)
+            val uri = FileProvider.getUriForFile(context, authority, output)
+            assertArrayEquals(bytes, context.contentResolver.openInputStream(uri)!!.use { it.readBytes() })
+            val failure = runCatching {
+                FileProvider.getUriForFile(context, authority, privateFile)
+            }.exceptionOrNull()
+            assertTrue(failure is IllegalArgumentException)
+        } finally {
+            output.delete()
+            privateFile.delete()
+        }
+    }
+
+    @Test
     fun stagedChunkedSaveAndShareFileProviderWorkEndToEndOnAndroid() {
         val (repo, _, _) = newBoundProviderRepo()
         val shareTmpDir = File(context.cacheDir, "share_tmp_instr_${System.nanoTime()}").apply { mkdirs() }

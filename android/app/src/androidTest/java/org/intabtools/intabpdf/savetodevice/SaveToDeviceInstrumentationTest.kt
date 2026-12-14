@@ -99,7 +99,7 @@ class SaveToDeviceInstrumentationTest {
     @Test
     fun singleFileContentUriIntentParsesResolvesAndStreamsIdenticalBytesWithoutModifyingSource(): Unit = runBlocking {
         val context = ApplicationProvider.getApplicationContext<Context>()
-        val cacheTestDir = File(context.cacheDir, "share_test_${UUID.randomUUID()}").apply { mkdirs() }
+        val cacheTestDir = File(context.cacheDir, "share_tmp/share_test_${UUID.randomUUID()}").apply { mkdirs() }
         val srcFile = File(cacheTestDir, "Quarterly Report.docx")
         val payload = ByteArray(1_200_000) { idx -> ((idx * 17 + 5) and 0xFF).toByte() }
         srcFile.writeBytes(payload)
@@ -159,7 +159,7 @@ class SaveToDeviceInstrumentationTest {
     @Test
     fun pickerCancellationReadWriteFailuresAndInvalidUrisAreHandledSafely() = runBlocking {
         val context = ApplicationProvider.getApplicationContext<Context>()
-        val cacheTestDir = File(context.cacheDir, "share_err_${UUID.randomUUID()}").apply { mkdirs() }
+        val cacheTestDir = File(context.cacheDir, "share_tmp/share_err_${UUID.randomUUID()}").apply { mkdirs() }
         try {
             // 1. Missing display name resolves safely using MIME hint
             val noExtFile = File(cacheTestDir, "raw_item")
