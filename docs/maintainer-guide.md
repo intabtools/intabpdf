@@ -57,7 +57,7 @@ Use [Semantic Versioning](https://semver.org) (`MAJOR.MINOR.PATCH`):
      - 2 Windows x64 packages (`intabpdf-<version>-windows-x64-setup.exe`, `intabpdf-<version>-windows-x64-portable.zip`, built with `CSC_IDENTITY_AUTO_DISCOVERY: 'false'` and verified using checksums rather than Authenticode)
      - 3 signed Android ARM APKs (`intabpdf-<version>-android-{universal,arm64-v8a,armeabi-v7a}.apk`), each verified independently with `apksigner verify --verbose --print-certs` against the pinned SHA-256 certificate fingerprint (`c83dafca58599a0b9f9dffdb7be7449e5dae2cd2e3af7fd91dc48f6475ae64b7`) and refusing any `*-unsigned.apk`
    - Generates `SHA256SUMS.txt` across all 9 binaries, GPG-signs `SHA256SUMS.txt.asc`, and uploads all **11 assets** to the GitHub Release.
-7. Confirm Cloudflare Pages deploys `main` (`dist/`), SPA routes load on refresh, and [README.md](../README.md) / docs reflect any user-facing changes.
+7. Confirm Cloudflare Pages deploys `main` (`dist/`), [public pages](website-seo.md) load on refresh and unknown paths return 404, and [README.md](../README.md) / docs reflect any user-facing changes.
 
 ## Red flags (stop PRs immediately)
 

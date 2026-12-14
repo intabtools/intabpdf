@@ -744,3 +744,9 @@ html[data-shell="web"] ::-webkit-scrollbar-thumb {
 html[data-shell="web"] ::-webkit-scrollbar-thumb:hover {
   background: var(--text-muted);
 }
+
+/* The early theme script selects the icon even before React hydrates. */
+html[data-theme="dark"] .web .theme-moon,
+html:not([data-theme="dark"]) .web .theme-sun {
+  display: none;
+}

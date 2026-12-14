@@ -132,7 +132,7 @@ Context: Decision 004 said "BrowserRouter and HashRouter" but did not say where 
 
 Decision: The web build uses `BrowserRouter`. The Electron and Capacitor builds use `HashRouter`. We make this choice in one place inside `src/platform/` (for example an `AppRouter` component). Tools and pages just use normal React Router links and routes. The choice is made at build time, not while the app runs. The Vite `base` setting follows the same choice: `/` for web and `./` for packaged apps.
 
-Consequences: The web gets clean URLs, and the desktop and Android apps have working routes. No platform check is needed outside `platform/`. The web host must serve `index.html` for unknown paths. GitHub Pages needs a `404.html` copy, and Netlify and Cloudflare Pages need a rewrite rule. Clean URLs alone do not give good SEO. We also need a title and description for each page, and maybe pre-rendering of the main pages. We will decide this when the first tools are ready. We now have two build modes (web and packaged), so the Electron and Capacitor scripts must use the packaged one.
+The web build now [prerenders the public routes](website-seo.md) and generates a root 404 page. Direct requests receive route-specific HTML, then React takes over navigation. Desktop and Android keep hash routing and separate builds.
 
 ## 013: First release is a PDF viewer
 

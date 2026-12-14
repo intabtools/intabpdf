@@ -239,7 +239,7 @@ export default function TextToPdfTool({
         >
           <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
             <FileText size={18} style={{ color: 'var(--accent)' }} />
-            <h3 style={{ margin: 0, fontSize: '15px', fontWeight: 600 }}>Text Content</h3>
+            <h2 style={{ margin: 0, fontSize: '15px', fontWeight: 600 }}>Text Content</h2>
           </div>
 
           <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
