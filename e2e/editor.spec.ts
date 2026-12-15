@@ -71,8 +71,13 @@ test('cancel drag, undo and protect unsaved changes',async({page})=>{
   await expect(page.getByLabel('X (pt)')).not.toHaveValue('16')
   await page.getByLabel('Undo').click()
   await expect(page.getByLabel('X (pt)')).toHaveValue('16')
-  page.once('dialog',d=>d.dismiss())
   await page.getByText('Close',{exact:true}).click()
+  await page.getByRole('button',{name:'Stay here'}).click()
+  await expect(page.getByLabel('X (pt)')).toHaveValue('16')
+  // BrowserBack event (Capacitor hardware Back path) also opens dirty-close ModalDialog cleanly
+  await page.evaluate(()=>window.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',code:'BrowserBack',bubbles:true,cancelable:true})))
+  await expect(page.getByRole('button',{name:'Stay here'})).toBeVisible()
+  await page.getByRole('button',{name:'Stay here'}).click()
   await expect(page.getByLabel('X (pt)')).toHaveValue('16')
 })
 
@@ -87,27 +92,27 @@ test('a second touch cancels a drag and a new single touch commits',async({brows
   const rect=page.locator('.ed-paper svg>rect').first()
   await touch('touchStart',[{x,y}])
   await touch('touchMove',[{x:x+40,y}])
-  await expect(rect).not.toHaveAttribute('x','16')
+  await expect(rect).not.toHaveAttribute('transform','translate(40 30) rotate(0)')
   await touch('touchStart',[{x:x+40,y},{x:x+90,y:y+50}])
-  await expect(rect).toHaveAttribute('x','16')
+  await expect(rect).toHaveAttribute('transform','translate(40 30) rotate(0)')
   await touch('touchEnd',[])
-  await expect(rect).toHaveAttribute('x','16')
+  await expect(rect).toHaveAttribute('transform','translate(40 30) rotate(0)')
   await expect(page.getByLabel('Redo')).toBeDisabled()
   await touch('touchStart',[{x,y}])
   await touch('touchMove',[{x:x+35,y}])
   await touch('touchMove',[{x:x+45,y}])
   await touch('touchEnd',[])
-  await expect(rect).not.toHaveAttribute('x','16')
-  const committed=(await rect.getAttribute('x'))!
+  await expect(rect).not.toHaveAttribute('transform','translate(40 30) rotate(0)')
+  const committed=(await rect.getAttribute('transform'))!
   await page.getByLabel('Undo').click()
-  await expect(rect).toHaveAttribute('x','16')
+  await expect(rect).toHaveAttribute('transform','translate(40 30) rotate(0)')
   await touch('touchStart',[{x,y}])
   await touch('touchMove',[{x:x+30,y:y+30}])
-  await expect(rect).not.toHaveAttribute('x','16')
+  await expect(rect).not.toHaveAttribute('transform','translate(40 30) rotate(0)')
   await touch('touchCancel',[])
-  await expect(rect).toHaveAttribute('x','16')
+  await expect(rect).toHaveAttribute('transform','translate(40 30) rotate(0)')
   await page.getByLabel('Redo').click()
-  await expect(rect).toHaveAttribute('x',committed)
+  await expect(rect).toHaveAttribute('transform',committed)
   await page.getByLabel('Undo').click()
   await touch('touchStart',[{x,y}])
   await touch('touchMove',[{x:x+40,y:y+20}])
@@ -115,7 +120,7 @@ test('a second touch cancels a drag and a new single touch commits',async({brows
   for(let i=1;i<=6;i++)await touch('touchMove',[{x:x+40-i*7,y:y+20},{x:x+120+i*7,y:y+50}])
   await touch('touchEnd',[])
   await expect.poll(()=>page.evaluate(()=>window.visualViewport!.scale)).toBeGreaterThan(1)
-  await expect(rect).toHaveAttribute('x','16')
+  await expect(rect).toHaveAttribute('transform','translate(40 30) rotate(0)')
   await expect(page.getByLabel('Redo')).toBeEnabled()
  }finally{await page.close()}
 })
@@ -136,7 +141,7 @@ test('blank touch scrolls the zoomed page without moving a rectangle',async({bro
   for(let i=1;i<=8;i++)await swipe(i*18)
   await cdp.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]})
   await expect.poll(()=>viewport.evaluate(el=>el.scrollTop)).toBeGreaterThan(30)
-  await expect(page.locator('.ed-paper svg>rect')).toHaveAttribute('y','16')
+  await expect(page.locator('.ed-paper svg>rect').first()).toHaveAttribute('transform','translate(40 30) rotate(0)')
   await page.getByLabel('Undo').click()
   await expect(page.locator('.ed-paper svg>rect')).toHaveCount(0)
  }finally{await page.close()}
@@ -167,18 +172,16 @@ test('tap without drag keeps history clean, and file-read failures name the file
  const event=page.waitForEvent('download')
  await page.getByRole('button',{name:'Save PDF'}).click()
  const saved=await readFile(await (await event).path())
- page.once('dialog',dlg=>dlg.accept())
  await page.getByRole('button',{name:'Close'}).click()
+ await page.getByRole('button',{name:'Close without saving'}).click()
  await page.locator('.ed input[type=file]').setInputFiles({name:'saved.pdf',mimeType:'application/pdf',buffer:saved})
  await expect(page.getByLabel('Undo')).toBeDisabled()
  const rect=page.locator('.ed-paper svg>rect').first()
  const box=(await rect.boundingBox())!
  await page.mouse.click(box.x+8,box.y+8)
  await expect(page.getByLabel('Undo')).toBeDisabled()
- let prompted=false
- page.once('dialog',dlg=>{prompted=true;void dlg.dismiss()})
  await page.getByRole('button',{name:'Close'}).click()
- expect(prompted).toBe(false)
+ await expect(page.getByRole('button',{name:'Stay here'})).toHaveCount(0)
  await expect(page.getByText('Choose PDF')).toBeVisible()
 
  // F5: page with existing /LastModified warns upfront and disables Save PDF before editing
@@ -207,6 +210,22 @@ test('Phase 2A workspace: panels, thumbnails, pan mode and mobile sheets',async(
  const mob=await browser.newPage({viewport:{width:390,height:844},hasTouch:true,isMobile:true})
  try{
   await start(mob)
+  await mob.getByRole('button',{name:'Add rectangle'}).first().click()
+  await mob.getByRole('button',{name:'Multi-select'}).click()
+  await expect(mob.locator('[data-handle]')).toHaveCount(0)
+  await mob.getByRole('button',{name:'More save options'}).click()
+  await mob.getByRole('menuitemcheckbox',{name:'Snapping: On'}).click()
+  await mob.getByRole('button',{name:'More save options'}).click()
+  await expect(mob.getByRole('menuitemcheckbox',{name:'Snapping: Off'})).toBeVisible()
+  await mob.keyboard.press('Escape')
+  await mob.getByRole('button',{name:'Layers'}).click()
+  await mob.getByText('Rectangle 1').click()
+  await expect(mob.locator('.ed-layer-item.is-selected')).toHaveCount(2)
+  await mob.getByText('Rectangle 1').click()
+  await expect(mob.locator('.ed-layer-item.is-selected')).toHaveCount(1)
+  await mob.getByRole('button',{name:'Done'}).click()
+  await mob.getByRole('button',{name:'Multi-select'}).click()
+  await expect(mob.locator('[data-handle]')).toHaveCount(8)
   await mob.getByRole('button',{name:'Properties'}).click()
   await expect(mob.getByLabel('X (pt)')).toBeVisible()
   await mob.keyboard.press('Escape')
@@ -226,10 +245,10 @@ test('Phase 2A refinements: contextual hints, filename access, sheet visibility 
  const pagesBtn=(await page.getByRole('button',{name:'Toggle pages panel'}).boundingBox())!
  const selectBtn=(await page.getByRole('button',{name:'Select',exact:true}).boundingBox())!
  expect(pagesBtn.x).toBeLessThan(selectBtn.x)
- // 2. Desktop shows keyboard-arrow hint; 6. Lock note & titles explain single-page limit
- await expect(page.getByText('Drag on canvas or use arrow keys (Shift for 10 pt).')).toBeVisible()
- await expect(page.getByText('Editing is limited to one page at a time.')).toBeVisible()
- await expect(page.getByLabel('Page',{exact:true})).toHaveAttribute('title',/Only one page can be edited per session/)
+ // 2. Desktop shows keyboard/drag hint; 6. Page switcher stays enabled across pages with count badge
+ await expect(page.getByText(/Shift-click or drag canvas/)).toBeVisible()
+ await expect(page.getByLabel('Page',{exact:true})).toBeEnabled()
+ await expect(page.locator('.ed-thumb-count').first()).toHaveText('1')
 
  // Mobile: touch-only hint, full filename popover, bottom-edge + 200% zoom sheet visibility, landscape + keyboard
  const mob=await browser.newPage({viewport:{width:390,height:844},hasTouch:true,isMobile:true})
@@ -247,8 +266,8 @@ test('Phase 2A refinements: contextual hints, filename access, sheet visibility 
   // 4. Move rectangle near bottom-right at 200% zoom, then open Properties sheet and verify not obscured
   await mob.getByLabel('Zoom',{exact:true}).selectOption('2')
   await mob.getByRole('button',{name:'Properties'}).click()
-  await expect(mob.getByText('Drag on canvas to move.')).toBeVisible()
-  await expect(mob.getByText('arrow keys')).toHaveCount(0)
+  await expect(mob.getByText(/Drag on canvas to move/)).toBeVisible()
+  await expect(mob.getByText(/arrow keys/)).toHaveCount(0)
   await mob.getByLabel('X (pt)').fill('380')
   await mob.getByLabel('Y (pt)').fill('560')
   await mob.getByRole('button',{name:'Apply'}).click()
@@ -265,4 +284,125 @@ test('Phase 2A refinements: contextual hints, filename access, sheet visibility 
   await expect(mob.getByLabel('X (pt)')).toBeInViewport()
   await expect(mob.getByRole('button',{name:'Apply'})).toBeInViewport()
  }finally{await mob.close()}
+})
+
+test('Phase 2B transforms: resize, rotate, appearance, duplicate and persistence',async({browser,page})=>{
+ await start(page)
+ // Handle drag resize + Escape cancellation preserves Redo
+ await page.getByLabel('W (pt)').fill('80')
+ await page.getByRole('button',{name:'Apply'}).click()
+ await expect(page.getByLabel('W (pt)')).toHaveValue('80')
+ await page.getByLabel('Undo').click()
+ await expect(page.getByLabel('W (pt)')).toHaveValue('48')
+
+ // Drag SE handle with Escape cancel -> preserves Redo stack and original dimensions
+ const se=(await page.locator('[data-handle="se"]').boundingBox())!
+ await page.mouse.move(se.x+se.width/2,se.y+se.height/2)
+ await page.mouse.down()
+ await page.mouse.move(se.x+45,se.y+25)
+ await page.keyboard.press('Escape')
+ await page.mouse.up()
+ await expect(page.getByLabel('W (pt)')).toHaveValue('48')
+ await expect(page.getByLabel('Redo')).toBeEnabled()
+
+ // Actual SE handle drag commit + Rotation handle drag + Aspect lock numeric resize
+ await page.mouse.move(se.x+se.width/2,se.y+se.height/2)
+ await page.mouse.down()
+ await page.mouse.move(se.x+32,se.y+18)
+ await page.mouse.up()
+ await expect(page.getByLabel('W (pt)')).not.toHaveValue('48')
+
+ await page.getByRole('button',{name:'Rotate +15 degrees'}).click()
+ await expect(page.getByLabel('Rotation (°)')).toHaveValue('15')
+ await page.getByRole('button',{name:'Lock aspect ratio'}).click()
+ await expect(page.getByRole('button',{name:'Lock aspect ratio'})).toHaveAttribute('aria-pressed','true')
+ const beforeH=Number(await page.getByLabel('H (pt)',{exact:true}).inputValue())
+ const beforeW=Number(await page.getByLabel('W (pt)',{exact:true}).inputValue())
+ await page.getByLabel('W (pt)',{exact:true}).fill(String(Math.round(beforeW*1.5)))
+ await page.getByRole('button',{name:'Apply'}).click()
+ expect(Number(await page.getByLabel('H (pt)',{exact:true}).inputValue())).toBeCloseTo(beforeH*1.5,0)
+
+ // Fill swatch, Stroke toggle + width, Opacity slider, Duplicate -> Save -> Reopen -> Plain export
+ await page.getByRole('button',{name:'Fill color #16a34a'}).click()
+ await page.getByLabel('Stroke',{exact:true}).check()
+ await page.getByLabel('Stroke width (pt)').fill('4')
+ await page.getByLabel('Stroke width (pt)').blur()
+ await page.getByLabel('Opacity (%)').fill('50')
+ await page.getByLabel('Duplicate rectangle').click()
+ await expect(page.locator('.ed-layer-item[aria-pressed]')).toHaveCount(2)
+ const saved=await download(page)
+
+ const reopened=await browser.newPage()
+ try{
+  await reopened.goto('/editor')
+  await reopened.locator('.ed input[type=file]').setInputFiles(saved)
+  await expect(reopened.locator('.ed-layer-item[aria-pressed]')).toHaveCount(2)
+  await reopened.getByText('Rectangle 2').click()
+  await expect(reopened.getByLabel('Rotation (°)')).toHaveValue('15')
+  await expect(reopened.getByLabel('Stroke width (pt)')).toHaveValue('4')
+  await expect(reopened.getByLabel('Opacity (%)')).toHaveValue('50')
+  const plain=await download(reopened,true)
+  const plainPage=await browser.newPage()
+  try{
+   await plainPage.goto('/editor')
+   await plainPage.locator('.ed input[type=file]').setInputFiles(plain)
+   await expect(plainPage.locator('.ed-layer-item[aria-pressed]')).toHaveCount(0)
+   await expect(plainPage.getByRole('button',{name:'Add rectangle'}).first()).toBeEnabled()
+  }finally{await plainPage.close()}
+ }finally{await reopened.close()}
+})
+
+test('Phase 2C multi-page, multi-select, group, layer order, align, snap and clipboard',async({browser,page})=>{
+ await start(page)
+ // Add 2 more rectangles on page 1 -> 3 total
+ await page.getByRole('button',{name:'Add rectangle'}).first().click()
+ await page.getByRole('button',{name:'Add rectangle'}).first().click()
+ await expect(page.locator('.ed-layer-item[aria-pressed]')).toHaveCount(3)
+
+ // Select first & third via Shift-click in Layers, then Group, then Rotate +15° -> Ungroup
+ await page.getByText('Rectangle 1').click()
+ await page.getByText('Rectangle 3').click({modifiers:['Shift']})
+ await page.getByRole('button',{name:'Group selection'}).click()
+ await expect(page.getByText('Group (2)')).toBeVisible()
+ await page.getByRole('button',{name:'Rotate +15 degrees'}).click()
+ await page.getByRole('button',{name:'Ungroup selection'}).click()
+ await expect(page.getByText('Group (2)')).toHaveCount(0)
+
+ // Marquee select all 3 objects -> Align left + Distribute vertically
+ const svgBox=(await page.locator('.ed-paper svg').boundingBox())!
+ await page.mouse.move(svgBox.x+4,svgBox.y+4)
+ await page.mouse.down()
+ await page.mouse.move(svgBox.x+svgBox.width-10,svgBox.y+svgBox.height-10)
+ await page.mouse.up()
+ await expect(page.getByText('3 objects selected')).toBeVisible()
+ await page.getByRole('button',{name:'Align left'}).click()
+ await page.getByRole('button',{name:'Distribute vertically'}).click()
+
+ // Layer ordering: Send Rectangle 3 to back
+ await page.getByText('Rectangle 3').click()
+ await page.getByRole('button',{name:'Send to back'}).click()
+
+ // Clipboard Copy on Page 2 -> Switch to Page 1 -> Paste across pages
+ await page.getByRole('button',{name:'Copy',exact:true}).click()
+ await page.getByLabel('Page',{exact:true}).selectOption('0')
+ await page.getByRole('button',{name:'Paste'}).click()
+ await expect(page.locator('.ed-layer-item[aria-pressed]')).toHaveCount(1)
+
+ // Undo navigates back across pages if last edit was on another page
+ await page.getByLabel('Undo').click()
+ await expect(page.getByLabel('Page',{exact:true})).toHaveValue('0')
+ await expect(page.locator('.ed-layer-item[aria-pressed]')).toHaveCount(0)
+ await page.getByLabel('Redo').click()
+ await expect(page.locator('.ed-layer-item[aria-pressed]')).toHaveCount(1)
+
+ // Save multi-page PDF and reopen cleanly in a fresh browser page
+ const multiSaved=await download(page)
+ const clean=await browser.newPage()
+ try{
+  await clean.goto('/editor')
+  await clean.locator('.ed input[type=file]').setInputFiles(multiSaved)
+  await expect(clean.locator('.ed-thumb-count')).toHaveCount(2)
+  await clean.getByLabel('Page',{exact:true}).selectOption('1')
+  await expect(clean.locator('.ed-layer-item[aria-pressed]')).toHaveCount(3)
+ }finally{await clean.close()}
 })

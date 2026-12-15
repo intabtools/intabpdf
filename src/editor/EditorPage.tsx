@@ -7,6 +7,7 @@ import {
   Download,
   Hand,
   Layers,
+  Magnet,
   MoreVertical,
   MousePointer2,
   PanelLeft,
@@ -15,6 +16,7 @@ import {
   Redo2,
   Save,
   SlidersHorizontal,
+  SquareDashedMousePointer,
   Undo2,
   X,
   ZoomIn,
@@ -28,16 +30,43 @@ import { destroyPdf, loadPdf, type PdfDocument } from '../viewer/renderPage';
 import { ViewerContext } from '../viewer/viewerContextDef';
 import { pdfProcessingService as service } from '../core/worker/service';
 import {
+  alignSelection,
+  buildClipboard,
+  cleanupGroups,
+  distributeSelection,
+  expandSelectionToRoots,
+  groupSelection,
+  pasteClipboard,
+  reorderSelection,
+  rotateSelectionObjects,
+  ungroupSelection,
+  type AlignMode,
+  type ClipboardData,
+  type DistributeAxis,
+  type LayerOrderOp,
+} from '../core/editor/actions';
+import {
+  MAX_STROKE_WIDTH,
+  MIN_OBJECT_SIZE,
+  normalizeAngle,
+  resizeBoxTopLeft,
+} from '../core/editor/geometry';
+import {
+  colors,
+  createRect,
   fits,
   height,
   inputLimit,
+  MAX_OBJECTS_PER_PAGE,
+  normalizeOpacity,
+  validHexColor,
   width,
   type Geometry,
-  type Point,
-  type Rectangle,
+  type PageScene,
+  type RectObject,
   type Scene,
 } from '../core/editor/scene';
-import { history, newId } from './history';
+import { changedPageBetween, history, newId } from './history';
 import PageSurface, { type EditorToolMode } from './PageSurface';
 import PageThumbnails from './PageThumbnails';
 import EditorInspector from './EditorInspector';
@@ -56,8 +85,6 @@ type MobileSheet = 'pages' | 'properties' | 'layers' | null;
 
 const ZOOM_STEPS = [0.25, 0.5, 1, 1.375, 2, 4];
 const message = (e: unknown) => (e instanceof Error ? e.message : 'Unable to process this PDF.');
-const confirmLoss = () =>
-  window.confirm('Close this session? Check that you have saved your editable PDF first.');
 
 export default function EditorPage() {
   // Unmount the state owner on Close. An alternate React tree can otherwise
@@ -114,7 +141,7 @@ function EditorSession({ close }: { close: () => void }) {
         file,
         pdf,
         pages,
-        initial: scene ?? { page: 0, id: newId(), objects: [] },
+        initial: scene ?? { id: newId(), pages: [] },
         restored: !!scene,
         readonlyPages,
       });
@@ -172,7 +199,7 @@ function EditorSession({ close }: { close: () => void }) {
       </ModalDialog>
 
       <h1>PDF editor</h1>
-      <p>Add up to two rectangles on one page. Reopen a saved PDF here to keep editing.</p>
+      <p>Add, resize, rotate and style rectangles locally. Reopen a saved PDF here to keep editing.</p>
 
       {busy ? (
         <div className="ed-row">
@@ -243,13 +270,19 @@ function Workspace({ session, close }: { session: Session; close: () => void }) 
   const [state, dispatch] = useReducer(history, { past: [], current: initial, future: [] });
   const { current: scene } = state;
   const [saved, setSaved] = useState(initial);
-  const [selected, select] = useState(initial.objects[0]?.id ?? '');
-  const [page, setPage] = useState(initial.page);
+  const [selectionByPage, setSelectionByPage] = useState<Record<number, string[]>>(() =>
+    initial.pages[0]?.objects[0] ? { [initial.pages[0].page]: [initial.pages[0].objects[0].id] } : {},
+  );
+  const [page, setPage] = useState(initial.pages[0]?.page ?? 0);
   const [zoom, setZoom] = useState(0);
   const [mode, setMode] = useState<EditorToolMode>('select');
+  const [multiSelectMode, setMultiSelectMode] = useState(false);
+  const [snapEnabled, setSnapEnabled] = useState(true);
+  const [clipboard, setClipboard] = useState<ClipboardData | null>(null);
+  const [preview, setPreview] = useState<RectObject | null>(null);
   const [ready, setReady] = useState(false);
   const [error, setError] = useState('');
-  const [notice, setNotice] = useState(restored ? 'Editable rectangles restored.' : '');
+  const [notice, setNotice] = useState(restored ? 'Editable objects restored.' : '');
   const [busy, setBusy] = useState<'checking' | 'saving' | null>(null);
   const [showPages, setShowPages] = useState(() =>
     typeof window !== 'undefined' ? window.innerWidth >= 1100 : true,
@@ -260,19 +293,59 @@ function Workspace({ session, close }: { session: Session; close: () => void }) 
   const [mobileSheet, setMobileSheet] = useState<MobileSheet>(null);
   const [moreOpen, setMoreOpen] = useState(false);
   const [showFullName, setShowFullName] = useState(false);
+  const [confirmCloseOpen, setConfirmCloseOpen] = useState(false);
   const [keyboardOffset, setKeyboardOffset] = useState(0);
 
   const current = useRef<AbortController | null>(null);
   const wsRef = useRef<HTMLElement>(null);
   const sheetRef = useRef<HTMLElement>(null);
+  const stayButtonRef = useRef<HTMLButtonElement>(null);
+  const dismissHistoryPrompt = useRef(false);
   const dirty = scene !== saved;
   const g = pages[page];
   const pageReadonly = readonlyPages.includes(page);
-  const objects = scene.objects;
-  const item = objects.find((o) => o.id === selected);
-  const locked = restored || !!objects.length;
+  const currentPageScene: PageScene = scene.pages.find((p) => p.page === page) ?? {
+    page,
+    objects: [],
+    groups: [],
+  };
+  const objects = currentPageScene.objects;
+  const selectedIds = expandSelectionToRoots(currentPageScene, selectionByPage[page] ?? []);
+  const editCounts = new Map(scene.pages.map((p) => [p.page, p.objects.length] as const));
 
-  useBlocker(() => busy === 'saving' || ((dirty || !!busy) && !confirmLoss()));
+  const blocker = useBlocker(({ historyAction }) => {
+    if (busy === 'saving') return true;
+    if (!dirty && !busy) return false;
+    if (historyAction === 'POP' && confirmCloseOpen) {
+      dismissHistoryPrompt.current = true;
+    }
+    return true;
+  });
+
+  useEffect(() => {
+    if (blocker.state === 'blocked' && dismissHistoryPrompt.current) {
+      dismissHistoryPrompt.current = false;
+      blocker.reset();
+      setConfirmCloseOpen(false);
+    }
+  }, [blocker]);
+
+  const stayHere = () => {
+    setConfirmCloseOpen(false);
+    blocker.reset?.();
+  };
+
+  const confirmLeave = () => {
+    if (busy === 'saving') return;
+    setConfirmCloseOpen(false);
+    current.current?.abort();
+    current.current = null;
+    if (blocker.state === 'blocked') {
+      blocker.proceed();
+    } else {
+      close();
+    }
+  };
 
   useEffect(() => () => {
     current.current?.abort();
@@ -289,20 +362,37 @@ function Workspace({ session, close }: { session: Session; close: () => void }) 
     return () => window.removeEventListener('beforeunload', warn);
   }, [dirty, busy]);
 
-  // Dismiss mobile sheets/menus on Escape or Android hardware Back before navigation
+  // Dismiss mobile sheets/menus on Escape, and guard Android hardware Back before navigation
   useEffect(() => {
-    if (!mobileSheet && !moreOpen && !showFullName) return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
+      if (e.key !== 'Escape') return;
+      if (mobileSheet || moreOpen || showFullName) {
         e.preventDefault();
         setMobileSheet(null);
         setMoreOpen(false);
         setShowFullName(false);
+        return;
+      }
+      if (e.code === 'BrowserBack' && !confirmCloseOpen && (dirty || !!busy)) {
+        e.preventDefault();
+        setConfirmCloseOpen(true);
       }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [mobileSheet, moreOpen, showFullName]);
+  }, [mobileSheet, moreOpen, showFullName, confirmCloseOpen, dirty, busy]);
+
+  // Dismiss mobile popovers when tapping outside them
+  useEffect(() => {
+    if (!moreOpen && !showFullName) return;
+    const onPointerDown = (e: PointerEvent) => {
+      const target = e.target instanceof Element ? e.target : null;
+      if (moreOpen && !target?.closest('.ed-more-wrap')) setMoreOpen(false);
+      if (showFullName && !target?.closest('.ed-doc-title-wrap')) setShowFullName(false);
+    };
+    document.addEventListener('pointerdown', onPointerDown, true);
+    return () => document.removeEventListener('pointerdown', onPointerDown, true);
+  }, [moreOpen, showFullName]);
 
   // Track software keyboard height via visualViewport while a mobile sheet is open
   useEffect(() => {
@@ -323,6 +413,7 @@ function Workspace({ session, close }: { session: Session; close: () => void }) 
     };
   }, [mobileSheet]);
 
+  const selectionKey = selectedIds.join(',');
   // Ensure selected object is not obscured when mobile Properties/Layers sheet opens
   useEffect(() => {
     if (mobileSheet !== 'properties' && mobileSheet !== 'layers') return;
@@ -350,24 +441,64 @@ function Workspace({ session, close }: { session: Session; close: () => void }) 
       }
     });
     return () => cancelAnimationFrame(frame);
-  }, [mobileSheet, selected, zoom, page]);
+  }, [mobileSheet, selectionKey, zoom, page]);
 
-  function commit(next: Rectangle[]) {
+  function setPageSelection(ids: string[], targetPage = page) {
+    setSelectionByPage((prev) => ({ ...prev, [targetPage]: ids }));
+  }
+
+  function handleSelectIds(ids: string[], selectMode: 'replace' | 'toggle' | 'add' = 'replace') {
+    const incoming = expandSelectionToRoots(currentPageScene, ids);
+    if (selectMode === 'replace') {
+      setPageSelection(incoming);
+      return;
+    }
+    if (selectMode === 'add') {
+      const combined = new Set([...selectedIds, ...incoming]);
+      setPageSelection(objects.filter((o) => combined.has(o.id)).map((o) => o.id));
+      return;
+    }
+    const next = new Set(selectedIds);
+    const allPresent = incoming.length > 0 && incoming.every((id) => next.has(id));
+    for (const id of incoming) {
+      if (allPresent) next.delete(id);
+      else next.add(id);
+    }
+    setPageSelection(objects.filter((o) => next.has(o.id)).map((o) => o.id));
+  }
+
+  function commitPageScene(nextPageScene: PageScene, targetPage = page): boolean {
+    if (!nextPageScene.objects.every((o) => fits(pages[targetPage], o))) {
+      setError('Stay inside the page and clear of links, annotations and fields.');
+      return false;
+    }
+    const normalized = cleanupGroups(nextPageScene);
     setError('');
     setNotice('');
-    dispatch({ ...scene, page, objects: next });
+    setPreview(null);
+    const remaining = scene.pages.filter((p) => p.page !== targetPage);
+    const nextPages =
+      normalized.objects.length > 0
+        ? [...remaining, normalized].sort((a, b) => a.page - b.page)
+        : remaining;
+    dispatch({ id: scene.id, pages: nextPages });
+    return true;
   }
 
   function add() {
-    const fill = objects.some((o) => o.fill === 'blue') ? 'orange' : 'blue';
+    if (objects.length >= MAX_OBJECTS_PER_PAGE) return;
+    const fillColor = objects.some((o) => o.fillColor === colors.blue) ? colors.orange : colors.blue;
     for (let y = 16; y + height <= g.height; y += height + 12) {
       for (let x = 16; x + width <= g.width; x += width + 12) {
-        if (!fits(g, { x, y }) || objects.some((o) => Math.abs(o.x - x) < width && Math.abs(o.y - y) < height)) {
+        const candidate = createRect(newId(), x, y, fillColor);
+        if (
+          !fits(g, candidate) ||
+          objects.some((o) => Math.abs(o.x - x) < width && Math.abs(o.y - y) < height)
+        ) {
           continue;
         }
-        const id = newId();
-        commit([...objects, { id, x, y, fill }]);
-        select(id);
+        commitPageScene({ ...currentPageScene, objects: [...objects, candidate] });
+        setPageSelection([candidate.id]);
         setMode('select');
         return;
       }
@@ -375,41 +506,192 @@ function Workspace({ session, close }: { session: Session; close: () => void }) 
     setError('No clear space for a rectangle on this page.');
   }
 
-  function move(id: string, p: Point) {
+  function commitProps(
+    id: string,
+    patch: {
+      x?: number;
+      y?: number;
+      width?: number;
+      height?: number;
+      changedAxis?: 'width' | 'height';
+      rotation?: number;
+      aspectLocked?: boolean;
+      fillEnabled?: boolean;
+      fillColor?: string;
+      strokeEnabled?: boolean;
+      strokeColor?: string;
+      strokeWidth?: number;
+      opacity?: number;
+    },
+  ) {
     const prev = objects.find((o) => o.id === id);
     if (!prev) return;
-    const x = Math.round(p.x * 1000) / 1000;
-    const y = Math.round(p.y * 1000) / 1000;
-    if (x === prev.x && y === prev.y) return;
-    if (!fits(g, { x, y })) {
-      setError('Stay inside the page and clear of links, annotations and fields.');
+    let updated: RectObject = { ...prev };
+
+    if (patch.aspectLocked !== undefined) updated.aspectLocked = patch.aspectLocked;
+    if (patch.fillEnabled !== undefined) updated.fillEnabled = patch.fillEnabled;
+    if (patch.fillColor !== undefined && validHexColor(patch.fillColor)) {
+      updated.fillColor = patch.fillColor;
+    }
+    if (patch.strokeEnabled !== undefined) updated.strokeEnabled = patch.strokeEnabled;
+    if (patch.strokeColor !== undefined && validHexColor(patch.strokeColor)) {
+      updated.strokeColor = patch.strokeColor;
+    }
+    if (!updated.fillEnabled && !updated.strokeEnabled) updated.fillEnabled = true;
+
+    if (patch.strokeWidth !== undefined && Number.isFinite(patch.strokeWidth)) {
+      updated.strokeWidth = Math.min(MAX_STROKE_WIDTH, Math.max(0.5, patch.strokeWidth));
+    }
+    if (patch.opacity !== undefined) {
+      updated.opacity = normalizeOpacity(patch.opacity);
+    }
+
+    if (patch.width !== undefined && patch.height !== undefined) {
+      const sized = resizeBoxTopLeft(
+        updated,
+        patch.width,
+        patch.height,
+        updated.aspectLocked,
+        patch.changedAxis ?? 'width',
+        MIN_OBJECT_SIZE,
+      );
+      updated = { ...updated, ...sized };
+    }
+    if (patch.x !== undefined && Number.isFinite(patch.x)) updated.x = patch.x;
+    if (patch.y !== undefined && Number.isFinite(patch.y)) updated.y = patch.y;
+    if (patch.rotation !== undefined && Number.isFinite(patch.rotation)) {
+      updated.rotation = normalizeAngle(patch.rotation);
+    }
+
+    if (JSON.stringify(updated) === JSON.stringify(prev)) return;
+    commitPageScene({
+      ...currentPageScene,
+      objects: objects.map((o) => (o.id === id ? updated : o)),
+    });
+  }
+
+  function duplicateSelected() {
+    const snap = buildClipboard(currentPageScene, selectedIds);
+    if (!snap) return;
+    const pasted = pasteClipboard(g, currentPageScene, snap, newId);
+    if (!pasted) {
+      setError('No clear space to duplicate the selection.');
       return;
     }
-    commit(objects.map((o) => (o.id === id ? { ...o, x, y } : o)));
+    if (commitPageScene(pasted.nextPageScene)) {
+      setPageSelection(pasted.pastedIds);
+      setMode('select');
+    }
+  }
+
+  function copySelected() {
+    const snap = buildClipboard(currentPageScene, selectedIds);
+    if (!snap) return;
+    setClipboard(snap);
+    setNotice(
+      `Copied ${snap.objects.length} ${snap.objects.length === 1 ? 'object' : 'objects'}.`,
+    );
+  }
+
+  function cutSelected() {
+    const snap = buildClipboard(currentPageScene, selectedIds);
+    if (!snap) return;
+    setClipboard(snap);
+    const removed = new Set(snap.objects.map((o) => o.id));
+    const nextObjects = objects.filter((o) => !removed.has(o.id));
+    commitPageScene({ ...currentPageScene, objects: nextObjects });
+    setPageSelection(nextObjects[0] ? [nextObjects[0].id] : []);
+  }
+
+  function pasteSaved() {
+    if (!clipboard) return;
+    const pasted = pasteClipboard(g, currentPageScene, clipboard, newId);
+    if (!pasted) {
+      setError('No clear space to paste on this page.');
+      return;
+    }
+    if (commitPageScene(pasted.nextPageScene)) {
+      setPageSelection(pasted.pastedIds);
+      setMode('select');
+    }
+  }
+
+  function groupSelected() {
+    const next = groupSelection(currentPageScene, selectedIds, newId);
+    if (next) commitPageScene(next);
+  }
+
+  function ungroupSelected() {
+    const next = ungroupSelection(currentPageScene, selectedIds);
+    if (next) commitPageScene(next);
+  }
+
+  function orderSelected(op: LayerOrderOp) {
+    const next = reorderSelection(currentPageScene, selectedIds, op);
+    if (next) commitPageScene(next);
+  }
+
+  function alignSelected(alignMode: AlignMode) {
+    const next = alignSelection(g, currentPageScene, selectedIds, alignMode);
+    if (!next) {
+      setError('Cannot align here while staying inside page and clear of annotations.');
+      return;
+    }
+    commitPageScene(next);
+  }
+
+  function distributeSelected(axis: DistributeAxis) {
+    const next = distributeSelection(g, currentPageScene, selectedIds, axis);
+    if (!next) {
+      setError('Cannot distribute here while staying inside page and clear of annotations.');
+      return;
+    }
+    commitPageScene(next);
+  }
+
+  function rotateSelected(deltaDeg: number) {
+    const next = rotateSelectionObjects(currentPageScene, selectedIds, deltaDeg);
+    commitPageScene(next);
   }
 
   function remove() {
-    const next = objects.filter((o) => o.id !== selected);
-    commit(next);
-    select(next[0]?.id ?? '');
+    if (!selectedIds.length) return;
+    const del = new Set(selectedIds);
+    const nextObjects = objects.filter((o) => !del.has(o.id));
+    commitPageScene({ ...currentPageScene, objects: nextObjects });
+    setPageSelection(nextObjects[0] ? [nextObjects[0].id] : []);
   }
 
   function step(action: 'undo' | 'redo') {
     const target = action === 'undo' ? state.past.at(-1) : state.future[0];
     if (!target) return;
-    if (page !== target.page) {
+    const diffPage = changedPageBetween(scene, target);
+    const targetPage = diffPage ?? page;
+    if (page !== targetPage) {
       setReady(false);
-      setPage(target.page);
+      setPage(targetPage);
     }
     dispatch(action);
-    select(target.objects.find((o) => o.id === selected)?.id ?? target.objects[0]?.id ?? '');
+    const nextPage = target.pages.find((p) => p.page === targetPage);
+    const nextIds = new Set(nextPage?.objects.map((o) => o.id) ?? []);
+    const existingSel = (selectionByPage[targetPage] ?? []).filter((id) => nextIds.has(id));
+    setPageSelection(
+      existingSel.length
+        ? existingSel
+        : nextPage?.objects[0]
+          ? [nextPage.objects[0].id]
+          : [],
+      targetPage,
+    );
+    setPreview(null);
     setError('');
     setNotice('');
   }
 
   function goToPage(nextPage: number) {
-    if (nextPage < 0 || nextPage >= pages.length || nextPage === page || locked || busy) return;
+    if (nextPage < 0 || nextPage >= pages.length || nextPage === page || busy) return;
     setReady(false);
+    setPreview(null);
     setError('');
     setPage(nextPage);
     setMobileSheet(null);
@@ -475,15 +757,16 @@ function Workspace({ session, close }: { session: Session; close: () => void }) 
     }
   }
 
-  const canSave = ready && !pageReadonly && (!!objects.length || restored);
-  const canPlain = ready && (!!objects.length || restored);
+  const hasEditsOnAnyPage = scene.pages.some((p) => p.objects.length > 0);
+  const editedReadonlyPage = scene.pages.some(
+    (p) => p.objects.length > 0 && readonlyPages.includes(p.page),
+  );
+  const canSave = ready && !editedReadonlyPage && (hasEditsOnAnyPage || restored);
+  const canPlain = ready && (hasEditsOnAnyPage || restored);
 
   const hasBottomSheet = mobileSheet === 'properties' || mobileSheet === 'layers';
   const effectiveKbOffset = hasBottomSheet ? keyboardOffset : 0;
   const kbOpen = effectiveKbOffset > 0;
-  const pageLockTitle = locked
-    ? 'Only one page can be edited per session. Delete all rectangles to switch pages.'
-    : undefined;
 
   return (
     <section
@@ -496,26 +779,55 @@ function Workspace({ session, close }: { session: Session; close: () => void }) 
           busy ||
           e.nativeEvent.isComposing ||
           e.target instanceof HTMLInputElement ||
+          e.target instanceof HTMLTextAreaElement ||
           e.target instanceof HTMLSelectElement
         ) {
           return;
         }
         const k = e.key.toLowerCase();
-        if ((e.ctrlKey || e.metaKey) && (k === 'z' || k === 'y')) {
+        const mod = e.ctrlKey || e.metaKey;
+        if (mod && (k === 'z' || k === 'y')) {
           e.preventDefault();
           step(k === 'y' || e.shiftKey ? 'redo' : 'undo');
-        } else if (!e.ctrlKey && !e.metaKey && !e.altKey && (k === 'v' || k === 'h')) {
+        } else if (mod && k === 'd' && selectedIds.length && ready) {
+          e.preventDefault();
+          duplicateSelected();
+        } else if (mod && k === 'c' && selectedIds.length) {
+          e.preventDefault();
+          copySelected();
+        } else if (mod && k === 'x' && selectedIds.length && ready) {
+          e.preventDefault();
+          cutSelected();
+        } else if (mod && k === 'v' && clipboard && ready) {
+          e.preventDefault();
+          pasteSaved();
+        } else if (mod && k === 'g' && e.shiftKey && selectedIds.length && ready) {
+          e.preventDefault();
+          ungroupSelected();
+        } else if (mod && k === 'g' && selectedIds.length >= 2 && ready) {
+          e.preventDefault();
+          groupSelected();
+        } else if (mod && e.key === ']' && selectedIds.length && ready) {
+          e.preventDefault();
+          orderSelected(e.shiftKey ? 'front' : 'forward');
+        } else if (mod && e.key === '[' && selectedIds.length && ready) {
+          e.preventDefault();
+          orderSelected(e.shiftKey ? 'back' : 'backward');
+        } else if (!mod && !e.altKey && (k === 'v' || k === 'h')) {
           setMode(k === 'v' ? 'select' : 'pan');
-        } else if (item && ready) {
+        } else if (selectedIds.length && ready) {
           const delta = e.shiftKey ? 10 : 1;
           if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.key)) {
             e.preventDefault();
-            move(item.id, {
-              x: item.x + delta * (Number(k === 'arrowright') - Number(k === 'arrowleft')),
-              y: item.y + delta * (Number(k === 'arrowdown') - Number(k === 'arrowup')),
+            const dx = delta * (Number(k === 'arrowright') - Number(k === 'arrowleft'));
+            const dy = delta * (Number(k === 'arrowdown') - Number(k === 'arrowup'));
+            const selSet = new Set(selectedIds);
+            commitPageScene({
+              ...currentPageScene,
+              objects: objects.map((o) => (selSet.has(o.id) ? { ...o, x: o.x + dx, y: o.y + dy } : o)),
             });
           }
-          if (e.key === 'Delete') {
+          if (e.key === 'Delete' || e.key === 'Backspace') {
             e.preventDefault();
             remove();
           }
@@ -531,7 +843,8 @@ function Workspace({ session, close }: { session: Session; close: () => void }) 
             aria-label="Close"
             disabled={!!busy}
             onClick={() => {
-              if (!dirty || confirmLoss()) close();
+              if (!dirty && !busy) close();
+              else setConfirmCloseOpen(true);
             }}
           >
             <ArrowLeft size={17} aria-hidden="true" />
@@ -650,6 +963,18 @@ function Workspace({ session, close }: { session: Session; close: () => void }) 
                     </div>
                     <button
                       type="button"
+                      role="menuitemcheckbox"
+                      aria-checked={snapEnabled}
+                      onClick={() => {
+                        setSnapEnabled((v) => !v);
+                        setMoreOpen(false);
+                      }}
+                    >
+                      <Magnet size={16} aria-hidden="true" />
+                      <span>{snapEnabled ? 'Snapping: On' : 'Snapping: Off'}</span>
+                    </button>
+                    <button
+                      type="button"
                       role="menuitem"
                       disabled={!canPlain}
                       onClick={() => void save(true)}
@@ -702,11 +1027,22 @@ function Workspace({ session, close }: { session: Session; close: () => void }) 
           <button
             type="button"
             className="ed-btn"
-            disabled={!ready || objects.length >= 2}
+            disabled={!ready || objects.length >= MAX_OBJECTS_PER_PAGE}
             onClick={add}
           >
             <Plus size={16} aria-hidden="true" />
             <span>Add rectangle</span>
+          </button>
+          <span className="ed-tool-sep" aria-hidden="true" />
+          <button
+            type="button"
+            className="ed-btn ed-icon-btn"
+            aria-label="Toggle snapping"
+            aria-pressed={snapEnabled}
+            title={snapEnabled ? 'Snapping on' : 'Snapping off'}
+            onClick={() => setSnapEnabled((v) => !v)}
+          >
+            <Magnet size={16} aria-hidden="true" />
           </button>
         </div>
 
@@ -720,14 +1056,23 @@ function Workspace({ session, close }: { session: Session; close: () => void }) 
           >
             <PanelLeft size={16} aria-hidden="true" />
           </button>
+          <button
+            type="button"
+            className="ed-btn ed-icon-btn ed-mobile-only"
+            aria-label="Multi-select"
+            aria-pressed={multiSelectMode}
+            title="Tap multiple objects to select together"
+            onClick={() => setMultiSelectMode((v) => !v)}
+          >
+            <SquareDashedMousePointer size={16} aria-hidden="true" />
+          </button>
 
-          <div className="ed-page-nav" title={pageLockTitle}>
+          <div className="ed-page-nav">
             <button
               type="button"
               className="ed-btn ed-icon-btn"
               aria-label="Previous page"
-              title={pageLockTitle}
-              disabled={locked || !!busy || page <= 0}
+              disabled={!!busy || page <= 0}
               onClick={() => goToPage(page - 1)}
             >
               <ChevronLeft size={16} aria-hidden="true" />
@@ -735,9 +1080,8 @@ function Workspace({ session, close }: { session: Session; close: () => void }) 
             <select
               aria-label="Page"
               className="ed-select"
-              title={pageLockTitle}
               value={page}
-              disabled={locked || !!busy}
+              disabled={!!busy}
               onChange={(e) => goToPage(+e.target.value)}
             >
               {pages.map((_, i) => (
@@ -750,8 +1094,7 @@ function Workspace({ session, close }: { session: Session; close: () => void }) 
               type="button"
               className="ed-btn ed-icon-btn"
               aria-label="Next page"
-              title={pageLockTitle}
-              disabled={locked || !!busy || page >= pages.length - 1}
+              disabled={!!busy || page >= pages.length - 1}
               onClick={() => goToPage(page + 1)}
             >
               <ChevronRight size={16} aria-hidden="true" />
@@ -848,7 +1191,7 @@ function Workspace({ session, close }: { session: Session; close: () => void }) 
               pdf={pdf}
               pages={pages}
               activePage={page}
-              locked={locked}
+              editCounts={editCounts}
               busy={!!busy}
               onSelectPage={goToPage}
             />
@@ -863,10 +1206,13 @@ function Workspace({ session, close }: { session: Session; close: () => void }) 
             g={g}
             zoom={zoom}
             mode={mode}
-            objects={objects}
-            selected={selected}
-            select={select}
-            move={move}
+            multiSelectMode={multiSelectMode}
+            snapEnabled={snapEnabled}
+            pageScene={currentPageScene}
+            selectedIds={selectedIds}
+            preview={preview}
+            onSelectIds={handleSelectIds}
+            onCommitPageScene={(next) => commitPageScene(next)}
             ready={setReady}
             error={setError}
           />
@@ -886,15 +1232,27 @@ function Workspace({ session, close }: { session: Session; close: () => void }) 
               </button>
             </div>
             <EditorInspector
-              objects={objects}
-              selected={selected}
-              item={item}
+              pageScene={currentPageScene}
+              selectedIds={selectedIds}
+              multiSelectMode={multiSelectMode}
               ready={ready}
               busy={!!busy}
-              onSelect={select}
+              canPaste={!!clipboard}
+              onSelectIds={handleSelectIds}
               onAdd={add}
-              onMove={move}
+              onDuplicate={duplicateSelected}
               onRemove={remove}
+              onCopy={copySelected}
+              onCut={cutSelected}
+              onPaste={pasteSaved}
+              onGroup={groupSelected}
+              onUngroup={ungroupSelected}
+              onOrder={orderSelected}
+              onAlign={alignSelected}
+              onDistribute={distributeSelected}
+              onRotateSelection={rotateSelected}
+              onPreview={setPreview}
+              onCommitProps={commitProps}
             />
           </aside>
         )}
@@ -924,7 +1282,7 @@ function Workspace({ session, close }: { session: Session; close: () => void }) 
           type="button"
           className="ed-bottom-btn"
           aria-label="Add rectangle"
-          disabled={!ready || objects.length >= 2}
+          disabled={!ready || objects.length >= MAX_OBJECTS_PER_PAGE}
           onClick={add}
         >
           <Plus size={18} aria-hidden="true" />
@@ -974,7 +1332,7 @@ function Workspace({ session, close }: { session: Session; close: () => void }) 
               pdf={pdf}
               pages={pages}
               activePage={page}
-              locked={locked}
+              editCounts={editCounts}
               busy={!!busy}
               onSelectPage={goToPage}
             />
@@ -1007,20 +1365,59 @@ function Workspace({ session, close }: { session: Session; close: () => void }) 
           </div>
           <div className="ed-sheet-scroll">
             <EditorInspector
-              objects={objects}
-              selected={selected}
-              item={item}
+              pageScene={currentPageScene}
+              selectedIds={selectedIds}
+              multiSelectMode={multiSelectMode}
               ready={ready}
               busy={!!busy}
+              canPaste={!!clipboard}
               section={mobileSheet}
-              onSelect={select}
+              onSelectIds={handleSelectIds}
               onAdd={add}
-              onMove={move}
+              onDuplicate={duplicateSelected}
               onRemove={remove}
+              onCopy={copySelected}
+              onCut={cutSelected}
+              onPaste={pasteSaved}
+              onGroup={groupSelected}
+              onUngroup={ungroupSelected}
+              onOrder={orderSelected}
+              onAlign={alignSelected}
+              onDistribute={distributeSelected}
+              onRotateSelection={rotateSelected}
+              onPreview={setPreview}
+              onCommitProps={commitProps}
             />
           </div>
         </section>
       )}
+
+      <ModalDialog
+        isOpen={confirmCloseOpen || blocker.state === 'blocked'}
+        onClose={stayHere}
+        title={busy === 'saving' ? 'Save in progress' : 'Close this session?'}
+        description={
+          busy === 'saving'
+            ? 'Saving your PDF is still in progress. Stay here until it finishes.'
+            : 'Check that you have saved your editable PDF first. Unsaved changes will be discarded.'
+        }
+        initialFocusRef={stayButtonRef}
+        showCloseButton={false}
+      >
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px', justifyContent: 'flex-end', marginTop: '16px' }}>
+          <button ref={stayButtonRef} type="button" className="btn btn-secondary" onClick={stayHere}>
+            Stay here
+          </button>
+          <button
+            type="button"
+            className="btn btn-primary"
+            disabled={busy === 'saving'}
+            onClick={confirmLeave}
+          >
+            Close without saving
+          </button>
+        </div>
+      </ModalDialog>
     </section>
   );
 }

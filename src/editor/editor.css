@@ -381,15 +381,18 @@
   font-size: 12px;
   color: #6b7280;
 }
-.ed-thumb-badge {
+.ed-thumb-count {
   position: absolute;
   top: 4px;
   right: 4px;
-  width: 18px;
+  min-width: 18px;
   height: 18px;
-  border-radius: 50%;
+  padding: 0 4px;
+  border-radius: 999px;
   background: var(--accent);
   color: #fff;
+  font-size: 10px;
+  font-weight: 700;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -397,16 +400,6 @@
 .ed-thumb-num {
   font-size: 11px;
   font-weight: 600;
-}
-.ed-thumb-lock-note {
-  margin: 0 0 4px;
-  padding: 6px 8px;
-  border-radius: var(--radius-sm);
-  background: var(--surface-2);
-  color: var(--text-muted);
-  font-size: 11px;
-  line-height: 1.35;
-  text-align: center;
 }
 
 /* Central canvas viewport */
@@ -445,10 +438,14 @@
   width: 100%;
   height: 100%;
 }
-.ed-paper rect {
+.ed-paper rect,
+.ed-paper [role='button'],
+.ed-paper [role='button'] circle {
   display: block;
-  cursor: move;
   touch-action: pinch-zoom;
+}
+.ed-paper > svg > rect {
+  cursor: move;
 }
 .ed-paper svg.is-pan-overlay {
   touch-action: pan-x pan-y pinch-zoom;
@@ -521,6 +518,105 @@
   align-items: flex-end;
   gap: 8px;
 }
+.ed-transform-form {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.ed-grid-2 {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+.ed-size-row,
+.ed-rot-row {
+  display: flex;
+  align-items: flex-end;
+  gap: 6px;
+}
+.ed-aspect-btn {
+  flex-shrink: 0;
+}
+.ed-appearance-block {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-top: 6px;
+  border-top: 1px solid var(--border);
+}
+.ed-appear-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 32px;
+}
+.ed-toggle-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text);
+  cursor: pointer;
+}
+.ed-color-controls {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.ed-swatch {
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 2px solid var(--surface);
+  border-radius: 50%;
+  box-shadow: 0 0 0 1px var(--border);
+  cursor: pointer;
+}
+.ed-swatch.is-active {
+  box-shadow: 0 0 0 2px var(--accent);
+}
+.ed-color-input {
+  width: 28px;
+  height: 26px;
+  padding: 1px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  cursor: pointer;
+}
+.ed-inline-num {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text-muted);
+}
+.ed-inline-num input {
+  width: 58px;
+  min-height: 32px;
+  padding: 0 6px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  color: var(--text);
+  font: 500 13px var(--font);
+}
+.ed-opacity-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text);
+}
+.ed-opacity-row input[type='range'] {
+  flex: 1 1 auto;
+  min-width: 0;
+  accent-color: var(--accent);
+}
 .ed-field {
   flex: 1 1 0;
   min-width: 0;
@@ -539,9 +635,71 @@
   font-weight: 500;
   cursor: text;
 }
+.ed-arrange-block {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.ed-arrange-row,
+.ed-order-row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-wrap: wrap;
+}
+.ed-arrange-row > .ed-btn {
+  flex: 1 1 0;
+  min-width: 34px;
+  padding: 0 6px;
+}
 .ed-props-actions {
   display: flex;
-  gap: 8px;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.ed-props-actions > .ed-secondary-btn,
+.ed-props-actions > .ed-danger-btn {
+  flex: 1 1 92px;
+  width: auto;
+}
+.ed-layer-group {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  padding: 4px;
+  background: var(--surface-2);
+}
+.ed-layer-group.is-selected {
+  border-color: var(--accent);
+}
+.ed-layer-children {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding-left: 16px;
+}
+.ed-layer-child {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  min-height: 28px;
+  padding: 4px 6px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  color: var(--text);
+  font: 500 12px var(--font);
+  cursor: pointer;
+  text-align: left;
+}
+.ed-layer-child i {
+  width: 10px;
+  height: 10px;
+  border-radius: 2px;
+  flex-shrink: 0;
 }
 
 .ed-empty-props {

@@ -1,5 +1,4 @@
 import { useEffect, useRef, useState } from 'react';
-import { Lock } from 'lucide-react';
 import type { Geometry } from '../core/editor/scene';
 import { drawPageOnCanvas, type PdfDocument } from '../viewer/renderPage';
 
@@ -9,8 +8,7 @@ interface ThumbnailItemProps {
   geometry: Geometry;
   isActive: boolean;
   disabled: boolean;
-  locked: boolean;
-  isEditedPage: boolean;
+  editCount: number;
   scrollRoot: HTMLElement | null;
   onSelect: (index: number) => void;
 }
@@ -23,8 +21,7 @@ function ThumbnailItem({
   geometry,
   isActive,
   disabled,
-  locked,
-  isEditedPage,
+  editCount,
   scrollRoot,
   onSelect,
 }: ThumbnailItemProps) {
@@ -61,29 +58,19 @@ function ThumbnailItem({
     };
   }, [pdf, pageIndex, thumbScale, visible]);
 
-  const unavailable = locked && !isActive;
-
   return (
     <button
       ref={buttonRef}
       type="button"
       className={`ed-thumb ${isActive ? 'is-active' : ''}`}
-      disabled={disabled && !isActive}
+      disabled={disabled}
       aria-current={isActive ? 'page' : undefined}
       title={
-        isEditedPage
-          ? 'Edits are locked to this page (one page per session)'
-          : unavailable
-            ? 'Only one page can be edited per session. Delete all rectangles on the current page to switch pages.'
-            : undefined
+        editCount > 0
+          ? `${editCount} editable ${editCount === 1 ? 'object' : 'objects'} on page ${pageIndex + 1}`
+          : `Page ${pageIndex + 1}`
       }
-      aria-label={`Page ${pageIndex + 1}${
-        isEditedPage
-          ? ' (active edited page; single-page editing)'
-          : unavailable
-            ? ' (unavailable while another page has edits)'
-            : ''
-      }`}
+      aria-label={`Page ${pageIndex + 1}${editCount > 0 ? ` (${editCount} edited)` : ''}`}
       onClick={() => onSelect(pageIndex)}
     >
       <span
@@ -95,14 +82,7 @@ function ThumbnailItem({
         ) : (
           <span className="ed-thumb-placeholder">{pageIndex + 1}</span>
         )}
-        {isEditedPage && (
-          <span
-            className="ed-thumb-badge"
-            title="Edits are locked to this page (one page per session)"
-          >
-            <Lock size={11} aria-hidden="true" />
-          </span>
-        )}
+        {editCount > 0 && <span className="ed-thumb-count">{editCount}</span>}
       </span>
       <span className="ed-thumb-num">{pageIndex + 1}</span>
     </button>
@@ -113,7 +93,7 @@ interface PageThumbnailsProps {
   pdf: PdfDocument;
   pages: Geometry[];
   activePage: number;
-  locked: boolean;
+  editCounts: Map<number, number>;
   busy: boolean;
   onSelectPage: (index: number) => void;
 }
@@ -122,7 +102,7 @@ export default function PageThumbnails({
   pdf,
   pages,
   activePage,
-  locked,
+  editCounts,
   busy,
   onSelectPage,
 }: PageThumbnailsProps) {
@@ -135,11 +115,6 @@ export default function PageThumbnails({
 
   return (
     <div ref={listRef} className="ed-thumb-list" role="list" aria-label="Page thumbnails">
-      {locked && pages.length > 1 && (
-        <p className="ed-thumb-lock-note" role="note">
-          Editing is limited to one page at a time.
-        </p>
-      )}
       {pages.map((g, index) => (
         <div key={index} role="listitem">
           <ThumbnailItem
@@ -147,9 +122,8 @@ export default function PageThumbnails({
             pageIndex={index}
             geometry={g}
             isActive={index === activePage}
-            disabled={locked || busy}
-            locked={locked}
-            isEditedPage={locked && index === activePage}
+            disabled={busy}
+            editCount={editCounts.get(index) ?? 0}
             scrollRoot={scrollRoot}
             onSelect={onSelectPage}
           />
