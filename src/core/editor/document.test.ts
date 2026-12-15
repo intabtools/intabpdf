@@ -457,12 +457,19 @@ describe('editable PDF core', () => {
     }
   })
 
-  it('checks existing tool rewrites and refuses ambiguous pages', async () => {
+  it('checks existing tool rewrites, preserves interop edits, and refuses externally altered pages', async () => {
     const b = await save(await source())
     const signed = await signPdf(b, createCanvas(5, 5).toBuffer('image/png'), { pageIndex: 0 })
-    for (const bad of [signed, await mergePdfs([b, b]), await rotatePdfPages(b)]) {
-      await expect(openEditor(bad)).rejects.toThrow()
-    }
+    await expect(openEditor(signed)).rejects.toThrow()
+
+    const merged = await openEditor(await mergePdfs([b, b]))
+    expect(merged.scene?.pages.map((p) => p.page)).toEqual([0, 4])
+    const mergedObjIds = merged.scene!.pages.flatMap((p) => p.objects.map((o) => o.id))
+    expect(new Set(mergedObjIds).size).toBe(4)
+
+    const rotated = await openEditor(await rotatePdfPages(b))
+    expect(rotated.scene?.pages[0].objects[0].rotation).toBe(90)
+
     const split = await splitPdfPages(b, [{ start: 1, end: 1 }])
     for (const good of [
       split.outputs[0].bytes,
@@ -472,12 +479,10 @@ describe('editable PDF core', () => {
       expect((await openEditor(good)).scene).toEqual(scene)
     }
     expect((await openEditor(await reorderPdfPages(b, [3, 2, 1, 0]))).scene?.pages[0].page).toBe(3)
-    for (const flat of [
-      await removePdfPages(b, [0]),
-      await compressPdf(b, { stripMetadata: true }),
-    ]) {
-      expect((await openEditor(flat)).scene).toBeNull()
-    }
+    expect((await openEditor(await removePdfPages(b, [0]))).scene).toBeNull()
+    const stripped = await openEditor(await compressPdf(b, { stripMetadata: true }))
+    expect(stripped.scene).toBeNull()
+    expect(stripped.readonlyPages).toBeUndefined()
   })
 
   it('supports multi-stream boundaries, preserves foreign orphans and rejects upfront with clean errors', async () => {

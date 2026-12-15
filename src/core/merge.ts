@@ -15,6 +15,11 @@ import {
 import { preparePageCopy } from './pageCopy';
 import { preparePageDrawing, visiblePage } from './pagePlacement';
 import { loadEditablePdf } from './editablePdf';
+import {
+  finalizeMergedEditorData,
+  prepareMergeSourceDoc,
+  type MergeSourceTrackedPage,
+} from './editor/interop';
 
 export interface MergeOptions {
   /**
@@ -265,6 +270,7 @@ async function addPageNumbersToDocument(
       color: textColor,
     });
   }
+  await font.embed();
 }
 
 /**
@@ -284,6 +290,7 @@ export async function mergePdfs(
 
   const mergedDoc = await PDFDocument.create();
   const loadedSources: BookmarkSource[] = [];
+  const editorTrackedPages: MergeSourceTrackedPage[] = [];
   let currentOffset = 0;
 
   for (const [index, buffer] of pdfBuffers.entries()) {
@@ -299,9 +306,11 @@ export async function mergePdfs(
     try {
       const srcDoc = await loadEditablePdf(buffer);
       signal?.throwIfAborted();
+      const sourceTracked = await prepareMergeSourceDoc(srcDoc, index, currentOffset);
       const expandNamedDestination = resolveNamedLinks(srcDoc);
       const copyPages = preparePageCopy(srcDoc);
       copyPages(mergedDoc, srcDoc.getPageIndices(), signal);
+      editorTrackedPages.push(...sourceTracked);
       loadedSources.push({ doc: srcDoc, pageOffset: currentOffset, expandNamedDestination });
       currentOffset += srcDoc.getPageCount();
     } catch (error) {
@@ -324,6 +333,8 @@ export async function mergePdfs(
   if (options.addPageNumbers) {
     await addPageNumbersToDocument(mergedDoc, options.pageNumberIndices, signal);
   }
+
+  await finalizeMergedEditorData(mergedDoc, editorTrackedPages);
 
   if (signal?.aborted) {
     throw signal.reason || new DOMException('Operation was aborted.', 'AbortError');

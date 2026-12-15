@@ -2,6 +2,10 @@
 import { PDFDocument } from 'pdf-lib';
 import { inspectForm } from './pageCopy';
 import { pruneRemovedPageData } from './remove-page-data';
+import {
+  reconcileSubsetEditorPages,
+  snapshotOwnedPagesBeforeMutation,
+} from './editor/interop';
 
 export interface RemovePagesOptions {
   pageIndicesToRemove: number[];
@@ -197,13 +201,19 @@ export async function removePdfPages(
 
   // Keep original identities for destinations, annotations and shared resources.
   inspectForm(pdfDoc, true);
+  const editorSnapshot = await snapshotOwnedPagesBeforeMutation(pdfDoc);
   const pages = pdfDoc.getPages();
+  const keptOriginalIndices: number[] = [];
+  for (let i = 0; i < totalPages; i++) {
+    if (!toRemove.has(i)) keptOriginalIndices.push(i);
+  }
   // Remove from highest index to lowest so page indices do not shift during removal
   const sortedIndices = Array.from(toRemove).sort((a, b) => b - a);
   for (const idx of sortedIndices) {
     pdfDoc.removePage(idx);
   }
   pruneRemovedPageData(pdfDoc, pages, toRemove);
+  await reconcileSubsetEditorPages(pdfDoc, editorSnapshot, keptOriginalIndices);
 
   if (signal?.aborted) {
     throw signal.reason || new DOMException('Operation was aborted.', 'AbortError');

@@ -19,6 +19,11 @@ import {
   undoTiffPredictor,
 } from './image-compression';
 import { analyzePdfDocument } from './document-analysis';
+import {
+  prepareCompressedEditorMetadataStrip,
+  reconcileCompressedEditorPages,
+  snapshotOwnedPagesBeforeMutation,
+} from './editor/interop';
 
 export { recompressJpegBytes } from './image-compression';
 export { analyzePdfDocument } from './document-analysis';
@@ -477,6 +482,7 @@ async function runCompressionPass(
     ignoreEncryption: false,
     updateMetadata: !settings.stripMetadata,
   });
+  const editorSnapshot = await snapshotOwnedPagesBeforeMutation(doc);
 
   // Process embedded raster images: both DCTDecode (JPEG) and FlateDecode (uncompressed/zlib bitmaps)
   const lookupObj = (value: PDFObject) => doc.context.lookup(value);
@@ -546,6 +552,7 @@ async function runCompressionPass(
             obj.dict.set(PDFName.of('BitsPerComponent'), PDFNumber.of(8));
             obj.dict.set(PDFName.of('Width'), PDFNumber.of(recompressed.width));
             obj.dict.set(PDFName.of('Height'), PDFNumber.of(recompressed.height));
+            obj.dict.set(PDFName.of('Length'), PDFNumber.of(recompressed.bytes.length));
             const newStream = PDFRawStream.of(obj.dict, recompressed.bytes);
             doc.context.assign(ref, newStream);
           }
@@ -638,6 +645,7 @@ async function runCompressionPass(
               obj.dict.set(PDFName.of('Height'), PDFNumber.of(recompressed.height));
               obj.dict.set(PDFName.of('ColorSpace'), PDFName.of('DeviceRGB'));
               obj.dict.set(PDFName.of('BitsPerComponent'), PDFNumber.of(8));
+              obj.dict.set(PDFName.of('Length'), PDFNumber.of(recompressed.bytes.length));
               const newStream = PDFRawStream.of(obj.dict, recompressed.bytes);
               doc.context.assign(ref, newStream);
             }
@@ -651,7 +659,10 @@ async function runCompressionPass(
 
   // 3. Strip identifying metadata if enabled (strictly preserves /Annots, links, and page structures)
   if (settings.stripMetadata) {
+    prepareCompressedEditorMetadataStrip(doc);
     stripDocumentMetadata(doc);
+  } else {
+    await reconcileCompressedEditorPages(doc, editorSnapshot);
   }
 
   if (signal?.aborted) {

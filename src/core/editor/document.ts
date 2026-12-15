@@ -1,6 +1,15 @@
-import { PDFDict, PDFName, PDFRawStream, PDFRef, PDFString, type PDFContext, type PDFDocument, type PDFObject, type PDFPageLeaf } from 'pdf-lib'
+import { PDFName, PDFRawStream, PDFRef, type PDFContext, type PDFDocument, type PDFPageLeaf } from 'pdf-lib'
 import { loadEditablePdf } from '../editablePdf'
-import { inspect, key, matchesGsPrefix, metadata, modified, pieces } from './ownership'
+import {
+  hasOwnedGs,
+  inspect,
+  metadata,
+  modified,
+  pieces,
+  stripEditorGsFromDict,
+  syncPageExtGState,
+  writePagePieceInfo,
+} from './ownership'
 import {
   artwork,
   check,
@@ -61,79 +70,6 @@ function normalizeSceneInput(input: Scene | V1Scene): Scene {
     }
   }
   return fromV1Scene(input)
-}
-
-function stripEditorGsFromDict(
-  ctx: PDFContext,
-  rawDict: PDFObject | undefined,
-  gsPrefix: string,
-): PDFDict | undefined {
-  const dict = ctx.lookup(rawDict)
-  if (!(dict instanceof PDFDict)) return undefined
-  const out = PDFDict.withContext(ctx)
-  for (const k of dict.keys()) {
-    const keyText = k.decodeText()
-    if (keyText === 'ExtGState') {
-      const gs = ctx.lookup(dict.get(k))
-      if (gs instanceof PDFDict) {
-        const cleanGs = PDFDict.withContext(ctx)
-        for (const gk of gs.keys()) {
-          if (!matchesGsPrefix(gk.decodeText(), gsPrefix)) cleanGs.set(gk, gs.get(gk)!)
-        }
-        if (cleanGs.keys().length > 0) out.set(k, cleanGs)
-      }
-    } else {
-      out.set(k, dict.get(k)!)
-    }
-  }
-  return out.keys().length > 0 ? out : undefined
-}
-
-function hasOwnedGs(ctx: PDFContext, pageNode: PDFPageLeaf, gsPrefix: string): boolean {
-  const res = pageNode.Resources()
-  if (!(res instanceof PDFDict)) return false
-  const gs = ctx.lookup(res.get(name('ExtGState')))
-  if (!(gs instanceof PDFDict)) return false
-  return gs.keys().some((k) => matchesGsPrefix(k.decodeText(), gsPrefix))
-}
-
-function syncPageExtGState(doc: PDFDocument, pageNode: PDFPageLeaf, gsPrefix: string, opacities: number[]) {
-  const ctx = doc.context
-  if (!opacities.length) {
-    if (!hasOwnedGs(ctx, pageNode, gsPrefix)) return
-    const cleaned = stripEditorGsFromDict(ctx, pageNode.Resources(), gsPrefix)
-    if (cleaned) pageNode.set(name('Resources'), cleaned)
-    else pageNode.delete(name('Resources'))
-    return
-  }
-
-  const nextRes = PDFDict.withContext(ctx)
-  // Resolve pageNode.Resources() so inherited /Pages resources are preserved intact.
-  const existingRes = pageNode.Resources()
-  if (existingRes instanceof PDFDict) {
-    for (const k of existingRes.keys()) {
-      if (k.decodeText() !== 'ExtGState') nextRes.set(k, existingRes.get(k)!)
-    }
-  }
-
-  const nextGs = PDFDict.withContext(ctx)
-  const existingGs =
-    existingRes instanceof PDFDict ? ctx.lookup(existingRes.get(name('ExtGState'))) : undefined
-  if (existingGs instanceof PDFDict) {
-    for (const gk of existingGs.keys()) {
-      if (!matchesGsPrefix(gk.decodeText(), gsPrefix)) nextGs.set(gk, existingGs.get(gk)!)
-    }
-  }
-
-  for (const milli of opacities) {
-    const alpha = milli / 1000
-    nextGs.set(
-      name(`${gsPrefix}${milli}`),
-      ctx.obj({ Type: name('ExtGState'), ca: alpha, CA: alpha }),
-    )
-  }
-  nextRes.set(name('ExtGState'), nextGs)
-  pageNode.set(name('Resources'), nextRes)
 }
 
 function canonicalResourcesString(ctx: PDFContext, pageNode: PDFPageLeaf, gsPrefix: string): string {
@@ -235,17 +171,7 @@ async function rewrite(input: Input, request: { scene: Scene | V1Scene; plain: b
         const data = owned?.data ?? c.nextRef()
         changed.add(data)
         c.assign(data, c.stream(await metadata(scene.id, hash, target)))
-        const date = PDFString.fromDate(new Date())
-        node.set(modified, date)
-        node.set(
-          pieces,
-          c.obj({
-            [key.decodeText()]: {
-              LastModified: date,
-              Private: { Begin: begin, End: end, Data: data },
-            },
-          }),
-        )
+        writePagePieceInfo(doc, node, { begin, end, data })
       } else if (owned) {
         c.delete(owned.data)
       }

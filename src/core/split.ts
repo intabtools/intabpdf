@@ -2,6 +2,10 @@
 import { PDFDocument } from 'pdf-lib';
 import { preparePageCopy } from './pageCopy';
 import { createZip } from './zip';
+import {
+  reconcileSubsetEditorPages,
+  snapshotOwnedPagesBeforeMutation,
+} from './editor/interop';
 
 export interface PageRange {
   /** 1-based starting page index (inclusive) */
@@ -216,6 +220,7 @@ export async function splitPdfPages(
 
   const baseName = options?.baseName ? options.baseName.replace(/\.pdf$/i, '') : 'split';
   const outputs: SplitOutput[] = [];
+  const editorSnapshot = await snapshotOwnedPagesBeforeMutation(srcDoc);
   const copyPages = preparePageCopy(srcDoc);
 
   for (let i = 0; i < ranges.length; i++) {
@@ -238,6 +243,7 @@ export async function splitPdfPages(
     }
 
     copyPages(newDoc, pageIndices, signal);
+    await reconcileSubsetEditorPages(newDoc, editorSnapshot, pageIndices);
 
     const bytes = await newDoc.save({ useObjectStreams: true });
     const name =
