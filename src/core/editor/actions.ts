@@ -12,6 +12,7 @@ import {
   type TransformBox,
 } from './geometry';
 import {
+  cloneSceneObject,
   fits,
   MAX_GROUPS_PER_PAGE,
   MAX_OBJECTS_PER_PAGE,
@@ -20,14 +21,15 @@ import {
   type Geometry,
   type GroupRecord,
   type PageScene,
-  type RectObject,
+  type Point,
+  type SceneObject,
 } from './scene';
 
 export type AlignMode = 'left' | 'hcenter' | 'right' | 'top' | 'vcenter' | 'bottom';
 export type DistributeAxis = 'horizontal' | 'vertical';
 
 export type ClipboardData = {
-  objects: RectObject[];
+  objects: SceneObject[];
   groups: GroupRecord[];
 };
 
@@ -213,7 +215,8 @@ export function resizeSelectionObjects(
   if (memberSet.size === 1) {
     const targetId = [...memberSet][0];
     const obj = pageScene.objects.find((o) => o.id === targetId)!;
-    const resized = resizeRotatedBox(obj, handle, dx, dy, obj.aspectLocked || forceLockAspect);
+    const locked = ('aspectLocked' in obj && obj.aspectLocked) || forceLockAspect;
+    const resized = resizeRotatedBox(obj, handle, dx, dy, locked);
     return {
       ...pageScene,
       objects: pageScene.objects.map((o) => (o.id === targetId ? { ...o, ...resized } : o)),
@@ -221,7 +224,10 @@ export function resizeSelectionObjects(
   }
 
   const items = pageScene.objects.filter((o) => memberSet.has(o.id));
-  const lockAspect = forceLockAspect || !caps.canFreeResize || items.some((o) => o.aspectLocked);
+  const lockAspect =
+    forceLockAspect ||
+    !caps.canFreeResize ||
+    items.some((o) => 'aspectLocked' in o && o.aspectLocked);
   const oldBox = caps.frameBox;
   const newBox = resizeRotatedBox(oldBox, handle, dx, dy, lockAspect, MIN_OBJECT_SIZE);
   const sx = newBox.width / oldBox.width;
@@ -263,7 +269,7 @@ export function resizeSelectionObjects(
   });
 
   if (nextObjects.some((o) => o === null)) return null;
-  return { ...pageScene, objects: nextObjects as RectObject[] };
+  return { ...pageScene, objects: nextObjects as SceneObject[] };
 }
 
 /** Rotate a group or multi-selection rigidly around its combined center. */
@@ -353,9 +359,9 @@ export function groupSelection(
   const rootGroupsToReparent = new Set(units.filter((u) => u.kind === 'group').map((u) => u.id));
 
   let maxIdx = -1;
-  const moved: RectObject[] = [];
-  const untouchedBefore: RectObject[] = [];
-  const untouchedAfter: RectObject[] = [];
+  const moved: SceneObject[] = [];
+  const untouchedBefore: SceneObject[] = [];
+  const untouchedAfter: SceneObject[] = [];
 
   pageScene.objects.forEach((o, i) => {
     if (memberSet.has(o.id)) maxIdx = i;
@@ -551,7 +557,7 @@ export function distributeSelection(
 /** Snapshot selected objects and their relevant groups into a fresh editor-local clipboard copy. */
 export function buildClipboard(pageScene: PageScene, selectedIds: string[]): ClipboardData | null {
   const expanded = new Set(expandSelectionToRoots(pageScene, selectedIds));
-  const objects = pageScene.objects.filter((o) => expanded.has(o.id)).map((o) => ({ ...o }));
+  const objects = pageScene.objects.filter((o) => expanded.has(o.id)).map((o) => cloneSceneObject(o));
   if (!objects.length) return null;
 
   const groupIds = new Set<string>();
@@ -635,8 +641,8 @@ export function pasteClipboard(
 
   if (!chosenShift) return null;
   const [dx, dy] = chosenShift;
-  const pastedObjects: RectObject[] = clipboard.objects.map((o) => ({
-    ...o,
+  const pastedObjects: SceneObject[] = clipboard.objects.map((o) => ({
+    ...cloneSceneObject(o),
     id: makeId(),
     x: o.x + dx,
     y: o.y + dy,
@@ -653,6 +659,48 @@ export function pasteClipboard(
   };
 }
 
-export function objectRotatedAabbForDrag(obj: RectObject): Aabb {
+export function objectRotatedAabbForDrag(obj: SceneObject): Aabb {
   return getRotatedAabb(obj, objectStrokePad(obj));
+}
+
+/** Return display-space start and end endpoints for line and arrow objects. */
+export function getLineEndpoints(box: TransformBox): { start: Point; end: Point } {
+  const center = boxCenter(box);
+  const rad = (box.rotation * Math.PI) / 180;
+  const hw = box.width / 2;
+  const dx = Math.cos(rad) * hw;
+  const dy = Math.sin(rad) * hw;
+  return {
+    start: { x: center.x - dx, y: center.y - dy },
+    end: { x: center.x + dx, y: center.y + dy },
+  };
+}
+
+/** Recompute line/arrow transform box when moving either endpoint to target display coordinates. */
+export function resizeLineEndpoint(
+  box: TransformBox,
+  endpoint: 'start' | 'end',
+  target: Point,
+  minLength = MIN_OBJECT_SIZE,
+): TransformBox {
+  const { start, end } = getLineEndpoints(box);
+  const anchor = endpoint === 'start' ? end : start;
+  const dx = endpoint === 'start' ? anchor.x - target.x : target.x - anchor.x;
+  const dy = endpoint === 'start' ? anchor.y - target.y : target.y - anchor.y;
+  const dist = Math.hypot(dx, dy);
+  const angleRad = dist > 1e-6 ? Math.atan2(dy, dx) : (box.rotation * Math.PI) / 180;
+  const length = Math.max(minLength, dist);
+  const ux = Math.cos(angleRad);
+  const uy = Math.sin(angleRad);
+  const pStart = endpoint === 'start' ? { x: anchor.x - ux * length, y: anchor.y - uy * length } : anchor;
+  const pEnd = endpoint === 'start' ? anchor : { x: anchor.x + ux * length, y: anchor.y + uy * length };
+  const cx = (pStart.x + pEnd.x) / 2;
+  const cy = (pStart.y + pEnd.y) / 2;
+  return {
+    x: cx - length / 2,
+    y: cy - box.height / 2,
+    width: length,
+    height: box.height,
+    rotation: normalizeAngle((angleRad * 180) / Math.PI),
+  };
 }

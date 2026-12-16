@@ -1,6 +1,10 @@
-// Top toolbar for standard reading mode in the PDF viewer.
+// Top document workspace header for the PDF viewer.
+import { useWorkspaceMenu } from '../hooks/useWorkspaceMenu';
+import { useState } from 'react';
 import type { ReactNode, RefObject } from 'react';
 import {
+  ArrowLeft,
+  Download,
   Eye,
   EyeOff,
   FolderOpen,
@@ -9,22 +13,37 @@ import {
   Maximize2,
   Minimize2,
   Minus,
+  Moon,
+  MoreVertical,
+  PenLine,
+  Printer,
   Plus,
+  RotateCcw,
+  RotateCw,
   Search,
   Share2,
-  X,
+  Sun,
 } from 'lucide-react';
 import { getPlatformType } from '../platform';
 import type { PdfDocument } from './renderPage';
+import type { ViewRotation } from './types';
 import ThumbnailPanelIcon from './ThumbnailPanelIcon';
 import ViewerPageNavigation from './ViewerPageNavigation';
 
 interface ViewerToolbarProps {
   pdfDoc: PdfDocument | null;
+  fileName?: string;
   isLoading: boolean;
   onOpenClick: () => void;
   onOpenPalette: () => void;
   onCloseDocument: () => void;
+  onSaveCopy?: () => void;
+  onEditPdf?: () => void;
+  viewRotation?: ViewRotation;
+  onRotateViewCw?: () => void;
+  onRotateViewCcw?: () => void;
+  isDark?: boolean;
+  onToggleTheme?: () => void;
   showThumbnails: boolean;
   usesThumbnailDrawer?: boolean;
   mobileThumbnailsOpen?: boolean;
@@ -47,6 +66,7 @@ interface ViewerToolbarProps {
   onToggleFitOrZoom: () => void;
   isSearchOpen: boolean;
   onToggleSearch: () => void;
+  onPrint?: () => void;
   onSharePdf?: () => void;
   isFullscreen: boolean;
   onToggleFullscreen: () => void;
@@ -58,10 +78,18 @@ interface ViewerToolbarProps {
 
 export default function ViewerToolbar({
   pdfDoc,
+  fileName = '',
   isLoading,
   onOpenClick,
   onOpenPalette,
   onCloseDocument,
+  onSaveCopy,
+  onEditPdf,
+  viewRotation = 0,
+  onRotateViewCw,
+  onRotateViewCcw,
+  isDark = false,
+  onToggleTheme,
   showThumbnails,
   usesThumbnailDrawer = false,
   mobileThumbnailsOpen = false,
@@ -84,6 +112,7 @@ export default function ViewerToolbar({
   onToggleFitOrZoom,
   isSearchOpen,
   onToggleSearch,
+  onPrint,
   onSharePdf,
   isFullscreen,
   onToggleFullscreen,
@@ -92,10 +121,14 @@ export default function ViewerToolbar({
   isDistractionFree,
   onToggleDistractionFree,
 }: ViewerToolbarProps): ReactNode {
+  const [moreOpen, setMoreOpen] = useState(false);
+  const { trigger, menu } = useWorkspaceMenu(moreOpen, setMoreOpen);
+
   const thumbnailsVisible = showThumbnails || mobileThumbnailsOpen;
   const thumbnailsLabel = thumbnailsVisible ? 'Hide page thumbnails' : 'Show page thumbnails';
+  const rotateTitleSuffix = viewRotation ? ` (${viewRotation}°)` : '';
   return (
-    <div className={`vtb${!pdfDoc ? ' vtb-empty' : ''}`}>
+    <div className={`vtb${!pdfDoc ? ' vtb-empty' : ''}`} role="toolbar" aria-label="Document workspace toolbar">
       {!pdfDoc ? (
         <>
           {isLoading ? (
@@ -126,25 +159,13 @@ export default function ViewerToolbar({
         <>
           <button
             type="button"
-            className="ib sm vtb-desktop-toggle"
-            onClick={onOpenClick}
-            aria-label="Open another PDF"
-            title="Open another PDF"
-          >
-            <FolderOpen size={16} strokeWidth={1.8} />
-          </button>
-
-          <button
-            type="button"
             className="ib sm vtb-close-btn"
             onClick={onCloseDocument}
             aria-label="Close PDF"
-            title="Close PDF"
+            title="Back to tools (Close PDF)"
           >
-            <X size={18} strokeWidth={2} />
+            <ArrowLeft size={17} strokeWidth={2} />
           </button>
-
-          <i className="sep vtb-desktop-toggle" />
 
           <button
             type="button"
@@ -156,6 +177,12 @@ export default function ViewerToolbar({
           >
             <ThumbnailPanelIcon size={16} right={usesThumbnailDrawer} />
           </button>
+
+          {fileName && (typeof window === 'undefined' || !window.intab?.setDocumentState) && (
+            <span className="vtb-doc-name" title={fileName}>
+              <bdi>{fileName}</bdi>
+            </span>
+          )}
 
           <i className="sep vtb-desktop-toggle" />
 
@@ -217,6 +244,30 @@ export default function ViewerToolbar({
             <Plus size={16} strokeWidth={1.8} />
           </button>
 
+          {onRotateViewCcw && onRotateViewCw && (
+            <>
+              <i className="sep vtb-wide-only" />
+              <button
+                type="button"
+                className={`ib sm vtb-wide-only${viewRotation ? ' active' : ''}`}
+                onClick={onRotateViewCcw}
+                aria-label="Rotate view counterclockwise"
+                title={`Rotate view counterclockwise (temporary view only)${rotateTitleSuffix}`}
+              >
+                <RotateCcw size={15} strokeWidth={1.8} />
+              </button>
+              <button
+                type="button"
+                className={`ib sm vtb-wide-only${viewRotation ? ' active' : ''}`}
+                onClick={onRotateViewCw}
+                aria-label="Rotate view clockwise"
+                title={`Rotate view clockwise (temporary view only)${rotateTitleSuffix}`}
+              >
+                <RotateCw size={15} strokeWidth={1.8} />
+              </button>
+            </>
+          )}
+
           <i className="sp" />
 
           <button
@@ -232,7 +283,7 @@ export default function ViewerToolbar({
           {onSharePdf && getPlatformType() !== 'electron' && (
             <button
               type="button"
-              className="ib sm"
+              className="ib sm vtb-share"
               onClick={onSharePdf}
               aria-label="Share PDF"
               title="Share PDF"
@@ -240,6 +291,41 @@ export default function ViewerToolbar({
               <Share2 size={16} strokeWidth={1.8} />
             </button>
           )}
+
+          {import.meta.env.DEV && onEditPdf && (
+            <button
+              type="button"
+              className="ib sm vtb-edit-btn"
+              onClick={onEditPdf}
+              aria-label="Edit PDF"
+              title="Open current PDF in Editor"
+            >
+              <PenLine size={15} strokeWidth={1.9} />
+              <span className="vtb-edit-label">Edit PDF</span>
+            </button>
+          )}
+
+          {onSaveCopy && (
+            <button
+              type="button"
+              className="ib sm vtb-wide-only"
+              onClick={onSaveCopy}
+              aria-label="Save a copy"
+              title="Save a copy"
+            >
+              <Download size={16} strokeWidth={1.8} />
+            </button>
+          )}
+
+          <button
+            type="button"
+            className="ib sm vtb-wide-only"
+            onClick={onOpenClick}
+            aria-label="Open another PDF"
+            title="Open another PDF"
+          >
+            <FolderOpen size={16} strokeWidth={1.8} />
+          </button>
 
           <button
             type="button"
@@ -257,7 +343,7 @@ export default function ViewerToolbar({
 
           <button
             type="button"
-            className={`ib sm vtb-desktop-toggle ${autoHideControls ? 'active' : ''}`}
+            className={`ib sm vtb-preference ${autoHideControls ? 'active' : ''}`}
             onClick={onToggleAutoHide}
             aria-label={
               autoHideControls
@@ -275,7 +361,7 @@ export default function ViewerToolbar({
 
           <button
             type="button"
-            className={`ib sm ${isDistractionFree ? 'active' : ''}`}
+            className={`ib sm vtb-preference ${isDistractionFree ? 'active' : ''}`}
             onClick={onToggleDistractionFree}
             aria-label={
               isDistractionFree ? 'Exit distraction-free mode (Esc)' : 'Enter distraction-free mode'
@@ -292,6 +378,156 @@ export default function ViewerToolbar({
               <Lock size={16} strokeWidth={1.8} />
             )}
           </button>
+
+          <button
+            ref={trigger} aria-haspopup="menu"
+            type="button"
+            className={`ib sm vtb-more-trigger ${moreOpen ? 'active' : ''}`}
+            onClick={() => setMoreOpen(v => !v)}
+            aria-label="More document actions"
+            aria-expanded={moreOpen}
+            title="More document actions"
+          >
+            <MoreVertical size={16} strokeWidth={1.8} />
+          </button>
+
+          {moreOpen && (
+            <div
+              ref={menu} aria-label="Document actions"
+              className="vtb-more-menu"
+              role="menu"
+            >
+              {fileName && (
+                <div className="vtb-more-file" title={fileName}>
+                  <bdi>{fileName}</bdi>
+                </div>
+              )}
+              {onRotateViewCcw && onRotateViewCw && (
+                <>
+                  <button className="menu-secondary"
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      onRotateViewCcw();
+                      setMoreOpen(false);
+                    }}
+                  >
+                    <RotateCcw size={15} />
+                    <span>Rotate view left{rotateTitleSuffix}</span>
+                  </button>
+                  <button className="menu-secondary"
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      onRotateViewCw();
+                      setMoreOpen(false);
+                    }}
+                  >
+                    <RotateCw size={15} />
+                    <span>Rotate view right{rotateTitleSuffix}</span>
+                  </button>
+                </>
+              )}
+              <button className="menu-secondary"
+                type="button"
+                role="menuitem"
+                onClick={() => {
+                  setMoreOpen(false);
+                  onOpenClick();
+                }}
+              >
+                <FolderOpen size={15} />
+                <span>Open another PDF</span>
+              </button>
+              {onPrint && (
+                <button type="button" role="menuitem" aria-keyshortcuts="Control+P Meta+P"
+                  title="Print the PDF in its saved orientation (Ctrl+P)"
+                  onClick={() => { setMoreOpen(false); onPrint(); }}>
+                  <Printer size={16} /> Print PDF
+                </button>
+              )}
+              {onSaveCopy && (
+                <button className="menu-secondary"
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    setMoreOpen(false);
+                    onSaveCopy();
+                  }}
+                >
+                  <Download size={15} />
+                  <span>Save a copy</span>
+                </button>
+              )}
+              {import.meta.env.DEV && onEditPdf && (
+                <button className="menu-phone"
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    setMoreOpen(false);
+                    onEditPdf();
+                  }}
+                >
+                  <PenLine size={15} />
+                  <span>Edit PDF</span>
+                </button>
+              )}
+              <button type="button" role="menuitem" className="menu-phone" onClick={() => {
+                setMoreOpen(false);
+                onToggleFitOrZoom();
+              }}>{isFitToWidth ? <Plus size={16} /> : <Minus size={16} />}
+                {isFitToWidth ? 'Zoom to 100%' : 'Fit to width'}
+              </button>
+              {onSharePdf && getPlatformType() !== 'electron' && (
+                <button type="button" role="menuitem" className="menu-share" onClick={() => {
+                  setMoreOpen(false);
+                  onSharePdf();
+                }}><Share2 size={16} /> Share PDF</button>
+              )}
+              <button type="button" role="menuitem" onClick={() => {
+                setMoreOpen(false);
+                onOpenPalette();
+              }}><Search size={16} /> Search tools</button>
+              {onToggleTheme && (
+                <button
+                  type="button"
+                  role="menuitemcheckbox"
+                  aria-checked={isDark}
+                  onClick={() => {
+                    onToggleTheme();
+                    setMoreOpen(false);
+                  }}
+                >
+                  {isDark ? <Sun size={15} /> : <Moon size={15} />}
+                  <span>{isDark ? 'Switch to light theme' : 'Switch to dark theme'}</span>
+                </button>
+              )}
+              <button
+                type="button"
+                role="menuitemcheckbox"
+                aria-checked={autoHideControls}
+                onClick={() => {
+                  onToggleAutoHide();
+                  setMoreOpen(false);
+                }}
+              >
+                {autoHideControls ? <EyeOff size={15} /> : <Eye size={15} />}
+                <span>Auto-hide fullscreen controls</span>
+              </button>
+              <button
+                type="button"
+                role="menuitemcheckbox"
+                aria-checked={isDistractionFree}
+                onClick={() => {
+                  onToggleDistractionFree();
+                  setMoreOpen(false);
+                }}
+              >
+                {isDistractionFree ? <LockOpen size={15} /> : <Lock size={15} />}
+                <span>Distraction-free mode</span>
+              </button>
+            </div>
+          )}
         </>
       )}
     </div>

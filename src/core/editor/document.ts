@@ -1,21 +1,25 @@
+import { editorEligibility, outputLimit, sizeMessage } from './limits'
 import { PDFName, PDFRawStream, PDFRef, type PDFContext, type PDFDocument, type PDFPageLeaf } from 'pdf-lib'
 import { loadEditablePdf } from '../editablePdf'
 import {
-  hasOwnedGs,
+  computePageDigest,
+  hasOwnedResources,
   inspect,
   metadata,
   modified,
   pieces,
-  stripEditorGsFromDict,
-  syncPageExtGState,
+  stripEditorResourcesFromDict,
+  syncPageEditorResources,
   writePagePieceInfo,
 } from './ownership'
 import {
   artwork,
   check,
+  cloneSceneObject,
   fromV1Scene,
   inputLimit,
   opacityGsPrefix,
+  pageFontFaces,
   pageOpacities,
   prefix,
   validateScene,
@@ -24,13 +28,17 @@ import {
   type Scene,
   type V1Scene,
 } from './scene'
+import { fontResourcePrefix } from './textLayout'
 
 const name = PDFName.of
 
-async function read(buffer: Uint8Array) {
-  check(buffer.length && buffer.length <= inputLimit, 'The development editor supports PDFs up to 16 MiB.')
+async function read(buffer: Uint8Array, output = false) {
+  if (output) check(buffer.length <= outputLimit, 'The exported PDF exceeds the output budget. Reduce the edits or split the source PDF.')
+  else check(buffer.length && !editorEligibility(buffer), sizeMessage)
   const doc = await loadEditablePdf(buffer)
-  return { doc, ...(await inspect(doc)) }
+  const inspected = await inspect(doc)
+  if (!output && buffer.length > inputLimit) check(inspected.scene, sizeMessage)
+  return { doc, ...inspected }
 }
 
 type Input = Awaited<ReturnType<typeof read>>
@@ -44,23 +52,7 @@ function normalizeSceneInput(input: Scene | V1Scene): Scene {
         .sort((a, b) => a.page - b.page)
         .map((p) => ({
           page: p.page,
-          objects: p.objects.map((o) => ({
-            id: o.id,
-            type: o.type,
-            x: o.x,
-            y: o.y,
-            width: o.width,
-            height: o.height,
-            rotation: o.rotation,
-            aspectLocked: o.aspectLocked,
-            fillEnabled: o.fillEnabled,
-            fillColor: o.fillColor,
-            strokeEnabled: o.strokeEnabled,
-            strokeColor: o.strokeColor,
-            strokeWidth: o.strokeWidth,
-            opacity: o.opacity,
-            ...(o.groupId !== undefined ? { groupId: o.groupId } : {}),
-          })),
+          objects: p.objects.map((o) => cloneSceneObject(o)),
           groups: (p.groups ?? []).map((g) => ({
             id: g.id,
             ...(g.parentId !== undefined ? { parentId: g.parentId } : {}),
@@ -72,9 +64,14 @@ function normalizeSceneInput(input: Scene | V1Scene): Scene {
   return fromV1Scene(input)
 }
 
-function canonicalResourcesString(ctx: PDFContext, pageNode: PDFPageLeaf, gsPrefix: string): string {
-  const cleaned = stripEditorGsFromDict(ctx, pageNode.Resources(), gsPrefix)
-  return cleaned ? String(cleaned) : 'none'
+function canonicalResourcesString(
+  ctx: PDFContext,
+  pageNode: PDFPageLeaf,
+  gsPrefix: string,
+  fontPrefix: string,
+): string {
+  const cleaned = stripEditorResourcesFromDict(ctx, pageNode.Resources(), gsPrefix, fontPrefix)
+  return cleaned ? cleaned.keys().map(k => String(k) + ':' + String(cleaned.get(k))).sort().join('\n') : 'none'
 }
 
 // Compare every unrelated registered object, including annotation appearances,
@@ -85,6 +82,7 @@ function verifyOriginal(
   touchedPages: Set<number>,
   changed: Set<PDFRef>,
   gsPrefix: string,
+  fontPrefix: string,
 ) {
   for (let i = 0; i < input.info.length; i++) {
     const page = input.doc.getPage(i)
@@ -96,8 +94,8 @@ function verifyOriginal(
         saved.delete(k)
       }
       check(
-        canonicalResourcesString(input.doc.context, page.node, gsPrefix) ===
-          canonicalResourcesString(next.context, next.getPage(i).node, gsPrefix),
+        canonicalResourcesString(input.doc.context, page.node, gsPrefix, fontPrefix) ===
+          canonicalResourcesString(next.context, next.getPage(i).node, gsPrefix, fontPrefix),
       )
     }
     check(String(leaf) === String(saved))
@@ -118,7 +116,7 @@ function verifyOriginal(
   }
 }
 
-async function rewrite(input: Input, request: { scene: Scene | V1Scene; plain: boolean }) {
+async function rewrite(input: Input, request: { scene: Scene | V1Scene; plain: boolean }): Promise<Uint8Array> {
   const { doc, ownedPages, info, scene: existingScene } = input
   const scene = normalizeSceneInput(request.scene)
   const plain = request.plain
@@ -135,6 +133,7 @@ async function rewrite(input: Input, request: { scene: Scene | V1Scene; plain: b
   const changed = new Set<PDFRef>()
 
   const gsPrefix = opacityGsPrefix(scene.id)
+  const fontPrefix = fontResourcePrefix(scene.id)
 
   for (let index = 0; index < info.length; index++) {
     const owned = ownedByPage.get(index)
@@ -144,6 +143,8 @@ async function rewrite(input: Input, request: { scene: Scene | V1Scene; plain: b
     touchedPages.add(index)
     const { g, hash, base } = info[index]
     const node = doc.getPage(index).node
+    const originalResources = canonicalResourcesString(c, node, gsPrefix, fontPrefix)
+    const indirect = ['Font', 'ExtGState'].some(k => node.Resources()?.get(name(k)) instanceof PDFRef)
     let expected = base
 
     if (owned) {
@@ -155,7 +156,7 @@ async function rewrite(input: Input, request: { scene: Scene | V1Scene; plain: b
         !node.has(modified) || plain || !target,
         'Existing private modification dates cannot be replaced.',
       )
-      check(!hasOwnedGs(c, node, gsPrefix), 'Conflicting editor resource key detected.')
+      check(!hasOwnedResources(c, node, gsPrefix, fontPrefix), 'Conflicting editor resource key detected.')
     }
 
     if (target && target.objects.length) {
@@ -166,46 +167,70 @@ async function rewrite(input: Input, request: { scene: Scene | V1Scene; plain: b
       c.assign(begin, c.stream(prefix))
       c.assign(end, c.stream(artwork(g, target.objects, scene.id)))
       expected = [begin, ...base, end]
-      syncPageExtGState(doc, node, gsPrefix, pageOpacities(target.objects))
+      syncPageEditorResources(
+        doc,
+        node,
+        gsPrefix,
+        pageOpacities(target.objects),
+        fontPrefix,
+        pageFontFaces(target.objects),
+      )
       if (!plain) {
+        const pageHash =
+          indirect || (owned && owned.version !== 3)
+            ? (await computePageDigest(doc.getPage(index), base, gsPrefix, fontPrefix)).hash
+            : hash
         const data = owned?.data ?? c.nextRef()
         changed.add(data)
-        c.assign(data, c.stream(await metadata(scene.id, hash, target)))
+        c.assign(data, c.stream(await metadata(scene.id, pageHash, target)))
         writePagePieceInfo(doc, node, { begin, end, data })
       } else if (owned) {
         c.delete(owned.data)
       }
     } else if (owned) {
-      syncPageExtGState(doc, node, gsPrefix, [])
+      syncPageEditorResources(doc, node, gsPrefix, [], fontPrefix, [])
       for (const ref of [owned.begin, owned.end, owned.data]) c.delete(ref)
     }
 
+    check(canonicalResourcesString(c, node, gsPrefix, fontPrefix) === originalResources)
     node.set(PDFName.Contents, c.obj(expected))
   }
 
   const out = await doc.save({ updateFieldAppearances: false })
-  const validated = await read(out)
+  const validated = await read(out, true)
   const expectedScene: Scene | null = !plain && scene.pages.length ? scene : null
   check(JSON.stringify(validated.scene) === JSON.stringify(expectedScene))
   check(
     validated.info.length === info.length &&
       validated.info.every(({ g }, i) => JSON.stringify(g) === JSON.stringify(info[i].g)),
   )
-  verifyOriginal(input, validated.doc, touchedPages, changed, gsPrefix)
+  verifyOriginal(input, validated.doc, touchedPages, changed, gsPrefix, fontPrefix)
   for (const i of touchedPages) {
     check(String(validated.doc.getPage(i).node.Contents()) === String(doc.getPage(i).node.Contents()))
   }
   for (const r of changed) {
     check(String(c.lookup(r)) === String(validated.doc.context.lookup(r)))
   }
+  if (!plain && out.length > inputLimit) {
+    check(expectedScene, sizeMessage)
+    await verifyBackground(validated)
+  }
   return out
+}
+
+async function verifyBackground(input: Input): Promise<Uint8Array> {
+  const background = await rewrite(input, { scene: { id: input.scene!.id, pages: [] }, plain: true })
+  check(background.length <= inputLimit, sizeMessage)
+  return background
 }
 
 export async function openEditor(buffer: Uint8Array): Promise<OpenResult> {
   const input = await read(buffer)
   const scene = input.scene
   const background = scene
-    ? await rewrite(input, { scene: { id: scene.id, pages: [] }, plain: true })
+    ? buffer.length > inputLimit
+      ? await verifyBackground(input)
+      : await rewrite(input, { scene: { id: scene.id, pages: [] }, plain: true })
     : undefined
   const readonlyPages = input.info.flatMap((item, i) => (item.readonly ? [i] : []))
   return {
@@ -217,5 +242,10 @@ export async function openEditor(buffer: Uint8Array): Promise<OpenResult> {
 }
 
 export async function saveEditor(request: EditorRequest | { buffer: Uint8Array; scene: V1Scene; plain: boolean }) {
-  return rewrite(await read(request.buffer), request)
+  const input = await read(request.buffer)
+  if (request.buffer.length > inputLimit) {
+    // Verification consumes its graph. Only over-budget editable inputs require a second graph.
+    await verifyBackground(await read(request.buffer))
+  }
+  return rewrite(input, request)
 }

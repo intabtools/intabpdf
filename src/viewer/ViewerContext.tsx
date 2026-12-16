@@ -3,7 +3,12 @@ import type { ReactNode } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { getPlatformType, platform, type OpenedFile } from '../platform';
 import type { PageSize, PdfDocument } from './renderPage';
-import { ViewerContext, resolveViewerNavigationTarget } from './viewerContextDef';
+import {
+  ViewerContext,
+  resolveViewerNavigationTarget,
+  type ExternalFileGuard,
+} from './viewerContextDef';
+import type { ViewRotation } from './types';
 
 const destroyingDocs = new WeakSet<object>();
 
@@ -26,6 +31,10 @@ export function ViewerProvider({ children }: { children: ReactNode }) {
   const locationRef = useRef(location);
   const navigate = useNavigate();
   const navigateRef = useRef(navigate);
+  const externalFileGuardRef = useRef<ExternalFileGuard | null>(null);
+  const setExternalFileGuard = useCallback((guard: ExternalFileGuard | null) => {
+    externalFileGuardRef.current = guard;
+  }, []);
 
   // Preserved viewer document & reading session state across navigation
   const [activePdfDoc, setActivePdfDoc] = useState<PdfDocument | null>(null);
@@ -36,6 +45,7 @@ export function ViewerProvider({ children }: { children: ReactNode }) {
   const [savedCurrentPage, setSavedCurrentPage] = useState(1);
   const [savedZoom, setSavedZoom] = useState(100);
   const [savedIsFitToWidth, setSavedIsFitToWidth] = useState(true);
+  const [savedViewRotation, setSavedViewRotation] = useState<ViewRotation>(0);
 
   const activePdfDocRef = useRef<PdfDocument | null>(null);
   const activeDocFileRef = useRef<OpenedFile | null>(null);
@@ -89,13 +99,7 @@ export function ViewerProvider({ children }: { children: ReactNode }) {
 
   // Listen to platform file open events (e.g. Electron file associations, Android intent, drag onto dock)
   useEffect(() => {
-    const unsubStart = platform.onFileOpenStart?.(() => {
-      setIsLoading(true);
-      if (getPlatformType() !== 'web') {
-        navigateToViewer(navigateRef.current);
-      }
-    });
-    const unsubOpened = platform.onFileOpened((file) => {
+    const applyOpenedFile = (file: OpenedFile) => {
       const prev = activePdfDocRef.current;
       if (prev) {
         activePdfDocRef.current = null;
@@ -108,13 +112,35 @@ export function ViewerProvider({ children }: { children: ReactNode }) {
       setActivePageSizes([]);
       setSavedAllowCopying(true);
       setSavedCurrentPage(1);
+      setSavedViewRotation(0);
       setIsLoading(true);
       setCurrentFile(file);
       if (getPlatformType() !== 'web') {
         navigateToViewer(navigateRef.current);
       }
+    };
+
+    const unsubStart = platform.onFileOpenStart?.(() => {
+      // Do not hide an unsaved Editor session under PdfLoadingScreen while reading incoming OS files.
+      if (externalFileGuardRef?.current) return;
+      setIsLoading(true);
+      if (getPlatformType() !== 'web') {
+        navigateToViewer(navigateRef.current);
+      }
+    });
+    const unsubOpened = platform.onFileOpened((file) => {
+      const guard = externalFileGuardRef?.current;
+      if (guard) {
+        guard({ file, onProceed: () => applyOpenedFile(file) });
+        return;
+      }
+      applyOpenedFile(file);
     });
     const unsubError = platform.onFileOpenError?.(() => {
+      if (externalFileGuardRef.current) {
+        externalFileGuardRef.current({ onProceed: () => {} });
+        return;
+      }
       setIsLoading(false);
       if (getPlatformType() !== 'web') {
         navigateToViewer(navigateRef.current);
@@ -129,7 +155,7 @@ export function ViewerProvider({ children }: { children: ReactNode }) {
       unsubError?.();
       unsubCancel?.();
     };
-  }, [navigateToViewer]);
+  }, [externalFileGuardRef, navigateToViewer]);
 
   const loadFile = useCallback(
     (file: OpenedFile) => {
@@ -145,6 +171,7 @@ export function ViewerProvider({ children }: { children: ReactNode }) {
       setActivePageSizes([]);
       setSavedAllowCopying(true);
       setSavedCurrentPage(1);
+      setSavedViewRotation(0);
       setIsLoading(true);
       setCurrentFile(file);
       if (getPlatformType() !== 'web') {
@@ -169,13 +196,16 @@ export function ViewerProvider({ children }: { children: ReactNode }) {
       setActiveFileName(file.name);
       setActivePageSizes(pageSizes);
       setSavedAllowCopying(allowCopying);
-      setSavedCurrentPage(1);
+      if (prev !== doc) {
+        setSavedCurrentPage(1);
+        setSavedViewRotation(0);
+      }
     },
     []
   );
 
   const updateReadingState = useCallback(
-    (state: { currentPage?: number; zoom?: number; isFitToWidth?: boolean }) => {
+    (state: { currentPage?: number; zoom?: number; isFitToWidth?: boolean; viewRotation?: ViewRotation }) => {
       if (state.currentPage !== undefined) {
         setSavedCurrentPage(state.currentPage);
       }
@@ -184,6 +214,9 @@ export function ViewerProvider({ children }: { children: ReactNode }) {
       }
       if (state.isFitToWidth !== undefined) {
         setSavedIsFitToWidth(state.isFitToWidth);
+      }
+      if (state.viewRotation !== undefined) {
+        setSavedViewRotation(state.viewRotation);
       }
     },
     []
@@ -205,6 +238,7 @@ export function ViewerProvider({ children }: { children: ReactNode }) {
     setSavedCurrentPage(1);
     setSavedZoom(100);
     setSavedIsFitToWidth(true);
+    setSavedViewRotation(0);
   }, []);
 
   const openPdfPicker = useCallback(
@@ -248,9 +282,11 @@ export function ViewerProvider({ children }: { children: ReactNode }) {
       currentPage: savedCurrentPage,
       zoom: savedZoom,
       isFitToWidth: savedIsFitToWidth,
+      viewRotation: savedViewRotation,
       saveViewerDocument,
       updateReadingState,
       clearDocumentSession,
+      setExternalFileGuard,
     }),
     [
       currentFile,
@@ -265,9 +301,11 @@ export function ViewerProvider({ children }: { children: ReactNode }) {
       savedCurrentPage,
       savedZoom,
       savedIsFitToWidth,
+      savedViewRotation,
       saveViewerDocument,
       updateReadingState,
       clearDocumentSession,
+      setExternalFileGuard,
     ]
   );
 

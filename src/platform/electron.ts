@@ -4,6 +4,9 @@ import type { OpenedFile, PdfExternalLinkResult } from './types';
 declare global {
     interface Window {
         intab?: {
+            previewPrintPdf?(bytes: Uint8Array): Promise<boolean>;
+            setDocumentState?(state: { workspace: 'none' } | { workspace: 'viewer'; name: string } |
+                { workspace: 'editor'; name: string; dirty: boolean }): void;
             hasPendingPdf?(): boolean;
             clearPendingPdf?(): void;
             onOpenPdf(callback: (file: OpenedFile) => void): () => void;

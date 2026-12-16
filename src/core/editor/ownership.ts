@@ -1,3 +1,4 @@
+import { checkBudget, InspectionLimitError, decodedContentLimit, pageLimit, pageLimitMessage } from './limits'
 import {
   PDFArray,
   PDFDict,
@@ -18,9 +19,9 @@ import {
   artwork,
   artworkV1,
   check,
-  inputLimit,
   MAX_SCENE_BYTES,
   opacityGsPrefix,
+  pageFontFaces,
   pageOpacities,
   prefix,
   toDisplay,
@@ -30,11 +31,18 @@ import {
   type Geometry,
   type PageScene,
   type Scene,
+  type SceneObjectType,
   type V1Rectangle,
   type V1Scene,
 } from './scene'
-import { parseSceneMetadata } from './sceneVersion'
+import { CURRENT_SCENE_VERSION, parseSceneMetadata } from './sceneVersion'
 import { checkBalance, decode, digest } from './streams'
+import {
+  FONT_FACE_META,
+  fontResourcePrefix,
+  matchesFontPrefix,
+  type FontFaceCode,
+} from './textLayout'
 
 const name = PDFName.of
 export const pieces = name('PieceInfo')
@@ -50,7 +58,7 @@ export type OwnedPage = {
   end: PDFRef
   data: PDFRef
   pageScene: PageScene
-  version: 1 | 2
+  version: 1 | 2 | 3
 }
 
 function exact(value: unknown, keys: string[]): asserts value is PDFDict {
@@ -72,7 +80,7 @@ export function references(doc: PDFDocument) {
   const counts = new Map<PDFRef, number>()
   let remaining = 200000
   function visit(item: PDFObject, depth: number) {
-    check(--remaining >= 0 && depth < 64, 'This PDF exceeds the supported object structure limit.')
+    checkBudget(--remaining >= 0 && depth < 64, 'This PDF exceeds the supported object structure limit.')
     if (item instanceof PDFRef) {
       counts.set(item, (counts.get(item) ?? 0) + 1)
       return
@@ -100,7 +108,7 @@ export function references(doc: PDFDocument) {
           h.asNumber() > 0,
         'Invalid source image dimensions.',
       )
-      check(w.asNumber() * h.asNumber() <= 25000000, 'Source image exceeds the decode limit.')
+      checkBudget(w.asNumber() * h.asNumber() <= 25000000, 'Source image exceeds the decode limit.')
     }
     for (const [, child] of dict.entries()) visit(child, depth + 1)
   }
@@ -112,7 +120,12 @@ export function references(doc: PDFDocument) {
 // Canonical traversal ignores PDF object numbers, resolves inherited page
 // /Resources, and omits only this editing session's /ExtGState keys so
 // foreign/earlier plain-export ExtGStates and inherited resources stay intact.
-async function resourceHash(page: PDFPage, ownedGsPrefix?: string) {
+async function resourceHash(
+  page: PDFPage,
+  ownedGsPrefix?: string,
+  ownedFontPrefix?: string,
+  includeEmptySubdicts: boolean | 'phase3' = false,
+) {
   const refs = new Map<PDFRef, number>()
   let left = 50000
   async function walk(
@@ -120,14 +133,15 @@ async function resourceHash(page: PDFPage, ownedGsPrefix?: string) {
     depth: number,
     inResources = false,
     inExtGState = false,
+    inFont = false,
   ): Promise<unknown> {
-    check(depth < 48 && --left >= 0)
+    checkBudget(depth < 48 && --left >= 0, 'This PDF exceeds the editor resource traversal limit.')
     if (obj instanceof PDFRef) {
       if (refs.has(obj)) return ['ref', refs.get(obj)]
       refs.set(obj, refs.size)
       const resolved = page.doc.context.lookup(obj)
       check(resolved)
-      return ['def', await walk(resolved, depth + 1, inResources, inExtGState)]
+      return ['def', await walk(resolved, depth + 1, inResources, inExtGState, inFont)]
     }
     if (obj instanceof PDFRawStream) {
       return [await digest(obj.contents), await walk(obj.dict, depth + 1)]
@@ -138,18 +152,28 @@ async function resourceHash(page: PDFPage, ownedGsPrefix?: string) {
       for (const k of sortedKeys) {
         const keyName = k.decodeText()
         if (inExtGState && matchesGsPrefix(keyName, ownedGsPrefix)) continue
-        if (inResources && keyName === 'ExtGState') {
-          const gsObj = page.doc.context.lookup(obj.get(k))
-          if (gsObj instanceof PDFDict) {
-            const nonEditorKeys = gsObj
-              .keys()
-              .filter((gk) => !matchesGsPrefix(gk.decodeText(), ownedGsPrefix))
+        if (inFont && matchesFontPrefix(keyName, ownedFontPrefix)) continue
+        // Phase 3 included empty Font dictionaries but omitted empty ExtGState.
+        if (includeEmptySubdicts !== true && inResources &&
+            (keyName === 'ExtGState' || (!includeEmptySubdicts && keyName === 'Font'))) {
+          const subDict = page.doc.context.lookup(obj.get(k))
+          if (subDict instanceof PDFDict) {
+            const matcher = keyName === 'ExtGState'
+              ? (subKey: string) => matchesGsPrefix(subKey, ownedGsPrefix)
+              : (subKey: string) => matchesFontPrefix(subKey, ownedFontPrefix)
+            const nonEditorKeys = subDict.keys().filter((sk) => !matcher(sk.decodeText()))
             if (nonEditorKeys.length === 0) continue
           }
         }
         entries.push([
           String(k),
-          await walk(obj.get(k), depth + 1, false, inResources && keyName === 'ExtGState'),
+          await walk(
+            obj.get(k),
+            depth + 1,
+            false,
+            inResources && keyName === 'ExtGState',
+            inResources && keyName === 'Font',
+          ),
         ])
       }
       return entries
@@ -163,11 +187,11 @@ async function resourceHash(page: PDFPage, ownedGsPrefix?: string) {
   }
   const resolved = page.node.Resources()
   if (resolved instanceof PDFDict) {
-    const walked = (await walk(resolved, 0, true, false)) as [string, unknown][]
+    const walked = (await walk(resolved, 0, true, false, false)) as [string, unknown][]
     if (walked.length === 0) return digest(JSON.stringify(String(undefined)))
     return digest(JSON.stringify(walked))
   }
-  return digest(JSON.stringify(await walk(resolved, 0, true, false)))
+  return digest(JSON.stringify(await walk(resolved, 0, true, false, false)))
 }
 
 function safeInspectPage(page: PDFPage) {
@@ -265,14 +289,54 @@ function verifyOwnedExtGState(page: PDFPage, gsPrefix: string, expectedMillis: n
   }
 }
 
+function verifyOwnedFonts(page: PDFPage, fontPrefix: string, expectedFaces: FontFaceCode[]) {
+  const res = page.node.Resources()
+  const fontDict = res instanceof PDFDict ? res.lookup(name('Font')) : undefined
+  if (!expectedFaces.length) {
+    if (fontDict instanceof PDFDict) {
+      check(!fontDict.keys().some((k) => matchesFontPrefix(k.decodeText(), fontPrefix)), unsupported)
+    }
+    return
+  }
+  check(fontDict instanceof PDFDict, unsupported)
+  const presentKeys = fontDict
+    .keys()
+    .map((k) => k.decodeText())
+    .filter((k) => matchesFontPrefix(k, fontPrefix))
+    .sort()
+  const expectedKeys = expectedFaces.map((f) => `${fontPrefix}${f}`).sort()
+  check(
+    presentKeys.length === expectedKeys.length &&
+      presentKeys.every((k, i) => k === expectedKeys[i]),
+    unsupported,
+  )
+  for (const face of expectedFaces) {
+    const rawEntry = fontDict.lookup(name(`${fontPrefix}${face}`))
+    check(rawEntry instanceof PDFDict, unsupported)
+    exact(rawEntry, ['Type', 'Subtype', 'BaseFont', 'Encoding'])
+    check(
+      rawEntry.get(name('Type')) === name('Font') &&
+        rawEntry.get(name('Subtype')) === name('Type1') &&
+        rawEntry.get(name('BaseFont')) === name(FONT_FACE_META[face].baseFont) &&
+        rawEntry.get(name('Encoding')) === name('WinAnsiEncoding'),
+      unsupported,
+    )
+  }
+}
+
 export async function metadataV1(id: string, base: string, objects: V1Rectangle[]) {
   const body = { version: 1, id, base, objects }
   return JSON.stringify({ ...body, checksum: await digest(JSON.stringify(body)) })
 }
 
-export async function metadata(sceneId: string, base: string, pageScene: PageScene) {
+export async function metadata(
+  sceneId: string,
+  base: string,
+  pageScene: PageScene,
+  version: 2 | 3 = CURRENT_SCENE_VERSION,
+) {
   const body = {
-    version: 2,
+    version,
     id: sceneId,
     base,
     objects: pageScene.objects,
@@ -282,7 +346,7 @@ export async function metadata(sceneId: string, base: string, pageScene: PageSce
 }
 
 export async function inspect(doc: PDFDocument) {
-  check(doc.getPageCount() <= 50, 'The development editor supports up to 50 pages.')
+  checkBudget(doc.getPageCount() <= pageLimit, pageLimitMessage(doc.getPageCount()))
   check(!doc.catalog.has(name('Perms')), 'Certified PDFs cannot be edited.')
   const counts = references(doc)
   // pdf-lib also writes unreachable objects. Never copy a stranded scene into
@@ -290,15 +354,15 @@ export async function inspect(doc: PDFDocument) {
   let orphanBudget = 1024 * 1024
   for (const [ref, value] of doc.context.enumerateIndirectObjects()) {
     if (counts.has(ref) || !(value instanceof PDFRawStream)) continue
-    if (!value.dict.keys().every((k) => k === PDFName.Length || k === name('Filter'))) continue
-    const large = value.contents.length > 4096
-    const cap = large ? Math.min(128, orphanBudget) : Math.min(4096, orphanBudget)
-    check(cap > 0, unsupported)
-    const bytes = await decode(value, cap, large)
+    const cap = Math.min(128, orphanBudget)
+    checkBudget(cap >= 20, 'This PDF exceeds the editor orphan inspection limit.')
+    const bytes = await decode(value, cap, true)
     orphanBudget -= bytes.length
     const prefixStr = new TextDecoder().decode(bytes)
     check(
-      !prefixStr.startsWith('{"version":1,"id":"') && !prefixStr.startsWith('{"version":2,"id":"'),
+      !prefixStr.startsWith('{"version":1,"id":"') &&
+        !prefixStr.startsWith('{"version":2,"id":"') &&
+        !prefixStr.startsWith('{"version":3,"id":"'),
       unsupported,
     )
   }
@@ -308,12 +372,13 @@ export async function inspect(doc: PDFDocument) {
   inspectForm(doc, false, false)
 
   const pages = doc.getPages()
-  check(new Set(pages.map((p) => p.ref)).size === pages.length)
+  check(new Set(pages.map((p) => p.ref)).size === pages.length, 'This PDF contains duplicate page references.')
 
   const ownedPages: OwnedPage[] = []
   let sceneId: string | null = null
+  let docVersion: 1 | 2 | 3 | null = null
   const seenEntityIds = new Set<string>()
-  let budget = inputLimit
+  let budget = decodedContentLimit
   const info: { g: Geometry; hash: string; base: PDFRef[]; readonly: boolean }[] = []
 
   for (const [index, page] of pages.entries()) {
@@ -327,7 +392,11 @@ export async function inspect(doc: PDFDocument) {
         : contents
           ? [node.get(PDFName.Contents)]
           : []
-    check(refs.length <= 512 && refs.every((r) => r instanceof PDFRef))
+    checkBudget(refs.length <= 512, 'This page exceeds the editor content stream limit.')
+    check(
+      refs.every((r) => r instanceof PDFRef),
+      'This PDF uses an unsupported page content structure.',
+    )
     let base = refs as PDFRef[]
     let record: { begin: PDFRef; end: PDFRef; data: PDFRef } | undefined
 
@@ -379,7 +448,7 @@ export async function inspect(doc: PDFDocument) {
         try {
           return text.decode(await decode(doc.context.lookup(r), limit))
         } catch (err) {
-          if (err instanceof Error && err.message === 'PDF stream is too large for editing.') throw err
+          if (err instanceof InspectionLimitError) throw err
           throw new Error(unsupported, { cause: err })
         }
       }
@@ -387,34 +456,57 @@ export async function inspect(doc: PDFDocument) {
       const parsedMeta = parseSceneMetadata(raw, index)
 
       if (parsedMeta.version === 1) {
-        const hash = await digest(
+        const normalizedHash = await digest(
           JSON.stringify([media, g.crop, g.rotation, g.unit, hashes, await resourceHash(page)]),
         )
-        check(ownedPages.length === 0, 'Mixed editor data versions are unsupported.')
+        check(ownedPages.length === 0 && docVersion === null, 'Mixed editor data versions are unsupported.')
         const v1: V1Scene = {
           page: index,
           id: parsedMeta.id,
           objects: parsedMeta.v1Objects,
         }
         validateV1Scene(v1, g)
+        let hash = normalizedHash
+        let metaMatches = raw === (await metadataV1(v1.id, normalizedHash, v1.objects))
+        if (!metaMatches) {
+          // Genuine Phase 1 v1 PDFs hashed empty ExtGState/Font sub-dictionaries verbatim.
+          const legacyHash = await digest(
+            JSON.stringify([
+              media,
+              g.crop,
+              g.rotation,
+              g.unit,
+              hashes,
+              await resourceHash(page, undefined, undefined, true),
+            ]),
+          )
+          if (legacyHash !== normalizedHash && raw === (await metadataV1(v1.id, legacyHash, v1.objects))) {
+            hash = legacyHash
+            metaMatches = true
+          }
+        }
         check(
           v1.objects.length &&
-            raw === (await metadataV1(v1.id, hash, v1.objects)) &&
+            metaMatches &&
             (await readStream(record.begin, 16)) === prefix &&
             (await readStream(record.end, MAX_SCENE_BYTES)) === artworkV1(g, v1.objects),
           unsupported,
         )
         sceneId = v1.id
+        docVersion = 1
         for (const o of parsedMeta.pageScene.objects) seenEntityIds.add(o.id)
         ownedPages.push({ ...record, page: index, pageScene: parsedMeta.pageScene, version: 1 })
         info.push({ g, hash, base, readonly: false })
       } else {
         check(validId(parsedMeta.id), unsupported)
+        if (docVersion === null) docVersion = parsedMeta.version
+        else check(docVersion === parsedMeta.version, 'Mixed editor data versions are unsupported.')
         if (sceneId === null) sceneId = parsedMeta.id
         else check(sceneId === parsedMeta.id, unsupported)
         if (!seenEntityIds.has(sceneId)) seenEntityIds.add(sceneId)
 
         const gsPrefix = opacityGsPrefix(sceneId)
+        const fontPrefix = parsedMeta.version === 3 ? fontResourcePrefix(sceneId) : undefined
         const hash = await digest(
           JSON.stringify([
             media,
@@ -422,20 +514,25 @@ export async function inspect(doc: PDFDocument) {
             g.rotation,
             g.unit,
             hashes,
-            await resourceHash(page, gsPrefix),
+            await resourceHash(page, gsPrefix, fontPrefix, parsedMeta.version === 2 ? 'phase3' : false),
           ]),
         )
         const pageScene = parsedMeta.pageScene
-        validatePageScene(pageScene, g, seenEntityIds, true)
+        const allowedTypes: ReadonlySet<SceneObjectType> | undefined =
+          parsedMeta.version === 2 ? new Set(['rect']) : undefined
+        validatePageScene(pageScene, g, seenEntityIds, true, allowedTypes)
         verifyOwnedExtGState(page, gsPrefix, pageOpacities(pageScene.objects))
+        if (fontPrefix) {
+          verifyOwnedFonts(page, fontPrefix, pageFontFaces(pageScene.objects))
+        }
         check(
-          raw === (await metadata(sceneId, hash, pageScene)) &&
+          raw === (await metadata(sceneId, hash, pageScene, parsedMeta.version)) &&
             (await readStream(record.begin, 16)) === prefix &&
             (await readStream(record.end, MAX_SCENE_BYTES)) ===
               artwork(g, pageScene.objects, sceneId),
           unsupported,
         )
-        ownedPages.push({ ...record, page: index, pageScene, version: 2 })
+        ownedPages.push({ ...record, page: index, pageScene, version: parsedMeta.version })
         info.push({ g, hash, base, readonly: false })
       }
     } else {
@@ -465,25 +562,29 @@ export function documentHasAnyEditorData(doc: PDFDocument): boolean {
   return doc.getPages().some((page) => hasOwnedPieceInfo(page.node))
 }
 
-/** Remove all ExtGState resource entries belonging to an editor session prefix. */
-export function stripEditorGsFromDict(
+/** Remove all ExtGState and Font resource entries belonging to an editor session prefix. */
+export function stripEditorResourcesFromDict(
   ctx: PDFContext,
   rawDict: PDFObject | undefined,
   gsPrefix: string,
+  fontPrefix?: string,
 ): PDFDict | undefined {
   const dict = ctx.lookup(rawDict)
   if (!(dict instanceof PDFDict)) return undefined
   const out = PDFDict.withContext(ctx)
   for (const k of dict.keys()) {
     const keyText = k.decodeText()
-    if (keyText === 'ExtGState') {
-      const gs = ctx.lookup(dict.get(k))
-      if (gs instanceof PDFDict) {
-        const cleanGs = PDFDict.withContext(ctx)
-        for (const gk of gs.keys()) {
-          if (!matchesGsPrefix(gk.decodeText(), gsPrefix)) cleanGs.set(gk, gs.get(gk)!)
+    if (keyText === 'ExtGState' || (fontPrefix && keyText === 'Font')) {
+      const sub = ctx.lookup(dict.get(k))
+      if (sub instanceof PDFDict) {
+        const cleanSub = PDFDict.withContext(ctx)
+        const matcher = keyText === 'ExtGState'
+          ? (subKey: string) => matchesGsPrefix(subKey, gsPrefix)
+          : (subKey: string) => matchesFontPrefix(subKey, fontPrefix)
+        for (const sk of sub.keys()) {
+          if (!matcher(sk.decodeText())) cleanSub.set(sk, sub.get(sk)!)
         }
-        if (cleanGs.keys().length > 0) out.set(k, cleanGs)
+        if (cleanSub.keys().length > 0) out.set(k, cleanSub)
       }
     } else {
       out.set(k, dict.get(k)!)
@@ -492,26 +593,61 @@ export function stripEditorGsFromDict(
   return out.keys().length > 0 ? out : undefined
 }
 
-/** Check whether a page's effective Resources contain any ExtGState owned by gsPrefix. */
-export function hasOwnedGs(ctx: PDFContext, pageNode: PDFPageLeaf, gsPrefix: string): boolean {
+/** Check whether a page's effective Resources contain any ExtGState or Font owned by this session. */
+export function hasOwnedResources(
+  ctx: PDFContext,
+  pageNode: PDFPageLeaf,
+  gsPrefix: string,
+  fontPrefix?: string,
+): boolean {
   const res = pageNode.Resources()
   if (!(res instanceof PDFDict)) return false
   const gs = ctx.lookup(res.get(name('ExtGState')))
-  if (!(gs instanceof PDFDict)) return false
-  return gs.keys().some((k) => matchesGsPrefix(k.decodeText(), gsPrefix))
+  if (gs instanceof PDFDict && gs.keys().some((k) => matchesGsPrefix(k.decodeText(), gsPrefix))) {
+    return true
+  }
+  if (fontPrefix) {
+    const fonts = ctx.lookup(res.get(name('Font')))
+    if (fonts instanceof PDFDict && fonts.keys().some((k) => matchesFontPrefix(k.decodeText(), fontPrefix))) {
+      return true
+    }
+  }
+  return false
 }
 
-/** Synchronize page ExtGState entries for the active session prefix without touching foreign keys. */
-export function syncPageExtGState(
+function buildFilteredSubDict(
+  ctx: PDFContext,
+  existingRes: PDFObject | undefined,
+  category: string,
+  isOwnedKey: (k: string) => boolean,
+): PDFDict {
+  const nextSub = PDFDict.withContext(ctx)
+  const existingSub =
+    existingRes instanceof PDFDict ? ctx.lookup(existingRes.get(name(category))) : undefined
+  if (existingSub instanceof PDFDict) {
+    for (const sk of existingSub.keys()) {
+      if (!isOwnedKey(sk.decodeText())) nextSub.set(sk, existingSub.get(sk)!)
+    }
+  }
+  return nextSub
+}
+
+/**
+ * Synchronize page ExtGState and standard Type1 Font resources for the active session prefixes
+ * without mutating foreign entries or inherited ancestor resources.
+ */
+export function syncPageEditorResources(
   doc: PDFDocument,
   pageNode: PDFPageLeaf,
   gsPrefix: string,
   opacities: number[],
+  fontPrefix?: string,
+  fontFaces: FontFaceCode[] = [],
 ): void {
   const ctx = doc.context
-  if (!opacities.length) {
-    if (!hasOwnedGs(ctx, pageNode, gsPrefix)) return
-    const cleaned = stripEditorGsFromDict(ctx, pageNode.Resources(), gsPrefix)
+  if (!opacities.length && !fontFaces.length) {
+    if (!hasOwnedResources(ctx, pageNode, gsPrefix, fontPrefix)) return
+    const cleaned = stripEditorResourcesFromDict(ctx, pageNode.Resources(), gsPrefix, fontPrefix)
     if (cleaned) pageNode.set(name('Resources'), cleaned)
     else pageNode.delete(name('Resources'))
     return
@@ -521,28 +657,52 @@ export function syncPageExtGState(
   const existingRes = pageNode.Resources()
   if (existingRes instanceof PDFDict) {
     for (const k of existingRes.keys()) {
-      if (k.decodeText() !== 'ExtGState') nextRes.set(k, existingRes.get(k)!)
+      const textKey = k.decodeText()
+      if (textKey !== 'ExtGState' && textKey !== 'Font') {
+        nextRes.set(k, existingRes.get(k)!)
+      }
     }
   }
 
-  const nextGs = PDFDict.withContext(ctx)
-  const existingGs =
-    existingRes instanceof PDFDict ? ctx.lookup(existingRes.get(name('ExtGState'))) : undefined
-  if (existingGs instanceof PDFDict) {
-    for (const gk of existingGs.keys()) {
-      if (!matchesGsPrefix(gk.decodeText(), gsPrefix)) nextGs.set(gk, existingGs.get(gk)!)
-    }
-  }
-
+  const nextGs = buildFilteredSubDict(ctx, existingRes, 'ExtGState', (k) => matchesGsPrefix(k, gsPrefix))
   for (const milli of opacities) {
     const alpha = milli / 1000
-    nextGs.set(
-      name(`${gsPrefix}${milli}`),
-      ctx.obj({ Type: name('ExtGState'), ca: alpha, CA: alpha }),
-    )
+    nextGs.set(name(`${gsPrefix}${milli}`), ctx.obj({ Type: name('ExtGState'), ca: alpha, CA: alpha }))
   }
-  nextRes.set(name('ExtGState'), nextGs)
-  pageNode.set(name('Resources'), nextRes)
+  function install(category: string, filtered: PDFDict, adding: boolean) {
+    const k = name(category)
+    const original = existingRes?.get(k)
+    const resolved = ctx.lookup(original)
+    check(!original || resolved instanceof PDFDict, 'Unsupported page resource dictionary.')
+    if (!adding && original && resolved instanceof PDFDict && resolved.keys().length === filtered.keys().length) {
+      nextRes.set(k, original)
+    } else if (filtered.keys().length) nextRes.set(k, filtered)
+  }
+  install('ExtGState', nextGs, opacities.length > 0)
+
+  const nextFonts = buildFilteredSubDict(
+    ctx,
+    existingRes,
+    'Font',
+    (k) => matchesFontPrefix(k, fontPrefix),
+  )
+  if (fontPrefix) {
+    for (const face of fontFaces) {
+      nextFonts.set(
+        name(`${fontPrefix}${face}`),
+        ctx.obj({
+          Type: name('Font'),
+          Subtype: name('Type1'),
+          BaseFont: name(FONT_FACE_META[face].baseFont),
+          Encoding: name('WinAnsiEncoding'),
+        }),
+      )
+    }
+  }
+  install('Font', nextFonts, fontFaces.length > 0)
+
+  if (nextRes.keys().length > 0) pageNode.set(name('Resources'), nextRes)
+  else pageNode.delete(name('Resources'))
 }
 
 /** Recompute the canonical base+resource digest for a verified page without altering stream wrappers. */
@@ -550,16 +710,18 @@ export async function computePageDigest(
   page: PDFPage,
   baseRefs: PDFRef[],
   gsPrefix?: string,
+  fontPrefix?: string,
+  includeEmptySubdicts: boolean | 'phase3' = false,
 ): Promise<{ g: Geometry; hash: string }> {
   const { g, media } = geometry(page)
   const hashes: string[] = []
-  let budget = inputLimit
+  let budget = decodedContentLimit
   for (const ref of baseRefs) {
     const bytes = await decode(page.doc.context.lookup(ref), Math.min(budget, 4 * 1024 * 1024))
     budget -= bytes.length
     hashes.push(await digest(bytes))
   }
-  const resHash = await resourceHash(page, gsPrefix)
+  const resHash = await resourceHash(page, gsPrefix, fontPrefix, includeEmptySubdicts)
   const hash = await digest(JSON.stringify([media, g.crop, g.rotation, g.unit, hashes, resHash]))
   return { g, hash }
 }

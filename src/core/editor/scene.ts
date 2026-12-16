@@ -8,21 +8,43 @@ import {
   type Aabb,
   type TransformBox,
 } from './geometry'
+import { freehandCenterCubicPath, MAX_POINTS_PER_STROKE } from './ink'
+import {
+  findUnsupportedTextChars,
+  fontResourceName,
+  layoutTextBox,
+  MAX_FONT_SIZE,
+  MAX_LINE_HEIGHT,
+  MAX_TEXT_LENGTH,
+  MIN_FONT_SIZE,
+  MIN_LINE_HEIGHT,
+  normalizeTextContent,
+  STANDARD_FONT_FAMILIES,
+  TEXT_ALIGNS,
+  type FontFaceCode,
+  type StandardFontFamily,
+  type TextAlign,
+} from './textLayout'
 
-export const inputLimit = 16 * 1024 * 1024
+export { inputLimit, MAX_SCENE_BYTES } from './limits'
 export const width = 48
 export const height = 28
 export const colors = { blue: '#2556cb', orange: '#dc5323' }
 export const MAX_OBJECTS_PER_PAGE = 64
 export const MAX_GROUPS_PER_PAGE = 32
-export const MAX_SCENE_BYTES = 512 * 1024
+export const ELLIPSE_KAPPA = 0.5522847498
 
 export type Point = { x: number; y: number }
 export type V1Rectangle = Point & { id: string; fill: keyof typeof colors }
 export type V1Scene = { page: number; id: string; objects: V1Rectangle[] }
 
-export type RectObject = TransformBox & {
+type SceneObjectBase = TransformBox & {
   id: string
+  opacity: number
+  groupId?: string
+}
+
+export type RectObject = SceneObjectBase & {
   type: 'rect'
   aspectLocked: boolean
   fillEnabled: boolean
@@ -30,9 +52,65 @@ export type RectObject = TransformBox & {
   strokeEnabled: boolean
   strokeColor: string
   strokeWidth: number
-  opacity: number
-  groupId?: string
 }
+
+export type EllipseObject = SceneObjectBase & {
+  type: 'ellipse'
+  aspectLocked: boolean
+  fillEnabled: boolean
+  fillColor: string
+  strokeEnabled: boolean
+  strokeColor: string
+  strokeWidth: number
+}
+
+export type LineObject = SceneObjectBase & {
+  type: 'line'
+  aspectLocked: boolean
+  strokeColor: string
+  strokeWidth: number
+}
+
+export type ArrowObject = SceneObjectBase & {
+  type: 'arrow'
+  aspectLocked: boolean
+  strokeColor: string
+  strokeWidth: number
+  headStart: boolean
+  headEnd: boolean
+}
+
+export type FreehandObject = SceneObjectBase & {
+  type: 'freehand'
+  aspectLocked: boolean
+  strokeColor: string
+  strokeWidth: number
+  points: number[]
+}
+
+export type TextObject = SceneObjectBase & {
+  type: 'text'
+  text: string
+  fontFamily: StandardFontFamily
+  fontSize: number
+  color: string
+  bold: boolean
+  italic: boolean
+  underline: boolean
+  strikeThrough: boolean
+  align: TextAlign
+  lineHeight: number
+}
+
+export type SceneObject =
+  | RectObject
+  | EllipseObject
+  | LineObject
+  | ArrowObject
+  | FreehandObject
+  | TextObject
+
+export type SceneObjectType = SceneObject['type']
 
 export type GroupRecord = {
   id: string
@@ -42,7 +120,7 @@ export type GroupRecord = {
 
 export type PageScene = {
   page: number
-  objects: RectObject[]
+  objects: SceneObject[]
   groups: GroupRecord[]
 }
 
@@ -101,6 +179,131 @@ export function createRect(id: string, x: number, y: number, fillColor = colors.
   }
 }
 
+export function createEllipse(id: string, x: number, y: number, fillColor = colors.blue): EllipseObject {
+  return {
+    id,
+    type: 'ellipse',
+    x,
+    y,
+    width: 64,
+    height: 44,
+    rotation: 0,
+    aspectLocked: false,
+    fillEnabled: true,
+    fillColor,
+    strokeEnabled: false,
+    strokeColor: '#172554',
+    strokeWidth: 2,
+    opacity: 1,
+  }
+}
+
+export function createLine(
+  id: string,
+  x: number,
+  y: number,
+  strokeColor = colors.blue,
+  lineWidth = 96,
+): LineObject {
+  return {
+    id,
+    type: 'line',
+    x,
+    y,
+    width: Math.max(MIN_OBJECT_SIZE, lineWidth),
+    height: 16,
+    rotation: 0,
+    aspectLocked: false,
+    strokeColor,
+    strokeWidth: 2.5,
+    opacity: 1,
+  }
+}
+
+export function createArrow(
+  id: string,
+  x: number,
+  y: number,
+  strokeColor = colors.blue,
+  lineWidth = 104,
+): ArrowObject {
+  return {
+    id,
+    type: 'arrow',
+    x,
+    y,
+    width: Math.max(MIN_OBJECT_SIZE, lineWidth),
+    height: 16,
+    rotation: 0,
+    aspectLocked: false,
+    strokeColor,
+    strokeWidth: 2.5,
+    headStart: false,
+    headEnd: true,
+    opacity: 1,
+  }
+}
+
+export function createFreehand(
+  id: string,
+  box: { x: number; y: number; width: number; height: number; points: number[] },
+  strokeColor = colors.blue,
+  strokeWidth = 2.5,
+  opacity = 1,
+): FreehandObject {
+  return {
+    id,
+    type: 'freehand',
+    x: box.x,
+    y: box.y,
+    width: box.width,
+    height: box.height,
+    rotation: 0,
+    aspectLocked: false,
+    strokeColor,
+    strokeWidth,
+    points: box.points,
+    opacity,
+  }
+}
+
+export function createTextBox(
+  id: string,
+  x: number,
+  y: number,
+  text = 'Text',
+  color = '#111827',
+): TextObject {
+  return {
+    id,
+    type: 'text',
+    x,
+    y,
+    width: 140,
+    height: 36,
+    rotation: 0,
+    text,
+    fontFamily: 'helvetica',
+    fontSize: 14,
+    color,
+    bold: false,
+    italic: false,
+    underline: false,
+    strikeThrough: false,
+    align: 'left',
+    lineHeight: 1.25,
+    opacity: 1,
+  }
+}
+
+export function cloneSceneObject<T extends SceneObject>(obj: T): T {
+  const cloned = { ...obj }
+  if (cloned.type === 'freehand') {
+    cloned.points = cloned.points.slice()
+  }
+  return cloned
+}
+
 export function fromV1Scene(v1: V1Scene): Scene {
   return {
     id: v1.id,
@@ -133,7 +336,7 @@ export function opacityGsName(opacity: number, sceneId?: string): string | null 
   return `${prefixStr}${Math.round(norm * 1000)}`
 }
 
-export function pageOpacities(objects: RectObject[]): number[] {
+export function pageOpacities(objects: SceneObject[]): number[] {
   const set = new Set<number>()
   for (const o of objects) {
     const norm = normalizeOpacity(o.opacity)
@@ -142,15 +345,44 @@ export function pageOpacities(objects: RectObject[]): number[] {
   return [...set].sort((a, b) => a - b)
 }
 
-export function objectStrokePad(obj: Pick<RectObject, 'strokeEnabled' | 'strokeWidth'>): number {
-  return obj.strokeEnabled ? obj.strokeWidth / 2 : 0
+export function pageFontFaces(objects: SceneObject[]): FontFaceCode[] {
+  const set = new Set<FontFaceCode>()
+  for (const o of objects) {
+    if (o.type !== 'text') continue
+    set.add(layoutTextBox(o).face)
+  }
+  return [...set].sort()
 }
 
-export function objectAabb(obj: RectObject): Aabb {
+export function arrowHeadMetrics(strokeWidth: number) {
+  const length = Math.max(8, strokeWidth * 3.2)
+  const halfWidth = Math.max(5, strokeWidth * 1.9)
+  return { length, halfWidth }
+}
+
+export function objectStrokePad(obj: SceneObject): number {
+  switch (obj.type) {
+    case 'rect':
+    case 'ellipse':
+      return obj.strokeEnabled ? obj.strokeWidth / 2 : 0
+    case 'freehand':
+      return obj.strokeWidth / 2
+    case 'line':
+      return obj.strokeWidth / 2
+    case 'arrow': {
+      const { halfWidth } = arrowHeadMetrics(obj.strokeWidth)
+      return Math.max(obj.strokeWidth / 2, Math.max(0, halfWidth - obj.height / 2 + 0.5))
+    }
+    case 'text':
+      return 0
+  }
+}
+
+export function objectAabb(obj: SceneObject): Aabb {
   return getRotatedAabb(obj, objectStrokePad(obj))
 }
 
-export function fits(g: Geometry, item: Point | RectObject): boolean {
+export function fits(g: Geometry, item: Point | SceneObject): boolean {
   if ('width' in item) {
     return fitsBox(g, item, objectStrokePad(item))
   }
@@ -168,28 +400,23 @@ export function validateV1Scene(scene: V1Scene, g: Geometry) {
   }
 }
 
-const RECT_REQUIRED_KEYS = [
-  'aspectLocked',
-  'fillColor',
-  'fillEnabled',
-  'height',
-  'id',
-  'opacity',
-  'rotation',
-  'strokeColor',
-  'strokeEnabled',
-  'strokeWidth',
-  'type',
-  'width',
-  'x',
-  'y',
-]
+const CLOSED_SHAPE_KEYS =
+  'aspectLocked,fillColor,fillEnabled,height,id,opacity,rotation,strokeColor,strokeEnabled,strokeWidth,type,width,x,y'
+const LINE_KEYS =
+  'aspectLocked,height,id,opacity,rotation,strokeColor,strokeWidth,type,width,x,y'
+const ARROW_KEYS =
+  'aspectLocked,headEnd,headStart,height,id,opacity,rotation,strokeColor,strokeWidth,type,width,x,y'
+const FREEHAND_KEYS =
+  'aspectLocked,height,id,opacity,points,rotation,strokeColor,strokeWidth,type,width,x,y'
+const TEXT_KEYS =
+  'align,bold,color,fontFamily,fontSize,height,id,italic,lineHeight,opacity,rotation,strikeThrough,text,type,underline,width,x,y'
 
 export function validatePageScene(
   pageScene: PageScene,
   g: Geometry,
   seenIds: Set<string>,
   requireNonEmptyObjects = false,
+  allowedTypes?: ReadonlySet<SceneObjectType>,
 ) {
   check(Number.isInteger(pageScene.page) && pageScene.page >= 0)
   check(Array.isArray(pageScene.objects) && pageScene.objects.length <= MAX_OBJECTS_PER_PAGE)
@@ -225,12 +452,17 @@ export function validatePageScene(
   }
 
   for (const item of pageScene.objects) {
-    const keys = Object.keys(item).filter((k) => item[k as keyof RectObject] !== undefined).sort()
-    const withoutGroup = keys.filter((k) => k !== 'groupId')
-    check(withoutGroup.join() === RECT_REQUIRED_KEYS.join())
+    check(item && typeof item === 'object' && !Array.isArray(item))
+    const rawRec = item as unknown as Record<string, unknown>
+    const keys = Object.keys(rawRec)
+      .filter((k) => rawRec[k] !== undefined)
+      .sort()
+    const withoutGroup = keys.filter((k) => k !== 'groupId').join()
+
     check(validId(item.id) && !seenIds.has(item.id))
     seenIds.add(item.id)
-    check(item.type === 'rect')
+    check(!allowedTypes || allowedTypes.has(item.type))
+
     check(
       Number.isFinite(item.x) &&
         Number.isFinite(item.y) &&
@@ -241,21 +473,94 @@ export function validatePageScene(
         item.height >= MIN_OBJECT_SIZE - 1e-6 &&
         Math.abs(normalizeAngle(item.rotation) - item.rotation) < 1e-6,
     )
-    check(typeof item.aspectLocked === 'boolean')
-    check(typeof item.fillEnabled === 'boolean' && validHexColor(item.fillColor))
-    check(typeof item.strokeEnabled === 'boolean' && validHexColor(item.strokeColor))
-    check(
-      Number.isFinite(item.strokeWidth) &&
-        item.strokeWidth >= 0.5 - 1e-6 &&
-        item.strokeWidth <= MAX_STROKE_WIDTH + 1e-6,
-    )
     check(
       Number.isFinite(item.opacity) &&
         item.opacity >= MIN_OPACITY - 1e-6 &&
         item.opacity <= 1 &&
         Math.abs(normalizeOpacity(item.opacity) - item.opacity) < 1e-6,
     )
-    check(item.fillEnabled || item.strokeEnabled, 'Objects must keep fill or stroke enabled.')
+
+    if (item.type === 'rect' || item.type === 'ellipse') {
+      check(withoutGroup === CLOSED_SHAPE_KEYS)
+      check(typeof item.aspectLocked === 'boolean')
+      check(typeof item.fillEnabled === 'boolean' && validHexColor(item.fillColor))
+      check(typeof item.strokeEnabled === 'boolean' && validHexColor(item.strokeColor))
+      check(
+        Number.isFinite(item.strokeWidth) &&
+          item.strokeWidth >= 0.5 - 1e-6 &&
+          item.strokeWidth <= MAX_STROKE_WIDTH + 1e-6,
+      )
+      check(item.fillEnabled || item.strokeEnabled, 'Objects must keep fill or stroke enabled.')
+    } else if (item.type === 'line') {
+      check(withoutGroup === LINE_KEYS)
+      check(typeof item.aspectLocked === 'boolean')
+      check(validHexColor(item.strokeColor))
+      check(
+        Number.isFinite(item.strokeWidth) &&
+          item.strokeWidth >= 0.5 - 1e-6 &&
+          item.strokeWidth <= MAX_STROKE_WIDTH + 1e-6,
+      )
+    } else if (item.type === 'arrow') {
+      check(withoutGroup === ARROW_KEYS)
+      check(typeof item.aspectLocked === 'boolean')
+      check(typeof item.headStart === 'boolean' && typeof item.headEnd === 'boolean')
+      check(validHexColor(item.strokeColor))
+      check(
+        Number.isFinite(item.strokeWidth) &&
+          item.strokeWidth >= 0.5 - 1e-6 &&
+          item.strokeWidth <= MAX_STROKE_WIDTH + 1e-6,
+      )
+    } else if (item.type === 'freehand') {
+      check(withoutGroup === FREEHAND_KEYS)
+      check(typeof item.aspectLocked === 'boolean')
+      check(validHexColor(item.strokeColor))
+      check(
+        Number.isFinite(item.strokeWidth) &&
+          item.strokeWidth >= 0.5 - 1e-6 &&
+          item.strokeWidth <= MAX_STROKE_WIDTH + 1e-6,
+      )
+      check(
+        Array.isArray(item.points) &&
+          item.points.length >= 4 &&
+          item.points.length <= MAX_POINTS_PER_STROKE * 2 &&
+          item.points.length % 2 === 0 &&
+          item.points.every((p) => Number.isFinite(p) && p >= 0 && p <= 1),
+      )
+    } else if (item.type === 'text') {
+      check(withoutGroup === TEXT_KEYS)
+      check(
+        typeof item.text === 'string' &&
+          item.text.length >= 1 &&
+          item.text.length <= MAX_TEXT_LENGTH &&
+          normalizeTextContent(item.text) === item.text,
+      )
+      check(STANDARD_FONT_FAMILIES.includes(item.fontFamily))
+      check(TEXT_ALIGNS.includes(item.align))
+      check(
+        typeof item.bold === 'boolean' &&
+          typeof item.italic === 'boolean' &&
+          typeof item.underline === 'boolean' &&
+          typeof item.strikeThrough === 'boolean',
+      )
+      check(
+        Number.isFinite(item.fontSize) &&
+          item.fontSize >= MIN_FONT_SIZE - 1e-6 &&
+          item.fontSize <= MAX_FONT_SIZE + 1e-6,
+      )
+      check(
+        Number.isFinite(item.lineHeight) &&
+          item.lineHeight >= MIN_LINE_HEIGHT - 1e-6 &&
+          item.lineHeight <= MAX_LINE_HEIGHT + 1e-6,
+      )
+      check(validHexColor(item.color))
+      check(
+        findUnsupportedTextChars(item.text, item.fontFamily, item.bold, item.italic).length === 0,
+        'Unsupported character in text box. Standard PDF fonts support Latin characters only.',
+      )
+    } else {
+      check(false)
+    }
+
     if (item.groupId !== undefined) {
       check(validId(item.groupId) && pageGroupMap.has(item.groupId))
       childCount.set(item.groupId, (childCount.get(item.groupId) ?? 0) + 1)
@@ -271,6 +576,20 @@ export function validatePageScene(
   }
 }
 
+export function textBoxIssue(item: TextObject): string {
+  if (!item.text.trim()) return 'Enter text or cancel the edit. To remove the box, delete it.'
+  if (item.text.length > MAX_TEXT_LENGTH) return 'Use up to 4,096 characters per text box.'
+  const [bad] = findUnsupportedTextChars(item.text, item.fontFamily, item.bold, item.italic)
+  if (bad) return `Unsupported character U+${bad.codePoint.toString(16).toUpperCase().padStart(4, '0')} on line ${bad.line}. Use standard Latin PDF fonts.`
+  return ''
+}
+
+export function textFits(item: TextObject) {
+  return !textBoxIssue(item) && !layoutTextBox(item).overflows
+}
+
+export const textFitMessage = 'Text does not fit. Shorten it, widen the box or reduce the font size.'
+
 export function validateScene(scene: Scene, pages: Geometry[]) {
   check(validId(scene.id) && Array.isArray(scene.pages))
   const seenIds = new Set<string>([scene.id])
@@ -278,7 +597,14 @@ export function validateScene(scene: Scene, pages: Geometry[]) {
   for (const pageScene of scene.pages) {
     check(!seenPages.has(pageScene.page) && pageScene.page >= 0 && pageScene.page < pages.length)
     seenPages.add(pageScene.page)
+    // Keep legacy overflows readable so the owner can repair them.
+    for (const obj of pageScene.objects) {
+      if (obj.type === 'text' && typeof obj.text === 'string') check(obj.text.trim(), 'Enter text or delete the empty box.')
+    }
     validatePageScene(pageScene, pages[pageScene.page], seenIds)
+    for (const obj of pageScene.objects) {
+      if (obj.type === 'text') check(textFits(obj), textFitMessage)
+    }
   }
 }
 
@@ -328,7 +654,7 @@ const hexRgb = (hex: string) =>
     .map((v) => decimal(parseInt(v, 16) / 255))
     .join(' ')
 
-/** Legacy v1 stream serializer used solely to verify unmodified Phase 1 /Phase 2A PDFs. */
+/** Legacy v1 stream serializer used solely to verify unmodified Phase 1 / Phase 2A PDFs. */
 export function artworkV1(g: Geometry, objects: V1Rectangle[]) {
   return (
     '\nn Q\n' +
@@ -343,8 +669,8 @@ export function artworkV1(g: Geometry, objects: V1Rectangle[]) {
   )
 }
 
-/** Compile normalized transformed rectangles into an isolated PDF overlay content stream. */
-export function artwork(g: Geometry, objects: RectObject[], sceneId?: string) {
+/** Compile normalized scene objects (shapes, freehand strokes, and native text) into a PDF overlay stream. */
+export function artwork(g: Geometry, objects: SceneObject[], sceneId?: string) {
   const [e, f] = toPdf(g, 0, 0)
   const [pxX, pyX] = toPdf(g, 1, 0)
   const [pxY, pyY] = toPdf(g, 0, 1)
@@ -374,14 +700,108 @@ export function artwork(g: Geometry, objects: RectObject[], sceneId?: string) {
         const gs = opacityGsName(obj.opacity, sceneId)
         if (gs) parts.push(`/${gs} gs`)
         parts.push(`${[a, b, c, d, tx, ty].map(decimal).join(' ')} cm`)
-        if (obj.fillEnabled) parts.push(`${hexRgb(obj.fillColor)} rg`)
-        if (obj.strokeEnabled) {
-          parts.push(`${hexRgb(obj.strokeColor)} RG ${decimal(obj.strokeWidth)} w 0 j 0 J`)
-        }
+
         const hw = obj.width / 2
         const hh = obj.height / 2
-        const op = obj.fillEnabled && obj.strokeEnabled ? 'B' : obj.fillEnabled ? 'f' : 'S'
-        parts.push(`${[decimal(-hw), decimal(-hh), decimal(obj.width), decimal(obj.height)].join(' ')} re ${op} Q`)
+
+        if (obj.type === 'rect') {
+          if (obj.fillEnabled) parts.push(`${hexRgb(obj.fillColor)} rg`)
+          if (obj.strokeEnabled) {
+            parts.push(`${hexRgb(obj.strokeColor)} RG ${decimal(obj.strokeWidth)} w 0 j 0 J`)
+          }
+          const op = obj.fillEnabled && obj.strokeEnabled ? 'B' : obj.fillEnabled ? 'f' : 'S'
+          parts.push(`${[decimal(-hw), decimal(-hh), decimal(obj.width), decimal(obj.height)].join(' ')} re ${op} Q`)
+          return parts.join(' ') + '\n'
+        }
+
+        if (obj.type === 'ellipse') {
+          if (obj.fillEnabled) parts.push(`${hexRgb(obj.fillColor)} rg`)
+          if (obj.strokeEnabled) {
+            parts.push(`${hexRgb(obj.strokeColor)} RG ${decimal(obj.strokeWidth)} w 0 j 0 J`)
+          }
+          const kx = hw * ELLIPSE_KAPPA
+          const ky = hh * ELLIPSE_KAPPA
+          const op = obj.fillEnabled && obj.strokeEnabled ? 'B' : obj.fillEnabled ? 'f' : 'S'
+          parts.push(
+            `0 ${decimal(-hh)} m ` +
+              `${decimal(kx)} ${decimal(-hh)} ${decimal(hw)} ${decimal(-ky)} ${decimal(hw)} 0 c ` +
+              `${decimal(hw)} ${decimal(ky)} ${decimal(kx)} ${decimal(hh)} 0 ${decimal(hh)} c ` +
+              `${decimal(-kx)} ${decimal(hh)} ${decimal(-hw)} ${decimal(ky)} ${decimal(-hw)} 0 c ` +
+              `${decimal(-hw)} ${decimal(-ky)} ${decimal(-kx)} ${decimal(-hh)} 0 ${decimal(-hh)} c h ${op} Q`,
+          )
+          return parts.join(' ') + '\n'
+        }
+
+        if (obj.type === 'line' || obj.type === 'arrow') {
+          const rgb = hexRgb(obj.strokeColor)
+          parts.push(`${rgb} RG ${decimal(obj.strokeWidth)} w 1 j 1 J`)
+          const { length: headLen, halfWidth: headHalfW } = arrowHeadMetrics(obj.strokeWidth)
+          const hasStart = obj.type === 'arrow' && obj.headStart
+          const hasEnd = obj.type === 'arrow' && obj.headEnd
+          const trimStart = hasStart ? Math.min(hw * 0.45, headLen * 0.65) : 0
+          const trimEnd = hasEnd ? Math.min(hw * 0.45, headLen * 0.65) : 0
+          const x1 = -hw + trimStart
+          const x2 = hw - trimEnd
+          if (x2 >= x1) {
+            parts.push(`${decimal(x1)} 0 m ${decimal(x2)} 0 l S`)
+          }
+          if (hasEnd) {
+            const hl = Math.min(headLen, obj.width * 0.8)
+            parts.push(
+              `${rgb} rg ${decimal(hw)} 0 m ${decimal(hw - hl)} ${decimal(-headHalfW)} l ${decimal(hw - hl)} ${decimal(headHalfW)} l h f`,
+            )
+          }
+          if (hasStart) {
+            const hl = Math.min(headLen, obj.width * 0.8)
+            parts.push(
+              `${rgb} rg ${decimal(-hw)} 0 m ${decimal(-hw + hl)} ${decimal(-headHalfW)} l ${decimal(-hw + hl)} ${decimal(headHalfW)} l h f`,
+            )
+          }
+          parts.push('Q')
+          return parts.join(' ') + '\n'
+        }
+
+        if (obj.type === 'freehand') {
+          parts.push(`${hexRgb(obj.strokeColor)} RG ${decimal(obj.strokeWidth)} w 1 j 1 J`)
+          const path = freehandCenterCubicPath(obj.width, obj.height, obj.points)
+          if (path) {
+            parts.push(`${decimal(path.start.x)} ${decimal(path.start.y)} m`)
+            for (const seg of path.cubics) {
+              parts.push(
+                `${decimal(seg.cp1.x)} ${decimal(seg.cp1.y)} ${decimal(seg.cp2.x)} ${decimal(seg.cp2.y)} ${decimal(seg.end.x)} ${decimal(seg.end.y)} c`,
+              )
+            }
+            parts.push('S')
+          }
+          parts.push('Q')
+          return parts.join(' ') + '\n'
+        }
+
+        // Text object: flip text space Y back upright against our display-down CTM.
+        const layout = layoutTextBox(obj)
+        const fontName = fontResourceName(layout.face, sceneId)
+        const rgb = hexRgb(obj.color)
+        for (const line of layout.lines) {
+          if (line.text.length > 0) {
+            parts.push(
+              `BT /${fontName} ${decimal(obj.fontSize)} Tf ${rgb} rg ` +
+                `1 0 0 -1 ${decimal(line.x)} ${decimal(line.yBaseline)} Tm ${line.hexEncoded} Tj ET`,
+            )
+          }
+          if (obj.underline && line.width > 0) {
+            const uy = line.yBaseline + layout.underlineOffset - layout.underlineThickness / 2
+            parts.push(
+              `${rgb} rg ${decimal(line.x)} ${decimal(uy)} ${decimal(line.width)} ${decimal(layout.underlineThickness)} re f`,
+            )
+          }
+          if (obj.strikeThrough && line.width > 0) {
+            const sy = line.yBaseline + layout.strikeOffset - layout.strikeThickness / 2
+            parts.push(
+              `${rgb} rg ${decimal(line.x)} ${decimal(sy)} ${decimal(line.width)} ${decimal(layout.strikeThickness)} re f`,
+            )
+          }
+        }
+        parts.push('Q')
         return parts.join(' ') + '\n'
       })
       .join('')

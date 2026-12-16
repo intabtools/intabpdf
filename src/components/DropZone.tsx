@@ -26,6 +26,7 @@ interface DropZoneProps {
   className?: string;
   artwork?: ReactNode;
   showDropHint?: boolean;
+  describedBy?: string;
 }
 
 export default function DropZone({
@@ -41,6 +42,7 @@ export default function DropZone({
   className = '',
   artwork,
   showDropHint = false,
+  describedBy,
 }: DropZoneProps): ReactNode {
   const [isDragging, setIsDragging] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -103,6 +105,7 @@ export default function DropZone({
     <button
       type="button"
       className={`dz ${isDragging ? 'drag' : ''} ${className}`}
+      aria-describedby={describedBy}
       onClick={handleClick}
       onDragOver={handleDragOver}
       onDragLeave={handleDragLeave}

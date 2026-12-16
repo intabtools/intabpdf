@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { createRect, colors, type PageScene } from './scene'
+import { createRect, colors, validatePageScene, type PageScene } from './scene'
 import {
   CURRENT_SCENE_VERSION,
   deterministicHexId,
@@ -16,8 +16,8 @@ const sceneId = '0'.repeat(32)
 
 describe('sceneVersion', () => {
   it('declares bounded supported versions and parses strict v1 and v2 metadata', () => {
-    expect(CURRENT_SCENE_VERSION).toBe(2)
-    expect(SUPPORTED_SCENE_VERSIONS).toEqual([1, 2])
+    expect(CURRENT_SCENE_VERSION).toBe(3)
+    expect(SUPPORTED_SCENE_VERSIONS).toEqual([1, 2, 3])
 
     const v1Raw = JSON.stringify({
       version: 1,
@@ -64,7 +64,7 @@ describe('sceneVersion', () => {
       checksum: checksumHash,
     }
 
-    for (const version of [0, 1.5, 3, 99, '2', null]) {
+    for (const version of [0, 1.5, 4, 99, '3', null]) {
       expect(() => parseSceneMetadata(JSON.stringify({ ...validV2, version }), 0)).toThrow(
         /Unsupported editor data version/i,
       )
@@ -158,5 +158,72 @@ describe('sceneVersion', () => {
     expect(secondA.pageScene.objects[1].groupId).toBe(secondA.pageScene.groups[1].id)
 
     expect(await deterministicHexId('seed-1')).toBe((await digest('seed-1')).slice(0, 32))
+  })
+
+  it('validates v3 objects (text, ellipse, line, arrow, freehand) strictly and rejects unsupported WinAnsi or v2 text', () => {
+    const textObj = {
+      id: '4'.repeat(32),
+      type: 'text',
+      x: 20,
+      y: 30,
+      width: 140,
+      height: 50,
+      rotation: 0,
+      opacity: 0.9,
+      text: 'Phase 4A Text',
+      fontFamily: 'helvetica',
+      fontSize: 14,
+      color: '#111827',
+      bold: true,
+      italic: false,
+      underline: true,
+      strikeThrough: false,
+      align: 'center',
+      lineHeight: 1.25,
+    }
+    const v3Raw = JSON.stringify({
+      version: 3,
+      id: sceneId,
+      base: baseHash,
+      objects: [textObj],
+      groups: [],
+      checksum: checksumHash,
+    })
+    const parsedV3 = parseSceneMetadata(v3Raw, 0)
+    expect(parsedV3.version).toBe(3)
+    expect(parsedV3.pageScene.objects[0]).toEqual(textObj)
+
+    // v2 payload cannot smuggle v3-only object types
+    expect(() =>
+      parseSceneMetadata(
+        JSON.stringify({
+          version: 2,
+          id: sceneId,
+          base: baseHash,
+          objects: [textObj],
+          groups: [],
+          checksum: checksumHash,
+        }),
+        0,
+      ),
+    ).toThrow()
+
+    // Non-WinAnsi text fails deep scene validation strictly
+    const badWinAnsi = parseSceneMetadata(
+      JSON.stringify({
+        version: 3,
+        id: sceneId,
+        base: baseHash,
+        objects: [{ ...textObj, text: 'Bad 😀' }],
+        groups: [],
+        checksum: checksumHash,
+      }),
+      0,
+    )
+    const g = { width: 400, height: 600, rotation: 0, unit: 1, crop: [0, 0, 400, 600], blocked: [] }
+    expect(() => validatePageScene(badWinAnsi.pageScene, g, new Set())).toThrow()
+    expect(() =>
+      validatePageScene(parsedV3.pageScene, g, new Set(), false, new Set(['rect'])),
+    ).toThrow()
   })
 })

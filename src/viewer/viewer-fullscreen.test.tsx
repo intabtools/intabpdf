@@ -12,6 +12,7 @@ import ViewerFullscreenControls from './ViewerFullscreenControls';
 import ViewerPageNavigation from './ViewerPageNavigation';
 import * as platformModule from '../platform';
 import type { PdfDocument } from './renderPage';
+import { rotatePageSize } from './types';
 
 // Mock renderPage functions for unit tests
 vi.mock('./renderPage', () => {
@@ -208,6 +209,14 @@ describe('Stage 2 — PDF Viewer Overhaul & Fullscreen Controls', () => {
       expect(activeToolbarHtml).toContain('class="vtb"');
       expect(activeToolbarHtml).toContain('Open another PDF');
       expect(activeToolbarHtml).toContain('Close PDF');
+    });
+
+    it('swaps page dimensions symmetrically across 0, 90, 180, and 270 degree non-destructive view rotations', () => {
+      const portrait = { width: 595, height: 842 };
+      expect(rotatePageSize(portrait, 0)).toEqual({ width: 595, height: 842 });
+      expect(rotatePageSize(portrait, 90)).toEqual({ width: 842, height: 595 });
+      expect(rotatePageSize(portrait, 180)).toEqual({ width: 595, height: 842 });
+      expect(rotatePageSize(portrait, 270)).toEqual({ width: 842, height: 595 });
     });
 
     it('retains central DropZone file picker and AppHeader search on the empty desktop home screen', () => {

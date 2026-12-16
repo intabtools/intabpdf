@@ -1,8 +1,10 @@
+import { useDrawerFocus } from '../hooks/useDrawerFocus';
 // Sidebar thumbnail rail and mobile sheet thumbnails for document navigation.
 import type { Dispatch, FocusEvent, ReactNode, SetStateAction } from 'react';
 import { X } from 'lucide-react';
 import PageThumbnail from './PageThumbnail';
 import type { PageSize, PdfDocument } from './renderPage';
+import type { ViewRotation } from './types';
 
 const DEFAULT_PAGE_SIZE: PageSize = { width: 595, height: 842 };
 
@@ -21,6 +23,7 @@ interface ViewerThumbnailsProps {
   onFocus: () => void;
   onBlur: (e: FocusEvent<HTMLDivElement>) => void;
   onThumbnailScroll: () => void;
+  viewRotation?: ViewRotation;
 }
 
 export default function ViewerThumbnails({
@@ -38,7 +41,9 @@ export default function ViewerThumbnails({
   onFocus,
   onBlur,
   onThumbnailScroll,
+  viewRotation = 0,
 }: ViewerThumbnailsProps): ReactNode {
+  const drawer = useDrawerFocus(mobileThumbnailsOpen);
   return (
     <>
       {showThumbnails && (
@@ -61,6 +66,7 @@ export default function ViewerThumbnails({
                 pageNumber={pageNumber}
                 baseSize={baseSize}
                 isActive={currentPage === pageNumber}
+                viewRotation={viewRotation}
                 onClick={() => jumpToPage(pageNumber)}
               />
             );
@@ -70,7 +76,7 @@ export default function ViewerThumbnails({
 
       {mobileThumbnailsOpen && (
         <div
-          className="mobile-thm-backdrop"
+          ref={drawer} className="mobile-thm-backdrop"
           onClick={() => setMobileThumbnailsOpen(false)}
           role="dialog"
           aria-modal="true"
@@ -107,6 +113,7 @@ export default function ViewerThumbnails({
                     pageNumber={pageNumber}
                     baseSize={baseSize}
                     isActive={currentPage === pageNumber}
+                    viewRotation={viewRotation}
                     onClick={() => {
                       jumpToPage(pageNumber);
                       setMobileThumbnailsOpen(false);

@@ -37,7 +37,7 @@ export default function ViewerPageNavigation({
     <>
       <button
         type="button"
-        className="ib sm"
+        className="ib sm vtb-step"
         onClick={() => onJumpToPage(currentPage - 1)}
         disabled={currentPage <= 1}
         aria-label="Previous page"
@@ -86,7 +86,7 @@ export default function ViewerPageNavigation({
       )}
       <button
         type="button"
-        className="ib sm"
+        className="ib sm vtb-step"
         onClick={() => onJumpToPage(currentPage + 1)}
         disabled={currentPage >= numPages}
         aria-label="Next page"

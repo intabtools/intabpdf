@@ -19,6 +19,7 @@ export interface UseViewerShortcutsOptions {
   zoomIn: () => void;
   zoomOut: () => void;
   toggleFitOrZoom: () => void;
+  onPrint?: () => void;
   onSelectAllPage?: () => void;
 }
 
@@ -39,10 +40,18 @@ export function useViewerShortcuts({
   zoomIn,
   zoomOut,
   toggleFitOrZoom,
+  onPrint,
   onSelectAllPage,
 }: UseViewerShortcutsOptions): void {
   useEffect(() => {
     const handleViewerKeyDown = (e: KeyboardEvent) => {
+      const modal = document.querySelector('[aria-modal="true"]');
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'p') {
+        e.preventDefault();
+        if (!modal && !e.repeat && !e.isComposing && !e.altKey && !e.shiftKey) onPrint?.();
+        return;
+      }
+      if (modal && !(mobileThumbnailsOpen && e.key === 'Escape')) return;
       if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
 
       if (e.key === 'Escape') {
@@ -152,6 +161,7 @@ export function useViewerShortcuts({
     zoomIn,
     zoomOut,
     toggleFitOrZoom,
+    onPrint,
     onSelectAllPage,
   ]);
 }

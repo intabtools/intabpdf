@@ -213,7 +213,8 @@ export async function removePdfPages(
     pdfDoc.removePage(idx);
   }
   pruneRemovedPageData(pdfDoc, pages, toRemove);
-  await reconcileSubsetEditorPages(pdfDoc, editorSnapshot, keptOriginalIndices);
+  // pdf-lib removePage leaves getPages() cached in the original order.
+  await reconcileSubsetEditorPages(pdfDoc, editorSnapshot, keptOriginalIndices, keptOriginalIndices.map(i => pages[i]));
 
   if (signal?.aborted) {
     throw signal.reason || new DOMException('Operation was aborted.', 'AbortError');

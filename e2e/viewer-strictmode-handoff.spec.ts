@@ -45,7 +45,8 @@ test.describe('Viewer StrictMode generated-PDF handoff', () => {
     await expect(page.locator('.pg-item[data-page="1"] canvas')).toHaveCount(1);
 
     // 2. Navigate to About via Command Palette and return via Back; active Viewer session must stay intact
-    await page.getByRole('button', { name: 'Search tools (Ctrl+K)' }).click();
+    await page.getByRole('button', { name: 'More document actions' }).click();
+    await page.getByRole('menuitem', { name: 'Search tools' }).click();
     const paletteInput = page.getByRole('dialog', { name: 'Search tools' }).locator('input');
     await paletteInput.fill('About');
     await page.keyboard.press('Enter');
@@ -57,7 +58,7 @@ test.describe('Viewer StrictMode generated-PDF handoff', () => {
     await expect(page.locator('.pdf-loading-view, .pdf-full-loading-screen')).toHaveCount(0);
 
     // 3. Replace the active Viewer document directly with a Rotate result (without Close PDF)
-    await page.getByRole('button', { name: 'Search tools (Ctrl+K)' }).click();
+    await page.keyboard.press('Control+k');
     await page.getByRole('dialog', { name: 'Search tools' }).locator('input').fill('Rotate pages');
     await page.keyboard.press('Enter');
     await expect(page).toHaveURL(/\/tool\/rotate(?:\?platform=electron)?$/);

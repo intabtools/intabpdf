@@ -1,3 +1,5 @@
+import { decode } from './streams'
+import { MAX_SCENE_BYTES, InspectionLimitError } from './limits'
 import {
   PDFArray,
   PDFContentStream,
@@ -5,26 +7,29 @@ import {
   PDFName,
   PDFRef,
   type PDFDocument,
+  type PDFPage,
   type PDFPageLeaf,
 } from 'pdf-lib'
 import {
   computePageDigest,
   documentHasAnyEditorData,
   geometry,
+  hasOwnedPieceInfo,
   inspect,
   key,
   metadata,
   modified,
   pieces,
   references,
-  stripEditorGsFromDict,
-  syncPageExtGState,
+  stripEditorResourcesFromDict,
+  syncPageEditorResources,
   writePagePieceInfo,
   type OwnedPage,
 } from './ownership'
 import {
   artwork,
   opacityGsPrefix,
+  pageFontFaces,
   pageOpacities,
   prefix,
   validatePageScene,
@@ -32,10 +37,13 @@ import {
   type PageScene,
 } from './scene'
 import {
+  CURRENT_SCENE_VERSION,
+  SUPPORTED_SCENE_VERSIONS,
   deterministicHexId,
   rebasePageSceneForPageRotation,
   rehomePageScene,
 } from './sceneVersion'
+import { fontResourcePrefix } from './textLayout'
 
 const name = PDFName.of
 
@@ -45,7 +53,7 @@ export type EditorPageSnapshot = {
   end: PDFRef
   data: PDFRef
   pageScene: PageScene
-  version: 1 | 2
+  version: 1 | 2 | 3
   g: Geometry
   baseCount: number
   baseRefs: PDFRef[]
@@ -95,29 +103,44 @@ function stripSingleInvalidPieceInfo(doc: PDFDocument, pageNode: PDFPageLeaf): v
 
 async function rewriteOwnedPageRecord(
   doc: PDFDocument,
-  pageIndex: number,
+  page: PDFPage,
   targetSceneId: string,
   oldGsPrefix: string | undefined,
+  oldFontPrefix: string | undefined,
   pageScene: PageScene,
   refs: { begin: PDFRef; end: PDFRef; data: PDFRef },
   baseRefs: PDFRef[],
+  targetVersion: 2 | 3 = CURRENT_SCENE_VERSION,
 ): Promise<void> {
-  const page = doc.getPage(pageIndex)
   const node = page.node
   const newGsPrefix = opacityGsPrefix(targetSceneId)
+  const newFontPrefix = targetVersion === 3 ? fontResourcePrefix(targetSceneId) : undefined
 
-  if (oldGsPrefix && oldGsPrefix !== newGsPrefix) {
-    const cleaned = stripEditorGsFromDict(doc.context, node.Resources(), oldGsPrefix)
+  if (
+    (oldGsPrefix && oldGsPrefix !== newGsPrefix) ||
+    (oldFontPrefix && oldFontPrefix !== newFontPrefix)
+  ) {
+    const cleaned = stripEditorResourcesFromDict(doc.context, node.Resources(), oldGsPrefix ?? '', oldFontPrefix)
     if (cleaned) node.set(name('Resources'), cleaned)
     else node.delete(name('Resources'))
   }
 
-  syncPageExtGState(doc, node, newGsPrefix, pageOpacities(pageScene.objects))
-  const { g, hash } = await computePageDigest(page, baseRefs, newGsPrefix)
+  syncPageEditorResources(
+    doc,
+    node,
+    newGsPrefix,
+    pageOpacities(pageScene.objects),
+    newFontPrefix,
+    newFontPrefix ? pageFontFaces(pageScene.objects) : [],
+  )
+  const { g, hash } = await computePageDigest(page, baseRefs, newGsPrefix, newFontPrefix, targetVersion === 2 ? 'phase3' : false)
 
   doc.context.assign(refs.begin, doc.context.stream(prefix))
   doc.context.assign(refs.end, doc.context.stream(artwork(g, pageScene.objects, targetSceneId)))
-  doc.context.assign(refs.data, doc.context.stream(await metadata(targetSceneId, hash, pageScene)))
+  doc.context.assign(
+    refs.data,
+    doc.context.stream(await metadata(targetSceneId, hash, pageScene, targetVersion)),
+  )
   node.set(PDFName.Contents, doc.context.obj([refs.begin, ...baseRefs, refs.end]))
   writePagePieceInfo(doc, node, refs)
 }
@@ -156,7 +179,24 @@ export async function snapshotOwnedPagesBeforeMutation(
       sceneId: inspected.scene?.id ?? null,
       owned,
     }
-  } catch {
+  } catch (error) {
+    if (error instanceof InspectionLimitError) throw error
+    // Inspection failure is not evidence of corruption. Only degrade a single,
+    // demonstrably incomplete record. Never remove unverifiable sibling records.
+    const candidates = doc.getPages().filter(p => hasOwnedPieceInfo(p.node))
+    const refs = candidates.length === 1 && readPrivateRefs(candidates[0].node)
+    if (!refs || references(doc).get(refs.data) !== 1) throw error
+    const bytes = await decode(doc.context.lookup(refs.data), MAX_SCENE_BYTES)
+    let record: unknown
+    try {
+      record = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes))
+    } catch {
+      throw error
+    }
+    // Future formats may not use our current object or checksum fields.
+    if (!record || typeof record !== 'object' || !('version' in record) ||
+        !SUPPORTED_SCENE_VERSIONS.some(version => version === record.version) ||
+        !('id' in record) || Object.keys(record).length !== 2) throw error
     return { hasEditorData: true, valid: false, sceneId: null, owned: [] }
   }
 }
@@ -164,7 +204,7 @@ export async function snapshotOwnedPagesBeforeMutation(
 export type MergeSourceTrackedPage = {
   sourceIndex: number
   sourceSceneId: string
-  sourceVersion: 1 | 2
+  sourceVersion: 1 | 2 | 3
   targetPageIndex: number
   baseCount: number
   pageScene: PageScene
@@ -221,20 +261,24 @@ export async function finalizeMergedEditorData(
         )
 
   const usedEntityIds = new Set<string>([unifiedSceneId])
-  const newGsPrefix = opacityGsPrefix(unifiedSceneId)
+  const hasMultipleSources = distinctSources.size > 1
+  const hasV3 = trackedPages.some((p) => p.sourceVersion === 3)
+  const mergeTargetVersion: 2 | 3 = hasMultipleSources || hasV3 ? CURRENT_SCENE_VERSION : 2
 
   for (const entry of trackedPages) {
     const page = mergedDoc.getPage(entry.targetPageIndex)
     const node = page.node
     const refs = readPrivateRefs(node)
-    if (!refs) continue
+    if (!refs) throw new Error('Could not preserve editing information on a copied page.')
 
     const contents = node.Contents()
-    if (!(contents instanceof PDFArray)) continue
+    if (!(contents instanceof PDFArray)) throw new Error('Could not verify copied page contents.')
     const allRefs = contents.asArray()
     const beginPos = allRefs.indexOf(refs.begin)
     const endPos = beginPos >= 0 ? allRefs.indexOf(refs.end, beginPos + 1) : -1
-    if (beginPos < 0 || endPos !== beginPos + entry.baseCount + 1) continue
+    if (beginPos < 0 || endPos !== beginPos + entry.baseCount + 1) {
+      throw new Error('Could not preserve the editing stream order.')
+    }
 
     const leadingRefs = allRefs.slice(0, beginPos).filter((r): r is PDFRef => r instanceof PDFRef)
     const origBaseRefs = allRefs.slice(beginPos + 1, endPos).filter((r): r is PDFRef => r instanceof PDFRef)
@@ -261,21 +305,21 @@ export async function finalizeMergedEditorData(
       trailingRefs.length > 0 ||
       unifiedSceneId !== entry.sourceSceneId ||
       changed ||
-      (entry.sourceVersion === 1 && distinctSources.size > 1)
+      (entry.sourceVersion === 1 && (hasMultipleSources || leadingRefs.length > 0 || trailingRefs.length > 0)) ||
+      (hasMultipleSources && entry.sourceVersion !== mergeTargetVersion)
 
     if (needsRewrite) {
       await rewriteOwnedPageRecord(
         mergedDoc,
-        entry.targetPageIndex,
+        page,
         unifiedSceneId,
         opacityGsPrefix(entry.sourceSceneId),
+        entry.sourceVersion === 3 ? fontResourcePrefix(entry.sourceSceneId) : undefined,
         nextScene,
         refs,
         baseRefs,
+        entry.sourceVersion === 1 ? CURRENT_SCENE_VERSION : mergeTargetVersion,
       )
-    } else if (entry.sourceVersion === 2) {
-      // Ensure ExtGState entries match even when page ordering moved without ID remapping.
-      syncPageExtGState(mergedDoc, node, newGsPrefix, pageOpacities(nextScene.objects))
     }
   }
 }
@@ -314,22 +358,20 @@ export async function reconcileRotatedEditorPages(
 
     const rebased = rebasePageSceneForPageRotation(owned.pageScene, owned.g, delta)
     const { g: nextG } = geometry(page)
-    try {
-      validatePageScene(rebased, nextG, new Set([sceneId]), true)
-    } catch {
-      // Fail closed if rotated geometry can no longer fit safely: preserve artwork as plain content.
-      stripSingleInvalidPieceInfo(doc, page.node)
-      continue
-    }
+    validatePageScene(rebased, nextG, new Set([sceneId]), true)
 
+    const fontPrefix = owned.version === 3 ? fontResourcePrefix(sceneId) : undefined
+    const targetVersion: 2 | 3 = owned.version === 2 ? 2 : CURRENT_SCENE_VERSION
     await rewriteOwnedPageRecord(
       doc,
-      owned.page,
+      page,
       sceneId,
       gsPrefix,
+      fontPrefix,
       rebased,
       { begin: owned.begin, end: owned.end, data: owned.data },
       owned.baseRefs,
+      targetVersion,
     )
   }
 }
@@ -369,16 +411,19 @@ export async function reconcileCompressedEditorPages(
 
   for (const owned of snapshot.owned) {
     const page = doc.getPage(owned.page)
-    const { hash } = await computePageDigest(page, owned.baseRefs, gsPrefix)
+    const fontPrefix = owned.version === 3 ? fontResourcePrefix(sceneId) : undefined
+    const { hash } = await computePageDigest(page, owned.baseRefs, gsPrefix, fontPrefix, owned.version === 2 ? 'phase3' : false)
     if (hash === owned.prevHash) continue
     await rewriteOwnedPageRecord(
       doc,
-      owned.page,
+      page,
       sceneId,
       gsPrefix,
+      fontPrefix,
       owned.pageScene,
       { begin: owned.begin, end: owned.end, data: owned.data },
       owned.baseRefs,
+      owned.version === 2 ? 2 : CURRENT_SCENE_VERSION,
     )
   }
 }
@@ -391,6 +436,7 @@ export async function reconcileSubsetEditorPages(
   outDoc: PDFDocument,
   sourceSnapshot: EditorDocumentSnapshot,
   keptSourceIndices: number[],
+  keptPages: PDFPage[] = outDoc.getPages(),
 ): Promise<void> {
   if (!sourceSnapshot.hasEditorData || !sourceSnapshot.valid || !sourceSnapshot.sceneId) return
   const ownedBySourcePage = new Map(sourceSnapshot.owned.map((o) => [o.page, o]))
@@ -400,23 +446,26 @@ export async function reconcileSubsetEditorPages(
   for (let outIdx = 0; outIdx < keptSourceIndices.length; outIdx++) {
     const orig = ownedBySourcePage.get(keptSourceIndices[outIdx])
     if (!orig) continue
-    const page = outDoc.getPage(outIdx)
+    const page = keptPages[outIdx]
     const refs = readPrivateRefs(page.node)
-    if (!refs) continue
+    if (!refs) throw new Error('Could not preserve editing information on a copied page.')
     const contents = page.node.Contents()
-    if (!(contents instanceof PDFArray)) continue
+    if (!(contents instanceof PDFArray)) throw new Error('Could not verify copied page contents.')
     const baseRefs = contents.asArray().slice(1, -1).filter((r): r is PDFRef => r instanceof PDFRef)
-    const { hash } = await computePageDigest(page, baseRefs, gsPrefix)
+    const fontPrefix = orig.version === 3 ? fontResourcePrefix(sceneId) : undefined
+    const { hash } = await computePageDigest(page, baseRefs, gsPrefix, fontPrefix, orig.version === 2 ? 'phase3' : false)
     if (hash === orig.prevHash) continue
 
     await rewriteOwnedPageRecord(
       outDoc,
-      outIdx,
+      page,
       sceneId,
       gsPrefix,
+      fontPrefix,
       { ...orig.pageScene, page: outIdx },
       refs,
       baseRefs,
+      orig.version === 2 ? 2 : CURRENT_SCENE_VERSION,
     )
   }
 }

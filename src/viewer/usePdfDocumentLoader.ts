@@ -430,7 +430,9 @@ export function usePdfDocumentLoader(): UsePdfDocumentLoaderResult {
   }, [clearDocumentSession, pdfDoc, setCurrentFile, setLoading]);
 
   return {
-    pdfDoc,
+    // A retained Viewer can resume before openDocument clears its local state.
+    // Never restart rendering on a proxy the provider has already retired.
+    pdfDoc: saveViewerDocument && (!isSessionActive || pdfDoc !== contextPdfDoc) ? null : pdfDoc,
     fileName,
     pageSizes,
     allowCopying,

@@ -374,19 +374,38 @@ export default function CompressTool({
         {tool.options.map((opt) => {
           const checked = optionsState[opt.id] ?? opt.defaultValue;
           return (
-            <div key={opt.id} className="sw">
-              <span>
-                {opt.label}
-                <small>{opt.description}</small>
-              </span>
-              <button
-                type="button"
-                role="switch"
-                aria-checked={checked}
-                aria-label={opt.label}
-                className={`tg ${checked ? 'on' : ''}`}
-                onClick={() => toggleOption(opt.id)}
-              />
+            <div key={opt.id}>
+              <div className="sw">
+                <span>
+                  {opt.label}
+                  <small>{opt.description}</small>
+                </span>
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={checked}
+                  aria-label={opt.label}
+                  className={`tg ${checked ? 'on' : ''}`}
+                  onClick={() => toggleOption(opt.id)}
+                />
+              </div>
+              {opt.id === 'strip-meta' && checked && (
+                <p
+                  role="note"
+                  style={{
+                    margin: '6px 0 2px',
+                    padding: '8px 10px',
+                    borderRadius: 'var(--radius-sm)',
+                    background: 'var(--surface)',
+                    border: '1px solid var(--border)',
+                    color: 'var(--text-muted)',
+                    fontSize: '0.82rem',
+                    lineHeight: 1.45,
+                  }}
+                >
+                  Stripping metadata permanently removes saved object-editing records. Previously added text, shapes, or drawings stay visible in the PDF as flattened artwork, but cannot be reopened for editing later.
+                </p>
+              )}
             </div>
           );
         })}

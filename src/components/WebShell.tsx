@@ -28,11 +28,11 @@ export default function WebShell({
   showAppLayout = true,
 }: WebShellProps): ReactNode {
   const location = useLocation();
-  const { setShowAppLayout } = useShell();
+  const { setShowAppLayout, activeWorkspace = 'none', isDark: ctxDark, toggleTheme: ctxToggleTheme } = useShell();
   const webScrollRef = useRef<HTMLDivElement>(null);
   useRouteScrollRestoration(webScrollRef);
 
-  const [isDark, setIsDark] = useState<boolean>(() => {
+  const [localDark, setLocalDark] = useState<boolean>(() => {
     try {
       const saved = localStorage.getItem('intab.theme');
       if (saved) return saved === 'dark';
@@ -49,20 +49,23 @@ export default function WebShell({
   const [isPaletteOpen, setIsPaletteOpen] = useState(false);
 
   useEffect(() => {
-    document.documentElement.dataset.theme = isDark ? 'dark' : 'light';
+    if (ctxDark !== undefined) return;
+    document.documentElement.dataset.theme = localDark ? 'dark' : 'light';
     try {
-      localStorage.setItem('intab.theme', isDark ? 'dark' : 'light');
+      localStorage.setItem('intab.theme', localDark ? 'dark' : 'light');
     } catch {
       // Ignore
     }
-  }, [isDark]);
+  }, [ctxDark, localDark]);
 
   const viewer = useContext(ViewerContext);
   const processing = useContext(ProcessingContext);
   const isViewerLoading = viewer?.isLoading ?? false;
   const isProcessingActive = processing?.isProcessing ?? false;
   const isFullScreenOverlay = isViewerLoading || isProcessingActive;
-  useWebHeader(webScrollRef, showAppLayout && !isFullScreenOverlay, location.key);
+  const isDedicatedWorkspace = activeWorkspace !== 'none';
+  const showWebChrome = showAppLayout && !isFullScreenOverlay && !isDedicatedWorkspace;
+  useWebHeader(webScrollRef, showWebChrome, location.key);
 
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
@@ -93,10 +96,10 @@ export default function WebShell({
 
   return (
     <div
-      className={`app web ${!showAppLayout || isFullScreenOverlay ? 'full-bleed' : ''} ${
-        isViewerLoading ? 'is-loading-pdf' : ''
-      } ${isProcessingActive ? 'is-loading-processing' : ''}`}
-      style={!showAppLayout ? { height: '100%', overflow: 'hidden' } : undefined}
+      className={`app web ${!showAppLayout || isFullScreenOverlay || isDedicatedWorkspace ? 'full-bleed' : ''} ${
+        isDedicatedWorkspace ? 'is-workspace' : ''
+      } ${isViewerLoading ? 'is-loading-pdf' : ''} ${isProcessingActive ? 'is-loading-processing' : ''}`}
+      style={!showAppLayout || isDedicatedWorkspace ? { height: '100%', overflow: 'hidden' } : undefined}
     >
       {isViewerLoading && <PdfLoadingScreen message="Opening PDF…" />}
       {!isViewerLoading && isProcessingActive && (
@@ -112,10 +115,16 @@ export default function WebShell({
         ref={webScrollRef}
         className="wscroll"
         id="m"
-        style={isFullScreenOverlay ? { display: 'none' } : undefined}
+        style={
+          isFullScreenOverlay
+            ? { display: 'none' }
+            : isDedicatedWorkspace
+              ? { display: 'flex', flexDirection: 'column', height: '100%', overflow: 'hidden' }
+              : undefined
+        }
         aria-hidden={isFullScreenOverlay ? true : undefined}
       >
-        {showAppLayout && !isFullScreenOverlay && (
+        {showWebChrome && (
           <header className="wh">
           <div className="whi">
             <Link to="/" className="wlogo" aria-label="InTab PDF home">
@@ -193,7 +202,7 @@ export default function WebShell({
             <button
               type="button"
               className="ib"
-              onClick={() => setIsDark((prev) => !prev)}
+              onClick={() => (ctxToggleTheme ? ctxToggleTheme() : setLocalDark((prev) => !prev))}
               aria-label="Toggle light/dark theme"
             >
               <Sun className="theme-sun" size={22} strokeWidth={1.8} />
@@ -203,9 +212,9 @@ export default function WebShell({
         </header>
       )}
 
-      <main className="wmain">{children}</main>
+      <main className={`wmain ${isDedicatedWorkspace ? 'flush' : ''}`}>{children}</main>
 
-      {showAppLayout && !isFullScreenOverlay && (
+      {showWebChrome && (
         <footer className="wf">
           <div className="wp wfi">
             <div className="wfa">

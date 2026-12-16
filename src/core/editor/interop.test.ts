@@ -21,12 +21,18 @@ import { computePageDigest, key, metadataV1, modified, pieces } from './ownershi
 import {
   artworkV1,
   colors,
+  createArrow,
+  createEllipse,
+  createFreehand,
+  createLine,
   createRect,
+  createTextBox,
   opacityGsPrefix,
   prefix,
   type Scene,
   type V1Scene,
 } from './scene'
+import { fontResourcePrefix, matchesFontPrefix } from './textLayout'
 import { mergePdfs } from '../merge'
 import { rotatePdfPages } from '../rotate'
 import { splitPdfPages } from '../split'
@@ -189,8 +195,10 @@ describe('Phase 3 cross-tool persistence and interoperability', () => {
     expect(page2.objects[0].groupId).toBe(page2.groups[0].id)
     expect(page2.objects[1].groupId).toBe(page2.groups[0].id)
 
-    // Legacy v1 page (page 4) migrated cleanly into v2
-    expect(opened.scene!.pages[4].objects[0].fillColor).toBe(colors.blue)
+    // Legacy v1 page (page 4) migrated cleanly into v2/v3
+    const migratedObj = opened.scene!.pages[4].objects[0]
+    expect(migratedObj.type).toBe('rect')
+    if (migratedObj.type === 'rect') expect(migratedObj.fillColor).toBe(colors.blue)
 
     // ExtGState prefix updated to unified merged scene.id
     const mergedDoc = await PDFDocument.load(mergedBytes)
@@ -494,7 +502,7 @@ describe('Phase 3 cross-tool persistence and interoperability', () => {
     }
     const validEditable = await saveEditor({ buffer: baseBytes, scene: goodScene, plain: false })
 
-    // Create a tampered copy where Data claims unsupported future version 3 (without foreign PieceInfo)
+    // A known version missing its payload is conclusively incomplete. Future versions must fail closed.
     const badDoc = await PDFDocument.load(validEditable, { updateMetadata: false })
     const p0 = badDoc.getPage(0).node
     const badPriv = p0.lookup(pieces, PDFDict).lookup(key, PDFDict).lookup(n('Private'), PDFDict)
@@ -531,5 +539,102 @@ describe('Phase 3 cross-tool persistence and interoperability', () => {
     // while page 2 (from validEditable) remains fully editable!
     expect(openedMixed.readonlyPages).toEqual([0])
     expect(openedMixed.scene?.pages.map((p) => p.page)).toEqual([2])
+  })
+
+  it('interoperates Phase 4A v3 objects (searchable text, shapes, freehand) across Merge, Rotate, Compress, Split and Remove', async () => {
+    const baseBytes = await createBaseDocWithCropUnitAndForm()
+    const v3Scene: Scene = {
+      id: 'e'.repeat(32),
+      pages: [
+        {
+          page: 0,
+          groups: [],
+          objects: [
+            {
+              ...createTextBox('1'.repeat(32), 40, 80, 'Searchable V3 Heading', '#111827'),
+              width: 240,
+              fontFamily: 'courier',
+              bold: true,
+              fontSize: 15,
+            },
+            createEllipse('2'.repeat(32), 40, 150, colors.blue),
+            createLine('3'.repeat(32), 140, 160, colors.orange, 90),
+            createArrow('4'.repeat(32), 140, 190, colors.blue, 90),
+            createFreehand(
+              '5'.repeat(32),
+              { x: 40, y: 220, width: 90, height: 40, points: [0, 0.5, 0.5, 0.1, 1, 0.9] },
+              colors.orange,
+              2.5,
+              0.75,
+            ),
+          ],
+        },
+      ],
+    }
+
+    const editable = await saveEditor({ buffer: baseBytes, scene: v3Scene, plain: false })
+    assertQpdfValid(editable, 'v3-editable')
+    if (HAS_PDFTOTEXT) {
+      const txt = extractText(editable, 'v3-editable')
+      expect(txt).toContain('Searchable V3 Heading')
+      expect(txt).toContain('Phase3 Searchable Marker Alpha')
+    }
+
+    // Rotate 90 degrees -> text remains searchable & objects stay editable + rehomed Font prefix synced
+    const rotated = await rotatePdfPages(editable, { rotationDegrees: 90 })
+    assertQpdfValid(rotated, 'v3-rotated')
+    const reopenedRot = await openEditor(rotated)
+    expect(reopenedRot.scene?.pages[0].objects.map((o) => o.type)).toEqual([
+      'text',
+      'ellipse',
+      'line',
+      'arrow',
+      'freehand',
+    ])
+    if (HAS_PDFTOTEXT) {
+      expect(extractText(rotated, 'v3-rotated')).toContain('Searchable V3 Heading')
+    }
+
+    // Merge rotated v3 with itself -> distinct IDs and unified font resource prefix
+    const merged = await mergePdfs([rotated, rotated])
+    assertQpdfValid(merged, 'v3-merged')
+    const mergedOpen = await openEditor(merged)
+    expect(mergedOpen.scene?.pages.length).toBe(2)
+    const mergedDoc = await PDFDocument.load(merged)
+    const mergedFonts = mergedDoc
+      .getPage(0)
+      .node.Resources()
+      ?.lookup(n('Font'), PDFDict)
+    const expectedFontPfx = fontResourcePrefix(mergedOpen.scene!.id)
+    expect(
+      mergedFonts?.keys().some((k) => matchesFontPrefix(k.asString().replace(/^\//, ''), expectedFontPfx)),
+    ).toBe(true)
+
+    // Compress preserve vs stripMetadata
+    const compKeep = await compressPdf(merged, { stripMetadata: false })
+    assertQpdfValid(compKeep, 'v3-comp-keep')
+    expect((await openEditor(compKeep)).scene?.pages.length).toBe(2)
+
+    const compStrip = await compressPdf(merged, { stripMetadata: true })
+    assertQpdfValid(compStrip, 'v3-comp-strip')
+    expect((await openEditor(compStrip)).scene).toBeNull()
+    if (HAS_PDFTOTEXT) {
+      expect(extractText(compStrip, 'v3-comp-strip')).toContain('Searchable V3 Heading')
+    }
+
+    // Split preserves page-level v3 scene & removes other page cleanly
+    const splitParts = await splitPdfPages(merged, [{ start: 1, end: 1 }])
+    expect(splitParts.outputs.length).toBe(1)
+    expect((await openEditor(splitParts.outputs[0].bytes)).scene?.pages.length).toBe(1)
+    const removed = await removePdfPages(merged, [0])
+    assertQpdfValid(removed, 'v3-removed')
+    const kept = (await openEditor(removed)).scene!
+    expect(kept.pages).toEqual([{ ...mergedOpen.scene!.pages[1], page: 1 }])
+    if (HAS_PDFTOTEXT) expect(extractText(removed, 'v3-removed')).toContain('Searchable V3 Heading')
+    const onlyEdited = await removePdfPages(merged, [3, 1])
+    assertQpdfValid(onlyEdited, 'v3-two-retained')
+    expect((await openEditor(onlyEdited)).scene?.pages).toEqual(
+      mergedOpen.scene!.pages.map((original, page) => ({ ...original, page })),
+    )
   })
 })

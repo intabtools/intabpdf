@@ -72,6 +72,22 @@ export default function CommandPalette({ isOpen, onClose }: CommandPaletteProps)
           },
         ]
       : []),
+    ...(import.meta.env.DEV
+      ? [
+          {
+            id: 'editor',
+            name: 'PDF Editor',
+            description: 'Add text boxes, shapes, and drawings locally',
+            category: 'Sign and convert',
+            keywords: ['editor', 'edit', 'text', 'draw', 'shapes', 'pdf'],
+            icon: 'pen',
+            action: () => {
+              navigate('/editor');
+              onClose();
+            },
+          },
+        ]
+      : []),
     {
       id: 'home',
       name: 'All Tools',

@@ -3,6 +3,14 @@ import type { Dispatch, FocusEvent, RefObject, SetStateAction } from 'react';
 import type { PageSize, PdfDocument } from './renderPage';
 import type { PdfLinkService } from './pdfLinks';
 
+export type ViewRotation = 0 | 90 | 180 | 270;
+
+export function rotatePageSize(size: PageSize, viewRotation: ViewRotation = 0): PageSize {
+  return viewRotation % 180 !== 0
+    ? { width: size.height, height: size.width }
+    : size;
+}
+
 export interface SearchMatch {
   id: number;
   pageNumber: number;
@@ -22,6 +30,7 @@ export interface VisiblePageProps {
   selectedMatch?: SearchMatch | null;
   linkService?: PdfLinkService;
   allowCopying?: boolean;
+  viewRotation?: ViewRotation;
 }
 
 export interface PageThumbnailProps {
@@ -29,6 +38,7 @@ export interface PageThumbnailProps {
   pageNumber: number;
   baseSize: PageSize;
   isActive: boolean;
+  viewRotation?: ViewRotation;
   onClick: () => void;
 }
 

@@ -1,8 +1,12 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useState } from 'react';
 import type { ReactNode } from 'react';
 import AppShell from './AppShell';
 import WebShell from './WebShell';
-import { ShellContext, type ShellMode } from './shellContextDef';
+import {
+  ShellContext,
+  type ActiveWorkspaceMode,
+  type ShellMode,
+} from './shellContextDef';
 import { getPlatformType } from '../platform';
 import { getDefaultShellVisibility } from '../config';
 
@@ -33,6 +37,34 @@ export default function ShellContainer({ children }: { children: ReactNode }): R
   const [showAppLayout, setShowAppLayout] = useState<boolean>(() => {
     return getDefaultShellVisibility(getPlatformType());
   });
+  const [activeWorkspace, setActiveWorkspace] = useState<ActiveWorkspaceMode>('none');
+
+  const [isDark, setIsDark] = useState<boolean>(() => {
+    try {
+      const saved = localStorage.getItem('intab.theme');
+      if (saved) return saved === 'dark';
+    } catch {
+      // Fall through to system preference
+    }
+    return (
+      typeof window !== 'undefined' &&
+      window.matchMedia &&
+      window.matchMedia('(prefers-color-scheme: dark)').matches
+    );
+  });
+
+  useLayoutEffect(() => {
+    document.documentElement.dataset.theme = isDark ? 'dark' : 'light';
+    try {
+      localStorage.setItem('intab.theme', isDark ? 'dark' : 'light');
+    } catch {
+      // Ignore
+    }
+  }, [isDark]);
+
+  const toggleTheme = useCallback(() => {
+    setIsDark((prev) => !prev);
+  }, []);
 
   const setShell = (mode: ShellMode) => {
     setShellState(mode);
@@ -63,7 +95,18 @@ export default function ShellContainer({ children }: { children: ReactNode }): R
   }, [shell]);
 
   return (
-    <ShellContext.Provider value={{ shell, setShell, showAppLayout, setShowAppLayout }}>
+    <ShellContext.Provider
+      value={{
+        shell,
+        setShell,
+        showAppLayout,
+        setShowAppLayout,
+        activeWorkspace,
+        setActiveWorkspace,
+        isDark,
+        toggleTheme,
+      }}
+    >
       {shell === 'web' ? (
         <WebShell
           onSwitchToApp={() => setShell('app')}

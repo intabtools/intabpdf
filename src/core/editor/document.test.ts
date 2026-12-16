@@ -13,17 +13,24 @@ import {
 } from 'pdf-lib'
 import { createCanvas } from '@napi-rs/canvas'
 import { saveEditor, openEditor } from './document'
-import { key, metadataV1, pieces } from './ownership'
+import { computePageDigest, key, metadataV1, pieces } from './ownership'
 import {
   artworkV1,
   colors,
+  createArrow,
+  createEllipse,
+  createFreehand,
+  createLine,
   createRect,
+  createTextBox,
+  opacityGsPrefix,
   prefix,
   toDisplay,
   toPdf,
   type Scene,
   type V1Scene,
 } from './scene'
+import { fontResourcePrefix, matchesFontPrefix } from './textLayout'
 import { checkBalance, decode } from './streams'
 import { mergePdfs } from '../merge'
 import { rotatePdfPages } from '../rotate'
@@ -379,7 +386,7 @@ describe('editable PDF core', () => {
       if (change === 'resources') p.node.Resources()!.set(n('Extra'), c.obj(1))
       if (change === 'art') stream(priv, 'End').contents.fill(32)
       if (change === 'data') data.contents.fill(0)
-      if (change === 'version') body.version = 3
+      if (change === 'version') body.version = 4
       if (change === 'id') body.objects[1].id = body.objects[0].id
       if (change === 'empty') body.objects = []
       if (change === 'checksum') body.checksum = 'stale'
@@ -452,9 +459,83 @@ describe('editable PDF core', () => {
     const doc = await PDFDocument.create()
     await expect(decode(doc.context.flateStream('x'.repeat(50000)), 4096)).rejects.toThrow()
     expect(() => checkBalance('q BT (Q) Tj ET % Q\n Q')).not.toThrow()
-    for (const s of ['Q', 'q', 'BT', 'BI', 'q (unterminated', '/Span BMC']) {
+    expect(() =>
+      checkBalance('/Artifact BMC\nq 0 0 595 842 re W* n\nEMC\nq 0 0 0 rg BT /F1 12 Tf (Tagged) Tj ET Q\nQ'),
+    ).not.toThrow()
+    for (const s of ['Q', 'q', 'BT', 'BI', 'q (unterminated', '/Span BMC', '<< [ >> ]']) {
       expect(() => checkBalance(s)).toThrow()
     }
+  })
+
+  it('opens tagged PDFs with interleaved BMC/q, v1 empty resource dicts, /Filter arrays, and benign stream keys', async () => {
+    const tagged = await PDFDocument.create()
+    const page = tagged.addPage([400, 300])
+    const contentStream = tagged.context.flateStream(
+      '/Artifact BMC\nq 0 0 400 300 re\nW* n\nEMC\n0 0 0 rg\n/Span << /MCID 0 >> BDC\nBT /F1 12 Tf 24 240 Td (LibreOffice tagged) Tj ET\nEMC\nQ',
+    )
+    contentStream.dict.set(n('DL'), tagged.context.obj(120))
+    contentStream.dict.set(n('Filter'), tagged.context.obj([n('FlateDecode')]))
+    page.node.set(n('Contents'), tagged.context.register(contentStream))
+
+    const openedTagged = await openEditor(await tagged.save())
+    expect(openedTagged.pages).toHaveLength(1)
+    expect(openedTagged.scene).toBeNull()
+
+    const taggedId = 'c'.repeat(32)
+    const editedTagged = await save(await tagged.save(), {
+      id: taggedId,
+      pages: [{ page: 0, groups: [], objects: [createRect('a'.repeat(32), 40, 40, colors.blue)] }],
+    })
+    const reopenedTagged = await openEditor(editedTagged)
+    expect(reopenedTagged.scene?.pages[0].objects.map((o) => o.id)).toEqual(['a'.repeat(32)])
+    const plainTagged = await save(editedTagged, { id: taggedId, pages: [] }, true)
+    expect((await openEditor(plainTagged)).scene).toBeNull()
+
+    // Phase 1 v1 PDF whose unedited Resources had empty ExtGState and Font sub-dictionaries:
+    // construct an authentic v1 metadata payload using the raw resourceHash (including empty subdicts).
+    const v1Base = await PDFDocument.create()
+    const v1Page = v1Base.addPage([400, 300])
+    v1Page.node.set(
+      n('Resources'),
+      v1Base.context.obj({ ExtGState: {}, Font: {} }),
+    )
+    const v1Id = '0123456789abcdef0123456789abcdef'
+    const v1Obj = { id: 'b'.repeat(32), x: 20, y: 20, fill: 'blue' as const }
+    const v1Saved = await PDFDocument.load(
+      await save(await v1Base.save(), { id: v1Id, page: 0, objects: [v1Obj] }),
+    )
+    const { g: v1G, hash: rawEmptyResHash } = await computePageDigest(v1Page, [], undefined, undefined, true)
+    const v1Priv = owned(v1Saved)
+    v1Saved.context.assign(v1Priv.get(n('End')) as PDFRef, v1Saved.context.stream(artworkV1(v1G, [v1Obj])))
+    v1Saved.context.assign(
+      v1Priv.get(n('Data')) as PDFRef,
+      v1Saved.context.stream(await metadataV1(v1Id, rawEmptyResHash, [v1Obj])),
+    )
+    const v1Bytes = await v1Saved.save()
+    const v1Opened = await openEditor(v1Bytes)
+    expect(v1Opened.scene?.id).toBe(v1Id)
+    expect(v1Opened.scene?.pages[0].objects).toHaveLength(1)
+    // Saving a new edit (migrating v1 -> v3) onto that v1 empty-subdict PDF must succeed too
+    const v1ReEdited = await save(v1Bytes, {
+      id: v1Id,
+      pages: [{ page: 0, groups: [], objects: [createRect('b'.repeat(32), 25, 25, colors.orange)] }],
+    })
+    expect((await openEditor(v1ReEdited)).scene?.pages[0].objects[0].x).toBe(25)
+
+    // Unsupported DecodeParms predictor and non-FlateDecode filters still fail closed with clear messages
+    const badFilterDoc = await PDFDocument.create()
+    const bfPage = badFilterDoc.addPage([200, 200])
+    const lzw = badFilterDoc.context.stream('x')
+    lzw.dict.set(n('Filter'), n('LZWDecode'))
+    bfPage.node.set(n('Contents'), badFilterDoc.context.register(lzw))
+    await expect(openEditor(await badFilterDoc.save())).rejects.toThrow(/unsupported stream decoding/i)
+
+    const badParmsDoc = await PDFDocument.create()
+    const bpPage = badParmsDoc.addPage([200, 200])
+    const dp = badParmsDoc.context.flateStream('0 0 0 rg')
+    dp.dict.set(n('DecodeParms'), badParmsDoc.context.obj({ Predictor: 12 }))
+    bpPage.node.set(n('Contents'), badParmsDoc.context.register(dp))
+    await expect(openEditor(await badParmsDoc.save())).rejects.toThrow(/compressed stream parameters/i)
   })
 
   it('checks existing tool rewrites, preserves interop edits, and refuses externally altered pages', async () => {
@@ -551,5 +632,86 @@ describe('editable PDF core', () => {
       expect(err.message, label).not.toMatch(/SyntaxError|Unexpected token|Expected instance of|zlib/i)
       if (label === 'bad json' || label === 'corrupt zlib') expect(err.cause, label).toBeDefined()
     }
+  })
+
+  it('persists Phase 4A v3 text, vector shapes and freehand paths with Font resource ownership and cleanup', async () => {
+    const baseBytes = await source()
+    const sceneId = 'f'.repeat(32)
+    const fPfx = fontResourcePrefix(sceneId)
+    const gsPfx = opacityGsPrefix(sceneId)
+    const sceneV3: Scene = {
+      id: sceneId,
+      pages: [
+        {
+          page: 1, // rotation: 90, unit: 2, cropped
+          groups: [],
+          objects: [
+            {
+              ...createTextBox('1'.repeat(32), 40, 60, 'Alpha Phase4A\nSecond line', '#111827'),
+              fontFamily: 'times',
+              bold: true,
+              italic: true,
+              underline: true,
+              strikeThrough: true,
+              align: 'center',
+              fontSize: 16,
+              opacity: 0.85,
+            },
+            {
+              ...createEllipse('2'.repeat(32), 200, 70, colors.orange),
+              strokeEnabled: true,
+              strokeColor: '#111827',
+              strokeWidth: 3,
+              rotation: 20,
+              opacity: 0.7,
+            },
+            createLine('3'.repeat(32), 40, 180, colors.blue, 140),
+            {
+              ...createArrow('4'.repeat(32), 40, 220, colors.orange, 140),
+              headStart: true,
+              headEnd: true,
+            },
+            createFreehand(
+              '5'.repeat(32),
+              { x: 220, y: 180, width: 120, height: 60, points: [0, 0.2, 0.4, 0.9, 1, 0.1] },
+              '#16a34a',
+              3,
+              0.8,
+            ),
+          ],
+        },
+      ],
+    }
+
+    // The old fixture painted a second line outside its 36 pt frame.
+    await expect(save(baseBytes, sceneV3, false)).rejects.toThrow(/Text does not fit/)
+    sceneV3.pages[0].objects[0].height = 48
+    const savedBytes = await save(baseBytes, sceneV3, false)
+    const opened = await openEditor(savedBytes)
+    expect(opened.scene).toEqual(sceneV3)
+
+    // Verify owned Font and ExtGState resources exist on page 1 alongside foreign font F1
+    const doc = await PDFDocument.load(savedBytes)
+    const res1 = doc.getPage(1).node.Resources()!
+    const fonts = res1.lookup(PDFName.of('Font'), PDFDict)
+    const gs = res1.lookup(PDFName.of('ExtGState'), PDFDict)
+    expect(fonts.keys().some((k) => matchesFontPrefix(k.asString().replace(/^\//, ''), fPfx))).toBe(true)
+    expect(gs.keys().some((k) => k.asString().replace(/^\//, '').startsWith(gsPfx))).toBe(true)
+
+    // Verify PDF operator balance on exported streams
+    const plainBytes = await save(savedBytes, sceneV3, true)
+    expect((await openEditor(plainBytes)).scene).toBeNull()
+
+    // Deleting all objects clears owned Font and ExtGState dictionaries cleanly without harming original fonts
+    const clearedBytes = await save(savedBytes, { id: sceneId, pages: [] }, false)
+    const clearedDoc = await PDFDocument.load(clearedBytes)
+    const clearedFonts = clearedDoc.getPage(1).node.Resources()?.lookupMaybe(PDFName.of('Font'), PDFDict)
+    const clearedGs = clearedDoc.getPage(1).node.Resources()?.lookupMaybe(PDFName.of('ExtGState'), PDFDict)
+    expect(
+      clearedFonts?.keys().some((k) => matchesFontPrefix(k.asString().replace(/^\//, ''), fPfx)) ?? false,
+    ).toBe(false)
+    expect(
+      clearedGs?.keys().some((k) => k.asString().replace(/^\//, '').startsWith(gsPfx)) ?? false,
+    ).toBe(false)
   })
 })

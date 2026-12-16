@@ -1,5 +1,6 @@
-import { PDFName, PDFRawStream } from 'pdf-lib'
-import { check, inputLimit } from './scene'
+import { PDFArray, PDFDict, PDFName, PDFNull, PDFRawStream } from 'pdf-lib'
+import { check } from './scene'
+import { checkBudget, InspectionLimitError, inputLimit } from './limits'
 
 export async function digest(bytes:Uint8Array|string){
   const data=typeof bytes==='string'?new TextEncoder().encode(bytes):bytes.slice()
@@ -10,11 +11,29 @@ export async function digest(bytes:Uint8Array|string){
 // Only the narrow content/scene stream profile emitted here is editable.
 // Stop reading as soon as the output budget is exhausted, including for Flate.
 export async function decode(stream:unknown,limit:number,prefixOnly=false){
-  check(stream instanceof PDFRawStream && (prefixOnly?stream.contents.length<=inputLimit:stream.contents.length<=limit))
-  check(stream.dict.keys().every(k=>k===PDFName.Length||k===PDFName.of('Filter')))
+  check(stream instanceof PDFRawStream,'This page contains an unsupported stream structure.')
+  checkBudget(
+    prefixOnly?stream.contents.length<=inputLimit:stream.contents.length<=limit,
+    'PDF stream is too large for editing.',
+  )
+  for(const unsupportedKey of ['F','FFilter','FDecodeParms','Crypt']){
+    check(!stream.dict.has(PDFName.of(unsupportedKey)),'This page uses an unsupported external or encrypted stream.')
+  }
+  const decodeParms=stream.dict.get(PDFName.of('DecodeParms'))
+  if(decodeParms!==undefined && decodeParms!==PDFNull){
+    check(
+      decodeParms instanceof PDFDict && decodeParms.keys().length===0,
+      'This page uses compressed stream parameters that are unsupported for editing.',
+    )
+  }
   const filter=stream.dict.get(PDFName.of('Filter'))
-  if(!filter)return prefixOnly?stream.contents.subarray(0,limit):stream.contents
-  check(filter===PDFName.of('FlateDecode') && typeof DecompressionStream==='function',
+  if(!filter || (filter instanceof PDFArray && filter.size()===0)){
+    return prefixOnly?stream.contents.subarray(0,limit):stream.contents
+  }
+  const isSingleFlate=
+    filter===PDFName.of('FlateDecode') ||
+    (filter instanceof PDFArray && filter.size()===1 && filter.get(0)===PDFName.of('FlateDecode'))
+  check(isSingleFlate && typeof DecompressionStream==='function',
     'This page requires unsupported stream decoding.')
   const reader=new Blob([stream.contents.slice()]).stream().pipeThrough(new DecompressionStream('deflate')).getReader()
   const parts:Uint8Array[]=[]
@@ -30,12 +49,12 @@ export async function decode(stream:unknown,limit:number,prefixOnly=false){
         if(size>=limit)break
       }else{
         size+=value.length
-        check(size<=limit,'PDF stream is too large for editing.')
+        checkBudget(size<=limit,'PDF stream is too large for editing.')
         parts.push(value)
       }
     }
   }catch(err){
-    if(err instanceof Error && err.message==='PDF stream is too large for editing.')throw err
+    if(err instanceof InspectionLimitError)throw err
     throw new Error('The PDF stream could not be decoded safely.',{cause:err})
   }finally{await reader.cancel().catch(()=>{})}
   const out=new Uint8Array(size)
@@ -47,7 +66,11 @@ export async function decode(stream:unknown,limit:number,prefixOnly=false){
 // Lex only structural operators. Never interpret tokens inside strings, comments
 // or names as graphics state. Inline image data needs a full parser, so decline it.
 export function checkBalance(source:string){
-  const stack:string[]=[]
+  const delims:string[]=[]
+  let qDepth=0
+  let btDepth=0
+  let bxDepth=0
+  let mcDepth=0
   const space=/[\0\t\n\f\r ]/
   const stop=/[\0\t\n\f\r ()<>[\]{}/%]/
   let i=0
@@ -63,28 +86,40 @@ export function checkBalance(source:string){
         else if(a==='(')depth++
         else if(a===')')depth--
       }
-      check(!depth);continue
+      check(!depth,'Unbalanced page graphics cannot be edited safely.');continue
     }
     if(c==='<' && source[i]!=='<'){
       const end=source.indexOf('>',i)
-      check(end>=0 && /^[\da-fA-F\s]*$/.test(source.slice(i,end)))
+      check(end>=0 && /^[\da-fA-F\s]*$/.test(source.slice(i,end)),'Unbalanced page graphics cannot be edited safely.')
       i=end+1;continue
     }
-    if(c==='<'||c==='>'){check(source[i++]===c)}
-    if(c==='<'||c==='['){stack.push(c==='<'?'>':']');continue}
-    if(c==='>'||c===']'){check(stack.pop()===c);continue}
-    check(!'){}'.includes(c))
+    if(c==='<'||c==='>'){check(source[i++]===c,'Unbalanced page graphics cannot be edited safely.')}
+    if(c==='<'||c==='['){
+      delims.push(c==='<'?'>':']')
+      check(delims.length<=256,'Unbalanced page graphics cannot be edited safely.')
+      continue
+    }
+    if(c==='>'||c===']'){
+      check(delims.pop()===c,'Unbalanced page graphics cannot be edited safely.')
+      continue
+    }
+    check(!'){}'.includes(c),'Unbalanced page graphics cannot be edited safely.')
     const start=i-1
     while(i<source.length&&!stop.test(source[i]))i++
     const token=source.slice(start,i)
     if(c==='/')continue
     check(!['BI','ID','EI'].includes(token),'Inline image data is unsupported in this editor.')
-    if(token==='q')stack.push('Q')
-    if(token==='BT')stack.push('ET')
-    if(token==='BX')stack.push('EX')
-    if(token==='BMC'||token==='BDC')stack.push('EMC')
-    if(['Q','ET','EX','EMC'].includes(token))check(stack.pop()===token)
-    check(stack.length<=256)
+    if(token==='q'){qDepth++;check(qDepth<=256,'Unbalanced page graphics cannot be edited safely.')}
+    else if(token==='Q'){qDepth--;check(qDepth>=0,'Unbalanced page graphics cannot be edited safely.')}
+    else if(token==='BT'){btDepth++;check(btDepth===1,'Unbalanced page graphics cannot be edited safely.')}
+    else if(token==='ET'){btDepth--;check(btDepth>=0,'Unbalanced page graphics cannot be edited safely.')}
+    else if(token==='BX'){bxDepth++;check(bxDepth<=256,'Unbalanced page graphics cannot be edited safely.')}
+    else if(token==='EX'){bxDepth--;check(bxDepth>=0,'Unbalanced page graphics cannot be edited safely.')}
+    else if(token==='BMC'||token==='BDC'){mcDepth++;check(mcDepth<=256,'Unbalanced page graphics cannot be edited safely.')}
+    else if(token==='EMC'){mcDepth--;check(mcDepth>=0,'Unbalanced page graphics cannot be edited safely.')}
   }
-  check(stack.length===0,'Unbalanced page graphics cannot be edited safely.')
+  check(
+    delims.length===0 && qDepth===0 && btDepth===0 && bxDepth===0 && mcDepth===0,
+    'Unbalanced page graphics cannot be edited safely.',
+  )
 }

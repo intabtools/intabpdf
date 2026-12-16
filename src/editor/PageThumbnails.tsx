@@ -46,6 +46,16 @@ function ThumbnailItem({
 
   useEffect(() => {
     const canvas = canvasRef.current;
+    return () => {
+      if (canvas) {
+        canvas.width = 0;
+        canvas.height = 0;
+      }
+    };
+  }, [visible]);
+
+  useEffect(() => {
+    const canvas = canvasRef.current;
     if (!visible || !canvas) return;
     const job = drawPageOnCanvas(pdf, pageIndex + 1, canvas, thumbScale);
     job.promise.catch(() => {
@@ -53,8 +63,6 @@ function ThumbnailItem({
     });
     return () => {
       job.cancel();
-      canvas.width = 0;
-      canvas.height = 0;
     };
   }, [pdf, pageIndex, thumbScale, visible]);
 

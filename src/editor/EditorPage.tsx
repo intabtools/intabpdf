@@ -1,32 +1,57 @@
-import { useContext, useEffect, useReducer, useRef, useState } from 'react';
-import { useBlocker } from 'react-router-dom';
+import { useDrawerFocus } from '../hooks/useDrawerFocus';
+import { createPortal } from 'react-dom';
+import { useWorkspaceMenu } from '../hooks/useWorkspaceMenu';
+import { useDocumentTitle } from '../platform/useDocumentTitle';
+import { useCallback, useContext, useEffect, useReducer, useRef, useState } from 'react';
+import { useBlocker, useNavigate } from 'react-router-dom';
 import {
+  AlignLeft, AlignCenter, AlignRight, AlignStartHorizontal, AlignCenterHorizontal, AlignEndHorizontal,
+  ArrowDown, ArrowDownToLine, ArrowUp, ArrowUpToLine, ClipboardPaste, Copy, CopyPlus,
+  Group, Ungroup, Scissors, Trash2, AlignHorizontalSpaceAround, AlignVerticalSpaceAround,
   ArrowLeft,
   ChevronLeft,
   ChevronRight,
+  Circle,
   Download,
+  Eye,
   Hand,
+  Home,
   Layers,
+  TriangleAlert,
   Magnet,
+  Minus,
+  Moon,
   MoreVertical,
   MousePointer2,
+  MoveUpRight,
   PanelLeft,
   PanelRight,
-  Plus,
+  PenTool,
   Redo2,
   Save,
   SlidersHorizontal,
+  Square,
   SquareDashedMousePointer,
+  Sun,
+  Type,
   Undo2,
   X,
   ZoomIn,
   ZoomOut,
 } from 'lucide-react';
+import PaperOrbit from '../components/PaperOrbit';
 import DropZone, { type ReadFailure } from '../components/DropZone';
 import ModalDialog from '../components/ModalDialog';
 import NoticeBanner from '../components/NoticeBanner';
-import { getPlatformType, openPdfInNewTab, platform, type OpenedFile } from '../platform';
-import { destroyPdf, loadPdf, type PdfDocument } from '../viewer/renderPage';
+import ToolIcon from '../components/ToolIcon';
+import ToolWebLayout from '../pages/tool/ToolWebLayout';
+import { useShell } from '../hooks/useShell';
+import { useToast } from '../hooks/useToast';
+import { TOOLS } from '../tools/registry';
+import { allowOpenRetry, getPlatformType, openPdfInNewTab, platform, type OpenedFile } from '../platform';
+import { outputLimit } from '../core/editor/limits';
+import { prepareEditor, type Session } from './prepare';
+import { destroyPdf } from '../viewer/renderPage';
 import { ViewerContext } from '../viewer/viewerContextDef';
 import { pdfProcessingService as service } from '../core/worker/service';
 import {
@@ -36,6 +61,7 @@ import {
   distributeSelection,
   expandSelectionToRoots,
   groupSelection,
+  getSelectedUnits,
   pasteClipboard,
   reorderSelection,
   rotateSelectionObjects,
@@ -53,55 +79,82 @@ import {
 } from '../core/editor/geometry';
 import {
   colors,
+  createArrow,
+  createEllipse,
+  createFreehand,
+  createLine,
   createRect,
+  createTextBox,
   fits,
+  objectAabb, textFits, textFitMessage, textBoxIssue,
   height,
-  inputLimit,
   MAX_OBJECTS_PER_PAGE,
   normalizeOpacity,
   validHexColor,
   width,
-  type Geometry,
   type PageScene,
-  type RectObject,
   type Scene,
+  type SceneObject,
+  type TextObject,
 } from '../core/editor/scene';
+import {
+  findUnsupportedTextChars,
+  layoutTextBox,
+  MAX_FONT_SIZE,
+  MAX_LINE_HEIGHT,
+  MIN_FONT_SIZE,
+  MIN_LINE_HEIGHT,
+  minTextBoxHeight,
+  normalizeTextContent,
+  STANDARD_FONT_FAMILIES,
+  TEXT_ALIGNS,
+} from '../core/editor/textLayout';
 import { changedPageBetween, history, newId } from './history';
 import PageSurface, { type EditorToolMode } from './PageSurface';
 import PageThumbnails from './PageThumbnails';
-import EditorInspector from './EditorInspector';
+import EditorInspector, { type DrawStyle, type ObjectPropsPatch } from './EditorInspector';
 import './editor.css';
 
-type Session = {
-  file: OpenedFile;
-  pdf: PdfDocument;
-  pages: Geometry[];
-  initial: Scene;
-  restored: boolean;
-  readonlyPages: number[];
-};
+const insertTools = [
+  ['text', 'Text', Type], ['rect', 'Rectangle', Square], ['ellipse', 'Ellipse', Circle],
+  ['line', 'Line', Minus], ['arrow', 'Arrow', MoveUpRight],
+] as const;
 
 type MobileSheet = 'pages' | 'properties' | 'layers' | null;
 
+const compactEditor = () =>
+  getPlatformType() !== 'electron' &&
+  window.matchMedia('(max-width: 799.98px), (max-width: 899.98px) and (pointer: coarse)').matches;
 const ZOOM_STEPS = [0.25, 0.5, 1, 1.375, 2, 4];
 const message = (e: unknown) => (e instanceof Error ? e.message : 'Unable to process this PDF.');
 
-export default function EditorPage() {
+type EntryProps = { prepared?: Session | null; onPreviewFailure?: (message: string) => void };
+
+export default function EditorPage({ prepared, onPreviewFailure }: EntryProps) {
   // Unmount the state owner on Close. An alternate React tree can otherwise
   // retain the previous session's entire input buffer until another render.
   const [generation, reset] = useReducer((value: number) => value + 1, 0);
+  if (prepared) return <Workspace session={prepared} close={reset} onPreviewFailure={onPreviewFailure} />;
   return <EditorSession key={generation} close={reset} />;
 }
 
 function EditorSession({ close }: { close: () => void }) {
   const viewer = useContext(ViewerContext);
+  const { shell, setActiveWorkspace } = useShell();
+  const { showToast } = useToast();
   const [session, setSession] = useState<Session | null>(null);
   const [failed, setFailed] = useState<OpenedFile | null>(null);
+  const entryRef = useRef<HTMLElement>(null);
   const [readFailure, setReadFailure] = useState<ReadFailure | null>(null);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const current = useRef<AbortController | null>(null);
   const seq = useRef(0);
+
+  useEffect(() => {
+    setActiveWorkspace?.('none');
+    return () => setActiveWorkspace?.('none');
+  }, [setActiveWorkspace]);
 
   useEffect(() => () => {
     current.current?.abort();
@@ -111,57 +164,48 @@ function EditorSession({ close }: { close: () => void }) {
     if (session) void destroyPdf(session.pdf);
   }, [session]);
 
-  async function open(file: OpenedFile | undefined, request: number, failure?: ReadFailure) {
-    const job = current.current;
-    if (!job || seq.current !== request) return;
-    const signal = job.signal;
-    try {
-      if (failure) {
-        setReadFailure(failure);
-        return;
+  const open = useCallback(
+    async (
+      file: OpenedFile | undefined,
+      request: number,
+      failure?: ReadFailure,
+    ) => {
+      const job = current.current;
+      if (!job || seq.current !== request) return;
+      const signal = job.signal;
+      try {
+        if (failure) {
+          setReadFailure(failure);
+          return;
+        }
+        if (!file) throw new Error('Could not read this file.');
+        const prepared = await prepareEditor(file, signal);
+        if (signal.aborted) void destroyPdf(prepared.pdf);
+        else setSession(prepared);
+      } catch (e) {
+        if (!signal.aborted) {
+          setError(message(e));
+          setFailed(file ?? null);
+        }
+      } finally {
+        if (current.current === job) {
+          current.current = null;
+          setBusy(false);
+        }
       }
-      if (!file) throw new Error('Could not read this file.');
-      const { pages, scene, background, readonlyPages = [] } = await service.execute(
-        'editor-open',
-        { buffer: file.bytes },
-        { signal },
-      );
-      signal.throwIfAborted();
-      const pdf = await loadPdf(background ?? file.bytes, {
-        stopAtErrors: true,
-        onLoadingTask: (task) => {
-          signal.addEventListener('abort', () => void task.destroy().catch(() => {}), { once: true });
-        },
-      });
-      if (signal.aborted || pdf.numPages !== pages.length) {
-        await destroyPdf(pdf);
-        throw new Error('The reader and editor disagree about page count.');
-      }
-      setSession({
-        file,
-        pdf,
-        pages,
-        initial: scene ?? { id: newId(), pages: [] },
-        restored: !!scene,
-        readonlyPages,
-      });
-    } catch (e) {
-      if (!signal.aborted) {
-        setError(message(e));
-        setFailed(file ?? null);
-      }
-    } finally {
-      if (current.current === job) {
-        current.current = null;
-        setBusy(false);
-      }
-    }
-  }
+    },
+    [],
+  );
 
+  useEffect(() => {
+    if (!busy && !session && (seq.current || error)) {
+      entryRef.current?.querySelector<HTMLButtonElement>('.dz')?.focus({ preventScroll: true });
+    }
+  }, [busy, session, error]);
   if (session) return <Workspace session={session} close={close} />;
 
-  return (
-    <section className="ed ed-start">
+  const startBody = (
+    <>
       <ModalDialog
         isOpen={!!readFailure}
         onClose={() => setReadFailure(null)}
@@ -181,7 +225,7 @@ function EditorSession({ close }: { close: () => void }) {
         dismissOnBackdrop={false}
         showCloseButton={false}
       >
-        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px', justifyContent: 'flex-end', marginTop: '16px' }}>
+        <div className="ed-dialog-actions">
           <button type="button" className="btn btn-secondary" onClick={() => setReadFailure(null)}>
             Cancel import
           </button>
@@ -198,14 +242,18 @@ function EditorSession({ close }: { close: () => void }) {
         </div>
       </ModalDialog>
 
-      <h1>PDF editor</h1>
-      <p>Add, resize, rotate and style rectangles locally. Reopen a saved PDF here to keep editing.</p>
+      {shell !== 'web' && <h1 className="ed-sr-only">PDF Editor</h1>}
 
       {busy ? (
-        <div className="ed-row">
-          <span role="status">Checking PDF…</span>
+        <div className="card busy" role="status" aria-live="polite">
+          <PaperOrbit size={44} />
+          <div className="busy-text">
+            <b>Preparing PDF…</b>
+            <small>Verifying document compatibility and structure locally.</small>
+          </div>
           <button
             type="button"
+            className="btn btn-secondary"
             onClick={() => {
               current.current?.abort();
               current.current = null;
@@ -217,14 +265,18 @@ function EditorSession({ close }: { close: () => void }) {
         </div>
       ) : (
         <DropZone
-          title="Open a PDF"
+          className="tool-file-picker"
+          describedBy={error ? 'ed-open-error' : undefined}
+          title="PDF Editor"
           ctaText="Choose PDF"
-          subtitle="Local files up to 16 MiB and 50 pages"
+          artwork={<ToolIcon name="pen" size={56} />}
+          showDropHint
+          subtitle="Add text, shapes and drawings locally"
           onFilesSelectedStart={(files) => {
             setReadFailure(null);
             setFailed(null);
             setError('');
-            if (files[0].size > inputLimit) {
+            if (files[0].size > outputLimit) {
               setError('Choose a PDF up to 16 MiB.');
               return false;
             }
@@ -241,48 +293,105 @@ function EditorSession({ close }: { close: () => void }) {
 
       {error && (
         <NoticeBanner variant="danger" role="alert" title="This file could not be opened for editing">
-          {error}
+          <span id="ed-open-error">{error}</span>
+          {failed && (
+            <div className="ed-start-actions">
+            <button
+              type="button"
+              className="btn btn-secondary"
+              onClick={() => {
+                if (getPlatformType() === 'web') {
+                  if (!openPdfInNewTab(failed.bytes, failed.name)) {
+                    setError('Allow a new tab to view the original PDF.');
+                  }
+                } else {
+                  viewer?.loadFile(failed);
+                }
+              }}
+            >
+              <Eye size={16} aria-hidden="true" />
+              <span>View original PDF</span>
+            </button>
+            </div>
+          )}
         </NoticeBanner>
       )}
-      {failed && (
-        <button
-          type="button"
-          className="ed-secondary-btn"
-          onClick={() => {
-            if (getPlatformType() === 'web') {
-              if (!openPdfInNewTab(failed.bytes, failed.name)) {
-                setError('Allow a new tab to view the original PDF.');
-              }
-            } else {
-              viewer?.loadFile(failed);
-            }
-          }}
-        >
-          View original PDF
-        </button>
-      )}
+    </>
+  );
+
+  if (shell === 'web') {
+    return (
+      <ToolWebLayout
+        toolName="PDF Editor"
+        otherTools={TOOLS.slice(0, 8)}
+        onComingSoonClick={(e) => {
+          e.preventDefault();
+          showToast('Coming soon');
+        }}
+      >
+        <section ref={entryRef} className="ed ed-start ed-start-web" aria-label="Open a PDF for editing">
+          {startBody}
+        </section>
+      </ToolWebLayout>
+    );
+  }
+
+  return (
+    <section ref={entryRef} className="cnt ed ed-start" aria-label="Open a PDF for editing">
+      {startBody}
     </section>
   );
 }
 
-function Workspace({ session, close }: { session: Session; close: () => void }) {
-  const { file, pages, pdf, initial, restored, readonlyPages } = session;
+type ExportedCopy = OpenedFile & { plain: boolean; confirmed: boolean; scene: Scene };
+
+type PendingLeaveAction =
+  | { kind: 'updated'; copy: ExportedCopy }
+  | { kind: 'close' }
+  | { kind: 'home' }
+  | { kind: 'viewer' }
+  | { kind: 'external'; file?: OpenedFile; onProceed: () => void };
+
+function Workspace({ session, close, onPreviewFailure }: EntryProps & { session: Session; close: () => void }) {
+  const { file, pages, pdf, initial, restored, readonlyPages, fromViewer, initialPage } = session;
+  const viewer = useContext(ViewerContext);
+  const navigate = useNavigate();
+  const { setActiveWorkspace, isDark = false, toggleTheme } = useShell();
   const [state, dispatch] = useReducer(history, { past: [], current: initial, future: [] });
   const { current: scene } = state;
   const [saved, setSaved] = useState(initial);
   const [selectionByPage, setSelectionByPage] = useState<Record<number, string[]>>(() =>
     initial.pages[0]?.objects[0] ? { [initial.pages[0].page]: [initial.pages[0].objects[0].id] } : {},
   );
-  const [page, setPage] = useState(initial.pages[0]?.page ?? 0);
+  const [page, setPage] = useState(initialPage);
   const [zoom, setZoom] = useState(0);
   const [mode, setMode] = useState<EditorToolMode>('select');
+  const [drawStyle, setDrawStyle] = useState<DrawStyle>({
+    strokeColor: colors.blue,
+    strokeWidth: 2.5,
+    opacity: 1,
+  });
   const [multiSelectMode, setMultiSelectMode] = useState(false);
   const [snapEnabled, setSnapEnabled] = useState(true);
   const [clipboard, setClipboard] = useState<ClipboardData | null>(null);
-  const [preview, setPreview] = useState<RectObject | null>(null);
+  const [preview, setPreview] = useState<SceneObject | null>(null);
+  const [draft, setDraft] = useState<{ id: string; value: string; issue: string } | null>(null);
+  const [editingTextId, setEditingTextId] = useState<string | null>(null);
   const [ready, setReady] = useState(false);
   const [error, setError] = useState('');
+  const previewVerified = useRef(false);
+  const previewReady = useCallback((value: boolean) => {
+    if (value) previewVerified.current = true;
+    setReady(value);
+  }, []);
+  const previewError = useCallback((reason: string) => {
+    if (onPreviewFailure && !previewVerified.current) onPreviewFailure(reason);
+    else setError(reason);
+  }, [onPreviewFailure]);
   const [notice, setNotice] = useState(restored ? 'Editable objects restored.' : '');
+  const [lastSavedDoc, setLastSavedDoc] = useState<ExportedCopy | null>(null);
+  const [downloadToConfirm, setDownloadToConfirm] = useState<ExportedCopy | null>(null);
+  const leaveAttempt = useRef(0);
   const [busy, setBusy] = useState<'checking' | 'saving' | null>(null);
   const [showPages, setShowPages] = useState(() =>
     typeof window !== 'undefined' ? window.innerWidth >= 1100 : true,
@@ -291,17 +400,27 @@ function Workspace({ session, close }: { session: Session; close: () => void }) 
     typeof window !== 'undefined' ? window.innerWidth >= 960 : true,
   );
   const [mobileSheet, setMobileSheet] = useState<MobileSheet>(null);
+  const drawer = useDrawerFocus(mobileSheet === 'pages');
+  const [actions, setActions] = useState<{ point: DOMRect; background: boolean } | null>(null);
+  const dismissActions = useCallback(() => setActions(null), []);
+  const { menu: actionMenu } = useWorkspaceMenu(!!actions, dismissActions, actions?.point);
   const [moreOpen, setMoreOpen] = useState(false);
+  const { trigger, menu } = useWorkspaceMenu(moreOpen, setMoreOpen);
   const [showFullName, setShowFullName] = useState(false);
   const [confirmCloseOpen, setConfirmCloseOpen] = useState(false);
+  const [pendingLeave, setPendingLeave] = useState<PendingLeaveAction | null>(null);
   const [keyboardOffset, setKeyboardOffset] = useState(0);
 
   const current = useRef<AbortController | null>(null);
   const wsRef = useRef<HTMLElement>(null);
   const sheetRef = useRef<HTMLElement>(null);
   const stayButtonRef = useRef<HTMLButtonElement>(null);
+  const inspectorTextRef = useRef<HTMLTextAreaElement>(null);
+  const incomingPending = useRef(false);
   const dismissHistoryPrompt = useRef(false);
-  const dirty = scene !== saved;
+  const bypassBlockerRef = useRef(false);
+  const dirty = scene !== saved || !!draft;
+  const nativeTitle = useDocumentTitle('editor', file.name, dirty);
   const g = pages[page];
   const pageReadonly = readonlyPages.includes(page);
   const currentPageScene: PageScene = scene.pages.find((p) => p.page === page) ?? {
@@ -313,7 +432,13 @@ function Workspace({ session, close }: { session: Session; close: () => void }) 
   const selectedIds = expandSelectionToRoots(currentPageScene, selectionByPage[page] ?? []);
   const editCounts = new Map(scene.pages.map((p) => [p.page, p.objects.length] as const));
 
+  useEffect(() => {
+    setActiveWorkspace?.('editor');
+    return () => setActiveWorkspace?.('none');
+  }, [setActiveWorkspace]);
+
   const blocker = useBlocker(({ historyAction }) => {
+    if (bypassBlockerRef.current) return false;
     if (busy === 'saving') return true;
     if (!dirty && !busy) return false;
     if (historyAction === 'POP' && confirmCloseOpen) {
@@ -324,27 +449,106 @@ function Workspace({ session, close }: { session: Session; close: () => void }) 
 
   useEffect(() => {
     if (blocker.state === 'blocked' && dismissHistoryPrompt.current) {
+      if (pendingLeave?.kind === 'external' && pendingLeave.file) allowOpenRetry(pendingLeave.file);
+      incomingPending.current = false;
       dismissHistoryPrompt.current = false;
+      leaveAttempt.current++;
+      setDownloadToConfirm(null);
       blocker.reset();
       setConfirmCloseOpen(false);
+      setPendingLeave(null);
     }
-  }, [blocker]);
+  }, [blocker, pendingLeave]);
+
+  const executeLeaveAction = useCallback(
+    (action: PendingLeaveAction | null, savedResult?: { name: string; bytes: Uint8Array } | null) => {
+      bypassBlockerRef.current = true;
+      current.current?.abort();
+      current.current = null;
+      if (action?.kind === 'updated') {
+        viewer?.loadFile({ name: action.copy.name, bytes: action.copy.bytes });
+        return;
+      }
+      if (action?.kind === 'external') {
+        action.onProceed();
+        return;
+      }
+      if (action?.kind === 'home') {
+        navigate('/', { replace: true });
+        return;
+      }
+      if (action?.kind === 'viewer') {
+        if (savedResult) viewer?.loadFile({ name: savedResult.name, bytes: savedResult.bytes });
+        else navigate(-1);
+        return;
+      }
+      if (blocker.state === 'blocked') {
+        blocker.proceed();
+      } else {
+        if (fromViewer) navigate('/editor', { replace: true });
+        else close();
+      }
+    },
+    [blocker, close, fromViewer, navigate, viewer],
+  );
+
+  const requestLeave = useCallback(
+    (action: PendingLeaveAction) => {
+      setMoreOpen(false);
+      if (!dirty && !busy) {
+        executeLeaveAction(action);
+      } else {
+        setPendingLeave(action);
+        setConfirmCloseOpen(true);
+      }
+    },
+    [busy, dirty, executeLeaveAction],
+  );
+
+  // Protect unsaved changes against incoming OS file-open / second-instance events
+  const setExternalFileGuard = viewer?.setExternalFileGuard;
+  useEffect(() => {
+    if (!setExternalFileGuard) return;
+    if (dirty || busy) {
+      setExternalFileGuard(({ file: incoming, onProceed }) => {
+        if (!incoming || confirmCloseOpen || blocker.state === 'blocked' || busy) {
+          if (incoming) allowOpenRetry(incoming);
+          setError(incoming ? 'Finish the current action, then open the incoming PDF again.' : 'Could not open the incoming PDF. Your edits are still here.');
+          return;
+        }
+        if (incomingPending.current) {
+          allowOpenRetry(incoming);
+          setError('Another PDF is waiting. Open additional files again after this action.');
+          return;
+        }
+        incomingPending.current = true;
+        setPendingLeave({ kind: 'external', file: incoming, onProceed });
+        setConfirmCloseOpen(true);
+      });
+    } else {
+      setExternalFileGuard(null);
+    }
+    return () => {
+      setExternalFileGuard(null);
+    };
+  }, [busy, dirty, setExternalFileGuard, confirmCloseOpen, blocker.state]);
 
   const stayHere = () => {
+    if (pendingLeave?.kind === 'external' && pendingLeave.file) allowOpenRetry(pendingLeave.file);
+    incomingPending.current = false;
+    leaveAttempt.current++;
+    setDownloadToConfirm(null);
     setConfirmCloseOpen(false);
+    setPendingLeave(null);
     blocker.reset?.();
   };
 
   const confirmLeave = () => {
     if (busy === 'saving') return;
+    const action = pendingLeave;
     setConfirmCloseOpen(false);
-    current.current?.abort();
-    current.current = null;
-    if (blocker.state === 'blocked') {
-      blocker.proceed();
-    } else {
-      close();
-    }
+    setPendingLeave(null);
+    executeLeaveAction(action);
   };
 
   useEffect(() => () => {
@@ -362,10 +566,39 @@ function Workspace({ session, close }: { session: Session; close: () => void }) 
     return () => window.removeEventListener('beforeunload', warn);
   }, [dirty, busy]);
 
+  useEffect(() => {
+    if (typeof window === 'undefined' || getPlatformType() !== 'electron') return;
+    let wasWide = window.innerWidth >= 1040;
+    const onResize = () => {
+      const wide = window.innerWidth >= 1040;
+      if (wasWide && !wide) setShowPages(false);
+      wasWide = wide;
+    };
+    window.addEventListener('resize', onResize);
+    return () => window.removeEventListener('resize', onResize);
+  }, []);
+
+  useEffect(() => {
+    if (!mobileSheet) return;
+    const opener = document.activeElement;
+    const resize = () => {
+      if (!compactEditor() && !document.querySelector('.ed-picker')) setMobileSheet(null);
+    };
+    window.addEventListener('resize', resize);
+    const sheet = sheetRef.current;
+    if (sheet && !sheet.contains(opener)) sheet.querySelector('button')?.focus({ preventScroll: true });
+    return () => {
+      window.removeEventListener('resize', resize);
+      if (sheet && opener instanceof HTMLElement && document.activeElement === document.body) {
+        opener.focus({ preventScroll: true });
+      }
+    };
+  }, [mobileSheet]);
+
   // Dismiss mobile sheets/menus on Escape, and guard Android hardware Back before navigation
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key !== 'Escape') return;
+      if (e.defaultPrevented || (e.key !== 'Escape' && e.code !== 'BrowserBack')) return;
       if (mobileSheet || moreOpen || showFullName) {
         e.preventDefault();
         setMobileSheet(null);
@@ -384,15 +617,14 @@ function Workspace({ session, close }: { session: Session; close: () => void }) 
 
   // Dismiss mobile popovers when tapping outside them
   useEffect(() => {
-    if (!moreOpen && !showFullName) return;
+    if (!showFullName) return;
     const onPointerDown = (e: PointerEvent) => {
       const target = e.target instanceof Element ? e.target : null;
-      if (moreOpen && !target?.closest('.ed-more-wrap')) setMoreOpen(false);
       if (showFullName && !target?.closest('.ed-doc-title-wrap')) setShowFullName(false);
     };
     document.addEventListener('pointerdown', onPointerDown, true);
     return () => document.removeEventListener('pointerdown', onPointerDown, true);
-  }, [moreOpen, showFullName]);
+  }, [showFullName]);
 
   // Track software keyboard height via visualViewport while a mobile sheet is open
   useEffect(() => {
@@ -444,6 +676,7 @@ function Workspace({ session, close }: { session: Session; close: () => void }) 
   }, [mobileSheet, selectionKey, zoom, page]);
 
   function setPageSelection(ids: string[], targetPage = page) {
+    if (draft || busy) return;
     setSelectionByPage((prev) => ({ ...prev, [targetPage]: ids }));
   }
 
@@ -467,7 +700,13 @@ function Workspace({ session, close }: { session: Session; close: () => void }) 
     setPageSelection(objects.filter((o) => next.has(o.id)).map((o) => o.id));
   }
 
-  function commitPageScene(nextPageScene: PageScene, targetPage = page): boolean {
+  function commitPageScene(nextPageScene: PageScene, targetPage = page, finishingText = false): boolean {
+    if (busy || (draft && !finishingText)) return false;
+    if (nextPageScene.objects.some(o => o.type === 'text' && !objects.includes(o) && !textFits(o))) {
+      setError(textFitMessage);
+      return false;
+    }
+    setLastSavedDoc(null);
     if (!nextPageScene.objects.every((o) => fits(pages[targetPage], o))) {
       setError('Stay inside the page and clear of links, annotations and fields.');
       return false;
@@ -485,77 +724,250 @@ function Workspace({ session, close }: { session: Session; close: () => void }) 
     return true;
   }
 
-  function add() {
-    if (objects.length >= MAX_OBJECTS_PER_PAGE) return;
-    const fillColor = objects.some((o) => o.fillColor === colors.blue) ? colors.orange : colors.blue;
-    for (let y = 16; y + height <= g.height; y += height + 12) {
-      for (let x = 16; x + width <= g.width; x += width + 12) {
-        const candidate = createRect(newId(), x, y, fillColor);
-        if (
-          !fits(g, candidate) ||
-          objects.some((o) => Math.abs(o.x - x) < width && Math.abs(o.y - y) < height)
-        ) {
-          continue;
+  function addObject(kind: 'text' | 'rect' | 'ellipse' | 'line' | 'arrow') {
+    if (draft || objects.length >= MAX_OBJECTS_PER_PAGE) return;
+    setEditingTextId(null);
+    const accent = objects.some(
+      (o) => ('fillColor' in o && o.fillColor === colors.blue) || ('strokeColor' in o && o.strokeColor === colors.blue),
+    )
+      ? colors.orange
+      : colors.blue;
+
+    const candidateId = newId();
+    const buildCandidate = (x: number, y: number): SceneObject => {
+      switch (kind) {
+        case 'text': {
+          const obj = createTextBox(candidateId, x, y);
+          const maxW = Math.max(MIN_OBJECT_SIZE, g.width - 32);
+          return obj.width > maxW ? { ...obj, width: maxW } : obj;
         }
-        commitPageScene({ ...currentPageScene, objects: [...objects, candidate] });
-        setPageSelection([candidate.id]);
-        setMode('select');
-        return;
+        case 'ellipse':
+          return createEllipse(candidateId, x, y, accent);
+        case 'line': {
+          const obj = createLine(candidateId, x, y, accent);
+          const maxW = Math.max(MIN_OBJECT_SIZE, g.width - 32);
+          return obj.width > maxW ? { ...obj, width: maxW } : obj;
+        }
+        case 'arrow': {
+          const obj = createArrow(candidateId, x, y, accent);
+          const maxW = Math.max(MIN_OBJECT_SIZE, g.width - 32);
+          return obj.width > maxW ? { ...obj, width: maxW } : obj;
+        }
+        case 'rect':
+        default:
+          return createRect(candidateId, x, y, accent);
+      }
+    };
+
+    const bounds = objects.map(objectAabb);
+    const place = (allowOverlap: boolean): SceneObject | null => {
+      for (let y = 16; y + height <= g.height; y += height + 12) {
+        for (let x = 16; x + width <= g.width; x += width + 12) {
+          const candidate = buildCandidate(x, y);
+          if (!fits(g, candidate) || (candidate.type === 'text' && !textFits(candidate))) continue;
+          const box = objectAabb(candidate);
+          if (
+            !allowOverlap &&
+            bounds.some(o => o.minX < box.maxX && box.minX < o.maxX && o.minY < box.maxY && box.minY < o.maxY)
+          ) {
+            continue;
+          }
+          return candidate;
+        }
+      }
+      return null;
+    };
+
+    const placed = place(false) ?? place(true);
+    if (!placed) {
+      setError(`No clear space for ${kind === 'text' ? 'a text box' : `a ${kind}`} on this page.`);
+      return;
+    }
+    if (!commitPageScene({ ...currentPageScene, objects: [...objects, placed] })) return;
+    setPageSelection([placed.id]);
+    setMode('select');
+    if (kind === 'text') {
+      const isNarrow = compactEditor();
+      if (isNarrow) {
+        setMobileSheet('properties');
+        requestAnimationFrame(() => {
+          inspectorTextRef.current?.focus();
+          inspectorTextRef.current?.select();
+        });
+      } else {
+        setEditingTextId(placed.id);
       }
     }
-    setError('No clear space for a rectangle on this page.');
   }
 
-  function commitProps(
-    id: string,
-    patch: {
-      x?: number;
-      y?: number;
-      width?: number;
-      height?: number;
-      changedAxis?: 'width' | 'height';
-      rotation?: number;
-      aspectLocked?: boolean;
-      fillEnabled?: boolean;
-      fillColor?: string;
-      strokeEnabled?: boolean;
-      strokeColor?: string;
-      strokeWidth?: number;
-      opacity?: number;
-    },
-  ) {
+  function handleCommitInkStroke(box: {
+    x: number;
+    y: number;
+    width: number;
+    height: number;
+    points: number[];
+  }) {
+    if (objects.length >= MAX_OBJECTS_PER_PAGE) {
+      setError('Maximum number of objects reached for this page.');
+      return;
+    }
+    const stroke = createFreehand(
+      newId(),
+      box,
+      drawStyle.strokeColor,
+      drawStyle.strokeWidth,
+      drawStyle.opacity,
+    );
+    if (!fits(g, stroke)) {
+      setError('Stay inside the page and clear of links, annotations and fields.');
+      return;
+    }
+    if (commitPageScene({ ...currentPageScene, objects: [...objects, stroke] })) {
+      setPageSelection([stroke.id]);
+    }
+  }
+
+  function cancelDraft() {
+    setDraft(null);
+    setEditingTextId(null);
+    setPreview(null);
+  }
+
+  function updateDraft(id: string, value: string, composing: boolean, commit = false) {
+    const prev = objects.find(o => o.id === id);
+    if (prev?.type !== 'text' || (draft && draft.id !== id)) return;
+    const next = { ...prev, text: normalizeTextContent(value) };
+    let issue = composing ? 'Finish composing text before saving.' : textBoxIssue(next);
+    if (!issue) {
+      const layout = layoutTextBox(next);
+      if (layout.overflows) next.height = Math.max(next.height, Math.ceil(layout.requiredHeight));
+      if (!fits(g, next) || !textFits(next)) issue = textFitMessage;
+    }
+    if (!draft && next.text === prev.text && !composing) {
+      if (commit) cancelDraft();
+      return;
+    }
+    setLastSavedDoc(null);
+    setNotice('');
+    if (issue || !commit) {
+      setDraft({ id, value, issue });
+      setPreview(issue ? null : next);
+      return;
+    }
+    if ((next.text !== prev.text || next.height !== prev.height) && !commitPageScene({
+      ...currentPageScene,
+      objects: objects.map(o => o.id === id ? next : o),
+    }, page, true)) return;
+    cancelDraft();
+  }
+
+  function commitProps(id: string, patch: ObjectPropsPatch) {
     const prev = objects.find((o) => o.id === id);
     if (!prev) return;
-    let updated: RectObject = { ...prev };
+    let updated: SceneObject = { ...prev };
 
-    if (patch.aspectLocked !== undefined) updated.aspectLocked = patch.aspectLocked;
-    if (patch.fillEnabled !== undefined) updated.fillEnabled = patch.fillEnabled;
-    if (patch.fillColor !== undefined && validHexColor(patch.fillColor)) {
-      updated.fillColor = patch.fillColor;
-    }
-    if (patch.strokeEnabled !== undefined) updated.strokeEnabled = patch.strokeEnabled;
-    if (patch.strokeColor !== undefined && validHexColor(patch.strokeColor)) {
-      updated.strokeColor = patch.strokeColor;
-    }
-    if (!updated.fillEnabled && !updated.strokeEnabled) updated.fillEnabled = true;
-
-    if (patch.strokeWidth !== undefined && Number.isFinite(patch.strokeWidth)) {
-      updated.strokeWidth = Math.min(MAX_STROKE_WIDTH, Math.max(0.5, patch.strokeWidth));
-    }
     if (patch.opacity !== undefined) {
       updated.opacity = normalizeOpacity(patch.opacity);
     }
 
+    if (updated.type === 'rect' || updated.type === 'ellipse') {
+      if (patch.aspectLocked !== undefined) updated.aspectLocked = patch.aspectLocked;
+      if (patch.fillEnabled !== undefined) updated.fillEnabled = patch.fillEnabled;
+      if (patch.fillColor !== undefined && validHexColor(patch.fillColor)) {
+        updated.fillColor = patch.fillColor;
+      }
+      if (patch.strokeEnabled !== undefined) updated.strokeEnabled = patch.strokeEnabled;
+      if (patch.strokeColor !== undefined && validHexColor(patch.strokeColor)) {
+        updated.strokeColor = patch.strokeColor;
+      }
+      if (!updated.fillEnabled && !updated.strokeEnabled) updated.fillEnabled = true;
+      if (patch.strokeWidth !== undefined && Number.isFinite(patch.strokeWidth)) {
+        updated.strokeWidth = Math.min(MAX_STROKE_WIDTH, Math.max(0.5, patch.strokeWidth));
+      }
+    } else if (updated.type === 'line' || updated.type === 'arrow' || updated.type === 'freehand') {
+      if (patch.aspectLocked !== undefined) updated.aspectLocked = patch.aspectLocked;
+      if (patch.strokeColor !== undefined && validHexColor(patch.strokeColor)) {
+        updated.strokeColor = patch.strokeColor;
+      }
+      if (patch.strokeWidth !== undefined && Number.isFinite(patch.strokeWidth)) {
+        updated.strokeWidth = Math.min(MAX_STROKE_WIDTH, Math.max(0.5, patch.strokeWidth));
+      }
+      if (updated.type === 'arrow') {
+        if (patch.headStart !== undefined) updated.headStart = patch.headStart;
+        if (patch.headEnd !== undefined) updated.headEnd = patch.headEnd;
+        if (!updated.headStart && !updated.headEnd) updated.headEnd = true;
+      }
+    } else if (updated.type === 'text') {
+      const nextFont =
+        patch.fontFamily && STANDARD_FONT_FAMILIES.includes(patch.fontFamily)
+          ? patch.fontFamily
+          : updated.fontFamily;
+      const nextBold = patch.bold ?? updated.bold;
+      const nextItalic = patch.italic ?? updated.italic;
+      const nextText = patch.text !== undefined ? normalizeTextContent(patch.text) : updated.text;
+      const bad = findUnsupportedTextChars(nextText, nextFont, nextBold, nextItalic);
+      if (bad.length > 0) {
+        setError(
+          `Unsupported character(s) for standard PDF fonts: ${bad
+            .slice(0, 6)
+            .map((u) => `'${u.char}'`)
+            .join(', ')}. Keep standard Latin/WinAnsi characters.`,
+        );
+        return;
+      }
+      updated.text = nextText;
+      updated.fontFamily = nextFont;
+      updated.bold = nextBold;
+      updated.italic = nextItalic;
+      if (patch.fontSize !== undefined && Number.isFinite(patch.fontSize)) {
+        updated.fontSize = Math.min(MAX_FONT_SIZE, Math.max(MIN_FONT_SIZE, patch.fontSize));
+      }
+      if (patch.color !== undefined && validHexColor(patch.color)) {
+        updated.color = patch.color;
+      }
+      if (patch.underline !== undefined) updated.underline = patch.underline;
+      if (patch.strikeThrough !== undefined) updated.strikeThrough = patch.strikeThrough;
+      if (patch.align && TEXT_ALIGNS.includes(patch.align)) updated.align = patch.align;
+      if (patch.lineHeight !== undefined && Number.isFinite(patch.lineHeight)) {
+        updated.lineHeight = Math.min(
+          MAX_LINE_HEIGHT,
+          Math.max(MIN_LINE_HEIGHT, patch.lineHeight),
+        );
+      }
+    }
+
     if (patch.width !== undefined && patch.height !== undefined) {
+      const locked = 'aspectLocked' in updated ? updated.aspectLocked : false;
+      const minH =
+        updated.type === 'text'
+          ? minTextBoxHeight(updated.fontSize, updated.lineHeight)
+          : MIN_OBJECT_SIZE;
       const sized = resizeBoxTopLeft(
         updated,
         patch.width,
         patch.height,
-        updated.aspectLocked,
+        locked,
         patch.changedAxis ?? 'width',
         MIN_OBJECT_SIZE,
       );
-      updated = { ...updated, ...sized };
+      updated = {
+        ...updated,
+        width: sized.width,
+        height: Math.max(minH, sized.height),
+      };
+    } else if (updated.type === 'text') {
+      const minH = minTextBoxHeight(updated.fontSize, updated.lineHeight);
+      if (updated.height < minH) updated.height = minH;
+      const layout = layoutTextBox(updated);
+      if (layout.overflows) {
+        const expanded: TextObject = {
+          ...updated,
+          height: Math.max(updated.height, Math.ceil(layout.requiredHeight)),
+        };
+        if (fits(g, expanded)) {
+          updated = expanded;
+        }
+      }
     }
     if (patch.x !== undefined && Number.isFinite(patch.x)) updated.x = patch.x;
     if (patch.y !== undefined && Number.isFinite(patch.y)) updated.y = patch.y;
@@ -568,6 +980,32 @@ function Workspace({ session, close }: { session: Session; close: () => void }) 
       ...currentPageScene,
       objects: objects.map((o) => (o.id === id ? updated : o)),
     });
+  }
+
+  function startEditText(id: string) {
+    if (draft && draft.id !== id) return;
+    setPageSelection([id]);
+    setMode('select');
+    const isNarrow = compactEditor();
+    if (isNarrow) {
+      setMobileSheet('properties');
+      requestAnimationFrame(() => {
+        inspectorTextRef.current?.focus();
+      });
+    } else {
+      setEditingTextId(id);
+    }
+  }
+
+  function openContext(x: number, y: number, id?: string) {
+    if (!ready || busy || draft || editingTextId || (!id && !objects.length && !clipboard)) return;
+    if (id && !selectedIds.includes(id)) handleSelectIds([id]);
+    setActions({ point: new DOMRect(x, y), background: !id });
+  }
+
+  function openActions(button: HTMLButtonElement) {
+    const rect = button.getBoundingClientRect();
+    openContext(rect.left, rect.bottom, selectedIds[0]);
   }
 
   function duplicateSelected() {
@@ -588,6 +1026,7 @@ function Workspace({ session, close }: { session: Session; close: () => void }) 
     const snap = buildClipboard(currentPageScene, selectedIds);
     if (!snap) return;
     setClipboard(snap);
+    setLastSavedDoc(null);
     setNotice(
       `Copied ${snap.objects.length} ${snap.objects.length === 1 ? 'object' : 'objects'}.`,
     );
@@ -663,6 +1102,8 @@ function Workspace({ session, close }: { session: Session; close: () => void }) 
   }
 
   function step(action: 'undo' | 'redo') {
+    if (draft || busy) return;
+    setLastSavedDoc(null);
     const target = action === 'undo' ? state.past.at(-1) : state.future[0];
     if (!target) return;
     const diffPage = changedPageBetween(scene, target);
@@ -684,14 +1125,17 @@ function Workspace({ session, close }: { session: Session; close: () => void }) 
       targetPage,
     );
     setPreview(null);
+    setEditingTextId(null);
     setError('');
     setNotice('');
   }
 
   function goToPage(nextPage: number) {
+    if (draft) return;
     if (nextPage < 0 || nextPage >= pages.length || nextPage === page || busy) return;
     setReady(false);
     setPreview(null);
+    setEditingTextId(null);
     setError('');
     setPage(nextPage);
     setMobileSheet(null);
@@ -706,16 +1150,35 @@ function Workspace({ session, close }: { session: Session; close: () => void }) 
         : Math.max(0, idx <= 0 ? 0 : idx - 1);
     const next = ZOOM_STEPS[nextIdx];
     if (next !== zoom) {
-      setReady(false);
       setZoom(next);
     }
   }
 
-  async function save(plain: boolean) {
-    if (current.current || !ready) return;
+  // Saving temporarily replaces the buttons with progress. Recover keyboard
+  // focus only if the user hasn't already moved it elsewhere.
+  const restoreSaveFocus = useRef<'save' | 'export' | 'more' | null>(null);
+  useEffect(() => {
+    if (busy || !restoreSaveFocus.current) return;
+    const action = restoreSaveFocus.current;
+    restoreSaveFocus.current = null;
+    if (document.activeElement !== document.body) return;
+    const target = action === 'more' ? trigger.current : wsRef.current?.querySelector<HTMLButtonElement>(
+      action === 'save' ? '.ed-topbar-right .ed-primary' : '.ed-topbar-right .ed-desktop-only',
+    );
+    (target?.offsetWidth ? target : trigger.current)?.focus({ preventScroll: true });
+  }, [busy, trigger]);
+
+  async function save(
+    plain: boolean,
+  ): Promise<ExportedCopy | null> {
+    if (current.current || !ready || draft) return null;
+    if (!confirmCloseOpen && blocker.state !== 'blocked') {
+      restoreSaveFocus.current = moreOpen ? 'more' : plain ? 'export' : 'save';
+    }
     setMoreOpen(false);
     const job = new AbortController();
     current.current = job;
+    setLastSavedDoc(null);
     setBusy('checking');
     setError('');
     setNotice('');
@@ -728,27 +1191,31 @@ function Workspace({ session, close }: { session: Session; close: () => void }) 
       job.signal.throwIfAborted();
       if (!platform.saveFile) throw new Error('File saving is unavailable.');
       setBusy('saving');
-      const result = await platform.saveFile(
-        bytes,
-        file.name.replace(/\.pdf$/i, '') + (plain ? '-plain.pdf' : '-edited.pdf'),
-        'application/pdf',
-      );
-      if (job.signal.aborted) return;
+      const suggestedName =
+        file.name.replace(/\.pdf$/i, '') + (plain ? '-plain.pdf' : '-edited.pdf');
+      const result = await platform.saveFile(bytes, suggestedName, 'application/pdf');
+      if (job.signal.aborted) return null;
       if (!result?.saved) {
         if (result?.outcome === 'cancelled') {
           setNotice('Save cancelled. You can try again.');
-          return;
+          return null;
         }
         throw new Error(result?.message || 'Could not save. Try again.');
       }
-      if (result.outcome === 'saved' || result.outcome === 'replaced') {
+      const confirmed = result.outcome === 'saved' || result.outcome === 'replaced';
+      const savedEntry = { name: result.fileName || suggestedName, bytes, plain, confirmed, scene };
+      if (confirmed) {
         if (!plain) setSaved(scene);
+        setLastSavedDoc(savedEntry);
         setNotice(result.cleanupWarning?.message || 'PDF saved.');
-      } else {
-        setNotice('Download started. Check your downloads before closing.');
+        return savedEntry;
       }
+      setLastSavedDoc(savedEntry);
+      setNotice('Download started. Check your downloads before closing.');
+      return savedEntry;
     } catch (e) {
       if (!job.signal.aborted) setError(message(e));
+      return null;
     } finally {
       if (current.current === job) {
         setBusy(null);
@@ -761,8 +1228,63 @@ function Workspace({ session, close }: { session: Session; close: () => void }) 
   const editedReadonlyPage = scene.pages.some(
     (p) => p.objects.length > 0 && readonlyPages.includes(p.page),
   );
-  const canSave = ready && !editedReadonlyPage && (hasEditsOnAnyPage || restored);
-  const canPlain = ready && (hasEditsOnAnyPage || restored);
+  const canSave = ready && !draft?.issue && !editedReadonlyPage && (hasEditsOnAnyPage || restored);
+  const canPlain = ready && !draft?.issue && (hasEditsOnAnyPage || restored);
+
+  let actionItems = null;
+  if (actions) {
+    const ids = actions.background ? [] : selectedIds;
+    const units = getSelectedUnits(currentPageScene, ids);
+    const single = ids.length === 1 ? objects.find(o => o.id === ids[0]) : undefined;
+    const item = (label: string, Icon: typeof Copy, run: () => void) => (
+      <button type="button" role="menuitem" tabIndex={-1} onClick={() => {
+        dismissActions();
+        run();
+      }}>
+        <Icon size={16} aria-hidden="true" />{label}
+      </button>
+    );
+    const canRaise = ids.length > 0 && !!reorderSelection(currentPageScene, ids, 'forward');
+    const canLower = ids.length > 0 && !!reorderSelection(currentPageScene, ids, 'backward');
+    actionItems = (<>
+        {single?.type === 'text' && (
+          <button type="button" role="menuitem" tabIndex={-1} onClick={() => {
+            dismissActions();
+            startEditText(single.id);
+          }}>
+            <Type size={16} aria-hidden="true" /> Edit text
+          </button>
+        )}
+        {ids.length > 0 && <>
+          {item('Cut', Scissors, cutSelected)}
+          {item('Copy', Copy, copySelected)}
+          {ids.length + objects.length <= MAX_OBJECTS_PER_PAGE && item('Duplicate', CopyPlus, duplicateSelected)}
+        </>}
+        {clipboard && clipboard.objects.length + objects.length <= MAX_OBJECTS_PER_PAGE && item('Paste', ClipboardPaste, pasteSaved)}
+        {actions.background && objects.length > 0 && item('Select all', SquareDashedMousePointer,
+          () => handleSelectIds(objects.map(o => o.id)))}
+        {ids.length > 0 && <>
+          {units.length >= 2 && item('Group', Group, groupSelected)}
+          {units.some(u => u.kind === 'group') && item('Ungroup', Ungroup, ungroupSelected)}
+          {canRaise && item('Bring forward', ArrowUp, () => orderSelected('forward'))}
+          {canLower && item('Send backward', ArrowDown, () => orderSelected('backward'))}
+          {canRaise && objects.length - ids.length > 1 && item('Bring to front', ArrowUpToLine, () => orderSelected('front'))}
+          {canLower && objects.length - ids.length > 1 && item('Send to back', ArrowDownToLine, () => orderSelected('back'))}
+          <div className="ed-menu-group" role="presentation">{units.length > 1 ? 'Align selection' : 'Align to page'}</div>
+          {item('Align left', AlignLeft, () => alignSelected('left'))}
+          {item('Center horizontally', AlignCenter, () => alignSelected('hcenter'))}
+          {item('Align right', AlignRight, () => alignSelected('right'))}
+          {item('Align top', AlignStartHorizontal, () => alignSelected('top'))}
+          {item('Center vertically', AlignCenterHorizontal, () => alignSelected('vcenter'))}
+          {item('Align bottom', AlignEndHorizontal, () => alignSelected('bottom'))}
+          {units.length >= 3 && <>
+            {item('Distribute horizontally', AlignHorizontalSpaceAround, () => distributeSelected('horizontal'))}
+            {item('Distribute vertically', AlignVerticalSpaceAround, () => distributeSelected('vertical'))}
+          </>}
+          {item('Delete', Trash2, remove)}
+        </>}
+    </>);
+  }
 
   const hasBottomSheet = mobileSheet === 'properties' || mobileSheet === 'layers';
   const effectiveKbOffset = hasBottomSheet ? keyboardOffset : 0;
@@ -775,8 +1297,10 @@ function Workspace({ session, close }: { session: Session; close: () => void }) 
       style={kbOpen ? ({ '--ed-kb-offset': `${effectiveKbOffset}px` } as React.CSSProperties) : undefined}
       aria-label="PDF editor workspace"
       onKeyDown={(e) => {
+        // React portal events bubble from the leave dialog to this workspace.
         if (
-          busy ||
+          !e.currentTarget.contains(e.target as Node) ||
+          busy || moreOpen || actions || mobileSheet === 'pages' || confirmCloseOpen || blocker.state === 'blocked' ||
           e.nativeEvent.isComposing ||
           e.target instanceof HTMLInputElement ||
           e.target instanceof HTMLTextAreaElement ||
@@ -786,6 +1310,16 @@ function Workspace({ session, close }: { session: Session; close: () => void }) 
         }
         const k = e.key.toLowerCase();
         const mod = e.ctrlKey || e.metaKey;
+        if (e.key === 'ContextMenu' || (e.shiftKey && e.key === 'F10')) {
+          e.preventDefault();
+          if (wsRef.current?.querySelector('[data-gesturing]')) return;
+          const target = wsRef.current?.querySelector('[data-selected-object="true"]')
+            ?? wsRef.current?.querySelector('.ed-paper svg');
+          const rect = target?.getBoundingClientRect();
+          if (rect) openContext(rect.left + rect.width / 2, rect.top + rect.height / 2, selectedIds[0]);
+          return;
+        }
+        if (draft) return;
         if (mod && (k === 'z' || k === 'y')) {
           e.preventDefault();
           step(k === 'y' || e.shiftKey ? 'redo' : 'undo');
@@ -813,8 +1347,10 @@ function Workspace({ session, close }: { session: Session; close: () => void }) 
         } else if (mod && e.key === '[' && selectedIds.length && ready) {
           e.preventDefault();
           orderSelected(e.shiftKey ? 'back' : 'backward');
-        } else if (!mod && !e.altKey && (k === 'v' || k === 'h')) {
-          setMode(k === 'v' ? 'select' : 'pan');
+        } else if (!mod && !e.altKey && (k === 'v' || k === 'h' || k === 'd')) {
+          setEditingTextId(null);
+          if (k === 'd') setPageSelection([]);
+          setMode(k === 'v' ? 'select' : k === 'h' ? 'pan' : 'draw');
         } else if (selectedIds.length && ready) {
           const delta = e.shiftKey ? 10 : 1;
           if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.key)) {
@@ -834,23 +1370,20 @@ function Workspace({ session, close }: { session: Session; close: () => void }) 
         }
       }}
     >
-      {/* Top document bar */}
+      {/* Top dedicated document workspace header */}
       <header className="ed-topbar">
         <div className="ed-topbar-left">
           <button
             type="button"
             className="ed-btn ed-close-btn"
-            aria-label="Close"
+            aria-label={fromViewer ? 'Back to viewer' : 'Close'}
             disabled={!!busy}
-            onClick={() => {
-              if (!dirty && !busy) close();
-              else setConfirmCloseOpen(true);
-            }}
+            onClick={() => requestLeave({ kind: fromViewer ? 'viewer' : 'close' })}
           >
             <ArrowLeft size={17} aria-hidden="true" />
-            <span>Close</span>
+            <span>{fromViewer ? 'Back to viewer' : 'Close'}</span>
           </button>
-          <div className="ed-doc-title-wrap">
+          {!nativeTitle && <div className="ed-doc-title-wrap">
             <button
               type="button"
               className="ed-doc-title"
@@ -874,8 +1407,8 @@ function Workspace({ session, close }: { session: Session; close: () => void }) 
                 </button>
               </div>
             )}
-          </div>
-          {dirty && (
+          </div>}
+          {!nativeTitle && dirty && (
             <span className="ed-dirty-pill" title="Unsaved changes">
               <span className="ed-dirty-dot" aria-hidden="true" />
               <span className="ed-dirty-label">Unsaved</span>
@@ -889,7 +1422,7 @@ function Workspace({ session, close }: { session: Session; close: () => void }) 
             className="ed-btn ed-icon-btn"
             aria-label="Undo"
             title="Undo (Ctrl+Z)"
-            disabled={!!busy || !state.past.length}
+            disabled={!!busy || !!draft?.issue || !state.past.length}
             onClick={() => step('undo')}
           >
             <Undo2 size={17} aria-hidden="true" />
@@ -899,7 +1432,7 @@ function Workspace({ session, close }: { session: Session; close: () => void }) 
             className="ed-btn ed-icon-btn"
             aria-label="Redo"
             title="Redo (Ctrl+Shift+Z)"
-            disabled={!!busy || !state.future.length}
+            disabled={!!busy || !!draft?.issue || !state.future.length}
             onClick={() => step('redo')}
           >
             <Redo2 size={17} aria-hidden="true" />
@@ -929,8 +1462,8 @@ function Workspace({ session, close }: { session: Session; close: () => void }) 
             <>
               <button
                 type="button"
-                className="ed-btn ed-desktop-only"
-                disabled={!canPlain}
+                className="ed-btn ed-desktop-only" title="Export a copy without private editing data"
+                disabled={!canPlain} aria-description="Keeps the appearance and removes private editing data"
                 onClick={() => void save(true)}
               >
                 <Download size={16} aria-hidden="true" />
@@ -939,28 +1472,36 @@ function Workspace({ session, close }: { session: Session; close: () => void }) 
               <button
                 type="button"
                 className="ed-btn ed-primary"
-                aria-label="Save PDF"
+                aria-label="Save PDF" title="Save with editable InTabPDF objects" aria-description="Keeps your added objects editable in InTabPDF"
                 disabled={!canSave}
                 onClick={() => void save(false)}
               >
                 <Save size={16} aria-hidden="true" />
                 <span>Save PDF</span>
               </button>
-              <div className="ed-more-wrap ed-mobile-only">
+              <div className="ed-more-wrap">
                 <button
                   type="button"
                   className="ed-btn ed-icon-btn"
-                  aria-label="More save options"
+                  ref={trigger} aria-haspopup="menu"
+                  aria-label="More actions"
                   aria-expanded={moreOpen}
                   onClick={() => setMoreOpen((v) => !v)}
                 >
                   <MoreVertical size={17} aria-hidden="true" />
                 </button>
                 {moreOpen && (
-                  <div className="ed-more-menu" role="menu">
-                    <div className="ed-more-filename" title={file.name}>
-                      {file.name}
+                  <div ref={menu} className="ed-more-menu" role="menu" aria-label="Editor actions">
+                    <div className="ed-more-filename" role="presentation" title={file.name}>
+                      <bdi>{file.name}</bdi>
                     </div>
+                    {insertTools.slice(2).map(([kind, label, Icon]) => (
+                      <button key={kind} type="button" className="ed-shape-option" role="menuitem"
+                        disabled={!ready || !!draft || objects.length >= MAX_OBJECTS_PER_PAGE}
+                        onClick={() => { setMoreOpen(false); addObject(kind); }}>
+                        <Icon size={16} /> Add {label.toLowerCase()}
+                      </button>
+                    ))}
                     <button
                       type="button"
                       role="menuitemcheckbox"
@@ -975,13 +1516,46 @@ function Workspace({ session, close }: { session: Session; close: () => void }) 
                     </button>
                     <button
                       type="button"
-                      role="menuitem"
-                      disabled={!canPlain}
+                      role="menuitem" aria-label="Export plain PDF"
+                      disabled={!canPlain} aria-description="Keeps the appearance and removes private editing data"
                       onClick={() => void save(true)}
+                      title="Exports a copy without editable objects"
                     >
                       <Download size={16} aria-hidden="true" />
-                      <span>Export plain PDF</span>
+                      <span>Export plain PDF<small>Removes private editing data</small></span>
                     </button>
+                    {toggleTheme && (
+                      <button
+                        type="button"
+                        role="menuitemcheckbox"
+                        aria-checked={isDark}
+                        onClick={() => {
+                          toggleTheme();
+                          setMoreOpen(false);
+                        }}
+                      >
+                        {isDark ? <Sun size={16} aria-hidden="true" /> : <Moon size={16} aria-hidden="true" />}
+                        <span>{isDark ? 'Switch to light theme' : 'Switch to dark theme'}</span>
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => requestLeave({ kind: 'home' })}
+                    >
+                      <Home size={16} aria-hidden="true" />
+                      <span>All tools</span>
+                    </button>
+                    {fromViewer && (
+                      <button
+                        type="button"
+                        role="menuitem"
+                        onClick={() => requestLeave({ kind: 'close' })}
+                      >
+                        <X size={16} aria-hidden="true" />
+                        <span>Close PDF</span>
+                      </button>
+                    )}
                   </div>
                 )}
               </div>
@@ -992,7 +1566,7 @@ function Workspace({ session, close }: { session: Session; close: () => void }) 
 
       {/* Secondary editing & view toolbar */}
       <div className="ed-subbar" role="toolbar" aria-label="Editing tools">
-        <div className="ed-tool-group ed-desktop-only">
+        <div className="ed-tool-group">
           <button
             type="button"
             className="ed-btn ed-icon-btn"
@@ -1008,8 +1582,11 @@ function Workspace({ session, close }: { session: Session; close: () => void }) 
             type="button"
             className="ed-btn"
             aria-pressed={mode === 'select'}
-            title="Select & move (V)"
-            onClick={() => setMode('select')}
+            aria-label="Select" title="Select & move (V)"
+            onClick={() => {
+              setEditingTextId(null);
+              setMode('select');
+            }}
           >
             <MousePointer2 size={16} aria-hidden="true" />
             <span>Select</span>
@@ -1018,8 +1595,11 @@ function Workspace({ session, close }: { session: Session; close: () => void }) 
             type="button"
             className="ed-btn"
             aria-pressed={mode === 'pan'}
-            title="Pan canvas (H)"
-            onClick={() => setMode('pan')}
+            aria-label="Pan" title="Pan canvas (H)"
+            onClick={() => {
+              setEditingTextId(null);
+              setMode('pan');
+            }}
           >
             <Hand size={16} aria-hidden="true" />
             <span>Pan</span>
@@ -1027,12 +1607,29 @@ function Workspace({ session, close }: { session: Session; close: () => void }) 
           <button
             type="button"
             className="ed-btn"
-            disabled={!ready || objects.length >= MAX_OBJECTS_PER_PAGE}
-            onClick={add}
+            aria-pressed={mode === 'draw'}
+            aria-label="Draw" title="Freehand draw (D)"
+            onClick={() => {
+              setEditingTextId(null);
+              setPageSelection([]);
+              setMode('draw');
+            }}
           >
-            <Plus size={16} aria-hidden="true" />
-            <span>Add rectangle</span>
+            <PenTool size={16} aria-hidden="true" />
+            <span>Draw</span>
           </button>
+          <span className="ed-tool-sep" aria-hidden="true" />
+          {insertTools.map(([kind, label, Icon]) => (
+            <button key={kind} type="button"
+              className={`ed-btn ed-insert ed-insert-${kind}`}
+              aria-label={`Add ${label.toLowerCase()}`}
+              title={`Add ${label.toLowerCase()}`}
+              disabled={!!busy || !ready || !!draft?.issue || objects.length >= MAX_OBJECTS_PER_PAGE}
+              onClick={() => addObject(kind)}>
+              <Icon size={16} aria-hidden="true" />
+              <span>{label}</span>
+            </button>
+          ))}
           <span className="ed-tool-sep" aria-hidden="true" />
           <button
             type="button"
@@ -1050,7 +1647,7 @@ function Workspace({ session, close }: { session: Session; close: () => void }) 
           <button
             type="button"
             className="ed-btn ed-icon-btn ed-mobile-only"
-            aria-label="Page thumbnails"
+            aria-label="Page thumbnails" title="Page thumbnails"
             aria-pressed={mobileSheet === 'pages'}
             onClick={() => setMobileSheet((s) => (s === 'pages' ? null : 'pages'))}
           >
@@ -1072,7 +1669,7 @@ function Workspace({ session, close }: { session: Session; close: () => void }) 
               type="button"
               className="ed-btn ed-icon-btn"
               aria-label="Previous page"
-              disabled={!!busy || page <= 0}
+              disabled={!!busy || !!draft?.issue || page <= 0}
               onClick={() => goToPage(page - 1)}
             >
               <ChevronLeft size={16} aria-hidden="true" />
@@ -1086,7 +1683,7 @@ function Workspace({ session, close }: { session: Session; close: () => void }) 
             >
               {pages.map((_, i) => (
                 <option value={i} key={i}>
-                  Page {i + 1} of {pages.length}
+                  {i + 1} / {pages.length}
                 </option>
               ))}
             </select>
@@ -1094,7 +1691,7 @@ function Workspace({ session, close }: { session: Session; close: () => void }) 
               type="button"
               className="ed-btn ed-icon-btn"
               aria-label="Next page"
-              disabled={!!busy || page >= pages.length - 1}
+              disabled={!!busy || !!draft?.issue || page >= pages.length - 1}
               onClick={() => goToPage(page + 1)}
             >
               <ChevronRight size={16} aria-hidden="true" />
@@ -1117,7 +1714,6 @@ function Workspace({ session, close }: { session: Session; close: () => void }) 
               value={zoom}
               disabled={!!busy}
               onChange={(e) => {
-                setReady(false);
                 setZoom(+e.target.value);
               }}
             >
@@ -1142,7 +1738,7 @@ function Workspace({ session, close }: { session: Session; close: () => void }) 
           <button
             type="button"
             className="ed-btn ed-icon-btn ed-desktop-only"
-            aria-label="Toggle properties panel"
+            aria-label="Toggle properties panel" title="Properties and layers"
             aria-pressed={showInspector}
             onClick={() => setShowInspector((v) => !v)}
           >
@@ -1152,8 +1748,23 @@ function Workspace({ session, close }: { session: Session; close: () => void }) 
       </div>
 
       {/* Inline status/error alerts above canvas when relevant on mobile or collapsed desktop */}
-      {(error || pageReadonly || notice) && (
+      {(draft?.issue || error || pageReadonly || notice) && (
         <div className="ed-alerts" aria-live="polite">
+          {draft?.issue && (
+            <div role="alert" className="ed-field-alert">
+              <span id="ed-text-error">{draft.issue}</span>
+              <button type="button" className="ed-btn" onClick={() => {
+                if (compactEditor()) {
+                  setMobileSheet('properties');
+                  requestAnimationFrame(() => inspectorTextRef.current?.focus());
+                } else {
+                  setEditingTextId(draft.id);
+                  wsRef.current?.querySelector<HTMLTextAreaElement>('.ed-inline-text-editor')?.focus();
+                }
+              }}>Edit text</button>
+              <button type="button" className="ed-btn" onClick={cancelDraft}>Cancel edit</button>
+            </div>
+          )}
           {error && (
             <NoticeBanner role="alert" variant="danger" onDismiss={() => setError('')}>
               {error}
@@ -1166,7 +1777,24 @@ function Workspace({ session, close }: { session: Session; close: () => void }) 
           )}
           {notice && (
             <div className="ed-status-pill" role="status">
-              {notice}
+              <span>{notice}</span>
+              {lastSavedDoc?.scene === scene && !draft && viewer && (
+                <button
+                  type="button"
+                  className="ed-status-link"
+                  onClick={() => {
+                    if (getPlatformType() === 'web') {
+                      if (!openPdfInNewTab(lastSavedDoc.bytes, lastSavedDoc.name)) {
+                        setError('Allow a new tab to view the updated PDF. Your edits are still here.');
+                      }
+                      return;
+                    }
+                    requestLeave({ kind: 'updated', copy: lastSavedDoc });
+                  }}
+                >
+                  View updated PDF
+                </button>
+              )}
             </div>
           )}
         </div>
@@ -1198,9 +1826,12 @@ function Workspace({ session, close }: { session: Session; close: () => void }) 
           </aside>
         )}
 
+        {!ready && !error && <div className="ed-page-loading" role="status">
+          <PaperOrbit size={36} /> Preparing page…
+        </div>}
         <div className="ed-canvas-wrap" inert={!!busy || !ready}>
           <PageSurface
-            key={`${page}-${zoom}`}
+            key={String(page)}
             pdf={pdf}
             page={page}
             g={g}
@@ -1208,13 +1839,20 @@ function Workspace({ session, close }: { session: Session; close: () => void }) 
             mode={mode}
             multiSelectMode={multiSelectMode}
             snapEnabled={snapEnabled}
+            editingTextId={editingTextId}
             pageScene={currentPageScene}
             selectedIds={selectedIds}
             preview={preview}
             onSelectIds={handleSelectIds}
             onCommitPageScene={(next) => commitPageScene(next)}
-            ready={setReady}
-            error={setError}
+            onStartEditText={startEditText}
+            onContext={openContext}
+            draft={draft} onDraft={updateDraft}
+            onCancelEditText={cancelDraft}
+            onCommitInkStroke={handleCommitInkStroke}
+            drawStyle={drawStyle}
+            ready={previewReady}
+            error={previewError}
           />
         </div>
 
@@ -1231,19 +1869,21 @@ function Workspace({ session, close }: { session: Session; close: () => void }) 
                 <X size={15} aria-hidden="true" />
               </button>
             </div>
-            <EditorInspector
+            <EditorInspector draft={draft} onDraft={updateDraft} onCancelDraft={cancelDraft}
               pageScene={currentPageScene}
+              geometry={g}
               selectedIds={selectedIds}
               multiSelectMode={multiSelectMode}
+              mode={mode}
+              drawStyle={drawStyle}
+              onChangeDrawStyle={setDrawStyle}
               ready={ready}
               busy={!!busy}
               canPaste={!!clipboard}
               onSelectIds={handleSelectIds}
-              onAdd={add}
               onDuplicate={duplicateSelected}
               onRemove={remove}
-              onCopy={copySelected}
-              onCut={cutSelected}
+              onActions={openActions}
               onPaste={pasteSaved}
               onGroup={groupSelected}
               onUngroup={ungroupSelected}
@@ -1264,7 +1904,10 @@ function Workspace({ session, close }: { session: Session; close: () => void }) 
           type="button"
           className="ed-bottom-btn"
           aria-pressed={mode === 'select'}
-          onClick={() => setMode('select')}
+          onClick={() => {
+            setEditingTextId(null);
+            setMode('select');
+          }}
         >
           <MousePointer2 size={18} aria-hidden="true" />
           <span>Select</span>
@@ -1273,7 +1916,10 @@ function Workspace({ session, close }: { session: Session; close: () => void }) 
           type="button"
           className="ed-bottom-btn"
           aria-pressed={mode === 'pan'}
-          onClick={() => setMode('pan')}
+          onClick={() => {
+            setEditingTextId(null);
+            setMode('pan');
+          }}
         >
           <Hand size={18} aria-hidden="true" />
           <span>Pan</span>
@@ -1281,12 +1927,16 @@ function Workspace({ session, close }: { session: Session; close: () => void }) 
         <button
           type="button"
           className="ed-bottom-btn"
-          aria-label="Add rectangle"
-          disabled={!ready || objects.length >= MAX_OBJECTS_PER_PAGE}
-          onClick={add}
+          aria-pressed={mode === 'draw'}
+          aria-label="Draw"
+          onClick={() => {
+            setEditingTextId(null);
+            setPageSelection([]);
+            setMode('draw');
+          }}
         >
-          <Plus size={18} aria-hidden="true" />
-          <span>Add</span>
+          <PenTool size={18} aria-hidden="true" />
+          <span>Draw</span>
         </button>
         <button
           type="button"
@@ -1308,9 +1958,17 @@ function Workspace({ session, close }: { session: Session; close: () => void }) 
         </button>
       </nav>
 
+      {actions && createPortal(
+        <div ref={actionMenu} className="ed-more-menu ed-context" role="menu"
+          aria-label={actions.background ? 'Page actions' : 'Object actions'}
+          onContextMenu={e => e.preventDefault()}>
+          {actionItems}
+        </div>, document.body)}
+
       {/* Mobile contextual sheets & page-navigation drawer */}
       {mobileSheet === 'pages' && (
         <div
+          ref={drawer} role="dialog" aria-modal="true" aria-label="Pages"
           className="ed-drawer-backdrop ed-mobile-only"
           onClick={(e) => {
             if (e.target === e.currentTarget) setMobileSheet(null);
@@ -1346,7 +2004,11 @@ function Workspace({ session, close }: { session: Session; close: () => void }) 
           className="ed-sheet ed-mobile-only"
           aria-label={mobileSheet === 'properties' ? 'Object properties' : 'Layers'}
           onFocusCapture={(e) => {
-            if (e.target instanceof HTMLInputElement) {
+            if (
+              e.target instanceof HTMLInputElement ||
+              e.target instanceof HTMLTextAreaElement ||
+              e.target instanceof HTMLSelectElement
+            ) {
               const target = e.target;
               requestAnimationFrame(() => target.scrollIntoView({ block: 'nearest' }));
             }
@@ -1364,20 +2026,22 @@ function Workspace({ session, close }: { session: Session; close: () => void }) 
             </button>
           </div>
           <div className="ed-sheet-scroll">
-            <EditorInspector
+            <EditorInspector draft={draft} onDraft={updateDraft} onCancelDraft={cancelDraft}
               pageScene={currentPageScene}
+              geometry={g}
               selectedIds={selectedIds}
               multiSelectMode={multiSelectMode}
+              mode={mode}
+              drawStyle={drawStyle}
+              onChangeDrawStyle={setDrawStyle}
               ready={ready}
               busy={!!busy}
               canPaste={!!clipboard}
               section={mobileSheet}
               onSelectIds={handleSelectIds}
-              onAdd={add}
               onDuplicate={duplicateSelected}
               onRemove={remove}
-              onCopy={copySelected}
-              onCut={cutSelected}
+              onActions={openActions}
               onPaste={pasteSaved}
               onGroup={groupSelected}
               onUngroup={ungroupSelected}
@@ -1387,6 +2051,7 @@ function Workspace({ session, close }: { session: Session; close: () => void }) 
               onRotateSelection={rotateSelected}
               onPreview={setPreview}
               onCommitProps={commitProps}
+              textInputRef={inspectorTextRef}
             />
           </div>
         </section>
@@ -1395,27 +2060,69 @@ function Workspace({ session, close }: { session: Session; close: () => void }) 
       <ModalDialog
         isOpen={confirmCloseOpen || blocker.state === 'blocked'}
         onClose={stayHere}
-        title={busy === 'saving' ? 'Save in progress' : 'Close this session?'}
+        title={
+          downloadToConfirm ? 'Check your download' :
+          busy === 'saving'
+            ? 'Save in progress'
+            : pendingLeave?.kind === 'external'
+              ? 'Open incoming PDF?'
+              : 'Unsaved changes'
+        }
         description={
+          downloadToConfirm ? 'Download started. Check that the editable PDF was saved before continuing.' :
+          pendingLeave?.kind === 'updated' ? 'Opening the exported copy closes the Editor. Check your download first. Plain copies cannot restore editable objects.' :
+          draft ? 'Finish or cancel the text edit before saving. Leaving without saving discards the draft.' :
           busy === 'saving'
             ? 'Saving your PDF is still in progress. Stay here until it finishes.'
-            : 'Check that you have saved your editable PDF first. Unsaved changes will be discarded.'
+            : pendingLeave?.kind === 'external'
+              ? `Opening "${pendingLeave.file?.name ?? 'new PDF'}" will close the current editor session. Save your edits before continuing.`
+              : 'Save your PDF to keep editing your additions later.'
         }
+        icon={<TriangleAlert size={22} aria-hidden="true" />}
+        maxWidth="520px"
         initialFocusRef={stayButtonRef}
         showCloseButton={false}
       >
-        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px', justifyContent: 'flex-end', marginTop: '16px' }}>
+        {error && <p role="alert">{error}</p>}
+        {notice && !downloadToConfirm && <p role="status">{notice}</p>}
+        {!busy && <p className="ed-discard-warning">Discarding changes cannot be undone.</p>}
+        <div className="ed-dialog-actions">
           <button ref={stayButtonRef} type="button" className="btn btn-secondary" onClick={stayHere}>
-            Stay here
+            Cancel
           </button>
           <button
             type="button"
-            className="btn btn-primary"
-            disabled={busy === 'saving'}
+            className="btn btn-danger-soft"
+            disabled={!!busy}
             onClick={confirmLeave}
           >
-            Close without saving
+            {pendingLeave?.kind === 'updated' ? 'Close editor and view copy' : 'Discard changes'}
           </button>
+          {downloadToConfirm ? (
+            <button type="button" className="btn btn-primary" onClick={() => {
+              if (downloadToConfirm.scene === scene && !draft) executeLeaveAction(pendingLeave, downloadToConfirm);
+            }}>I saved the download, continue</button>
+          ) : canSave && !draft && pendingLeave?.kind !== 'updated' && (
+            <button
+              type="button"
+              className="btn btn-primary"
+              disabled={!!busy}
+              onClick={async () => {
+                const attempt = ++leaveAttempt.current;
+                const action = pendingLeave;
+                const savedOutcome = await save(false);
+                if (attempt !== leaveAttempt.current || !savedOutcome) return;
+                if (!savedOutcome.confirmed) setDownloadToConfirm(savedOutcome);
+                else {
+                  setConfirmCloseOpen(false);
+                  setPendingLeave(null);
+                  executeLeaveAction(action, savedOutcome);
+                }
+              }}
+            >
+              Save and continue
+            </button>
+          )}
         </div>
       </ModalDialog>
     </section>

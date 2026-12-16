@@ -10,7 +10,7 @@ import {
   restoreDocumentSelectionSnapshot,
   snapshotActiveTextSelectionForLayer,
 } from './renderPage';
-import type { SearchMatch, VisiblePageProps } from './types';
+import { rotatePageSize, type SearchMatch, type VisiblePageProps } from './types';
 
 function revealSearchMatch(root: HTMLElement, mark: Element) {
   const view = root.getBoundingClientRect();
@@ -97,6 +97,7 @@ export default function VisiblePage({
   selectedMatch,
   linkService,
   allowCopying = true,
+  viewRotation = 0,
 }: VisiblePageProps): ReactNode {
   const containerRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -108,8 +109,9 @@ export default function VisiblePage({
   const [preserveSelectionLayer, setPreserveSelectionLayer] = useState(false);
   const [textLayerReady, setTextLayerReady] = useState(0);
 
-  const width = Math.max(1, Math.round(baseSize.width * scale));
-  const height = Math.max(1, Math.round(baseSize.height * scale));
+  const displaySize = rotatePageSize(baseSize, viewRotation);
+  const width = Math.max(1, Math.round(displaySize.width * scale));
+  const height = Math.max(1, Math.round(displaySize.height * scale));
   // A distant result needs its text geometry before scrolling, but no offscreen canvas.
   const isTextLayerMounted = isVisible || preserveSelectionLayer || Boolean(selectedMatch);
   const revealed = useRef<SearchMatch | null>(null);
@@ -165,7 +167,7 @@ export default function VisiblePage({
     if (!isVisible || !canvas) return;
 
     let active = true;
-    const job = drawPageOnCanvas(doc, pageNumber, canvas, scale);
+    const job = drawPageOnCanvas(doc, pageNumber, canvas, scale, viewRotation);
     job.promise.catch((error: unknown) => {
       if (!active) return;
       if (
@@ -181,7 +183,7 @@ export default function VisiblePage({
       active = false;
       job.cancel();
     };
-  }, [doc, pageNumber, scale, isVisible]);
+  }, [doc, pageNumber, scale, viewRotation, isVisible]);
 
   // Text layer rendering
   useEffect(() => {
@@ -189,7 +191,7 @@ export default function VisiblePage({
     if (!isTextLayerMounted || !textLayer) return;
 
     let active = true;
-    const job = renderPageTextLayer(doc, pageNumber, textLayer, scale);
+    const job = renderPageTextLayer(doc, pageNumber, textLayer, scale, viewRotation);
     job.promise
       .then(() => {
         if (!active) return;
@@ -211,7 +213,7 @@ export default function VisiblePage({
       readyLayer.current = null;
       job.cancel();
     };
-  }, [doc, pageNumber, scale, isTextLayerMounted]);
+  }, [doc, pageNumber, scale, viewRotation, isTextLayerMounted]);
 
   // Manage .selecting state and .endOfContent expansion while selecting across links/margins
   useEffect(() => {
@@ -262,7 +264,7 @@ export default function VisiblePage({
     if (!isVisible || !annotationLayer || !linkService) return;
 
     let active = true;
-    const job = renderPageAnnotationLayer(doc, pageNumber, annotationLayer, scale, linkService);
+    const job = renderPageAnnotationLayer(doc, pageNumber, annotationLayer, scale, linkService, viewRotation);
     job.promise.catch((error: unknown) => {
       if (!active) return;
       if (
@@ -278,7 +280,7 @@ export default function VisiblePage({
       active = false;
       job.cancel();
     };
-  }, [doc, pageNumber, scale, isVisible, linkService]);
+  }, [doc, pageNumber, scale, viewRotation, isVisible, linkService]);
 
   // Visible search highlights application with fast active-match toggling
   useEffect(() => {
@@ -445,7 +447,7 @@ export default function VisiblePage({
       {isVisible && (
         <canvas
           ref={canvasRef}
-          style={{ width: `${width}px`, height: `${height}px` }}
+          style={{ width: `${width}px`, height: `${height}px`, objectFit: 'contain' }}
         />
       )}
       {isTextLayerMounted && (

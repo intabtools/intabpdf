@@ -1,4 +1,4 @@
-const { app, BrowserWindow, Menu, clipboard, dialog, ipcMain, session, shell } = require('electron');
+const { app, BrowserWindow, Menu, clipboard, dialog, ipcMain, screen, session, shell } = require('electron');
 const path = require('path');
 const { fileURLToPath } = require('url');
 const fs = require('fs');
@@ -9,6 +9,12 @@ const {
   isAllowedExternalUrl,
   createOpenPdfExternalUrlHandler,
 } = require('./security.cjs');
+const {
+  resolveWindowState,
+  getWindowStatePath,
+  loadSavedWindowState,
+  attachWindowStatePersistence,
+} = require('./window-state.cjs');
 
 const isDev = !app.isPackaged && process.argv.includes('--dev');
 // INTAB_TEST_DIST lets the automated tests load a fixture page instead of the
@@ -21,6 +27,7 @@ const frontendDir =
 // Refuse to load absurdly large files into memory / over IPC.
 const MAX_PDF_BYTES = 200 * 1024 * 1024; // 200 MB
 
+const appWindows = new WeakSet();
 let win = null;
 let rendererReady = false;
 let drainingQueue = false;
@@ -183,11 +190,24 @@ function configureSessionSecurity() {
 function createWindow() {
   rendererReady = false;
 
+  const statePath = getWindowStatePath(app);
+  const savedState = loadSavedWindowState(statePath);
+  const primaryWorkArea =
+    screen && typeof screen.getPrimaryDisplay === 'function'
+      ? screen.getPrimaryDisplay().workArea
+      : undefined;
+  const displays =
+    screen && typeof screen.getAllDisplays === 'function' ? screen.getAllDisplays() : [];
+  const windowState = resolveWindowState({ saved: savedState, primaryWorkArea, displays });
+
   win = new BrowserWindow({
-    width: 1000,
-    height: 700,
-    minWidth: 800,
-    minHeight: 600,
+    width: windowState.width,
+    height: windowState.height,
+    ...(Number.isFinite(windowState.x) && Number.isFinite(windowState.y)
+      ? { x: windowState.x, y: windowState.y }
+      : {}),
+    minWidth: windowState.minWidth,
+    minHeight: windowState.minHeight,
     autoHideMenuBar: true,
     title: 'InTabPDF',
     icon: path.join(__dirname, 'icon.png'),
@@ -201,24 +221,31 @@ function createWindow() {
       allowRunningInsecureContent: false,
     },
   });
+  attachWindowStatePersistence(win, statePath, windowState);
+  if (windowState.maximized && typeof win.maximize === 'function') {
+    win.maximize();
+  }
   win.setMenuBarVisibility(false);
   win.removeMenu();
   win.setTitle('InTabPDF');
   win.on('page-title-updated', (event) => {
     event.preventDefault();
   });
-  const wc = win.webContents;
+  const owner = win;
+  appWindows.add(owner);
+  const wc = owner.webContents;
   // Reset readiness and viewer permission state on top-level navigation.
   // Do NOT listen to 'did-start-loading' because it fires for sub-resources and lazy chunks.
   wc.on('did-start-navigation', (_event, _url, isInPlace, isMainFrame) => {
     if (isMainFrame && !isInPlace) {
+      if (!owner.isDestroyed()) owner.setTitle('InTabPDF');
       rendererReady = false;
       viewerCopyAllowed = true;
     }
   });
   // Register native right-click menu supporting Copy and viewer-scoped Select All on Page cleanly.
   wc.on('context-menu', (_event, params) => {
-    if (!win || win.isDestroyed()) return;
+    if (!owner || owner.isDestroyed()) return;
     if (!isAllowedNavigation(wc.getURL())) return;
     const isViewerRoute = isViewerUrl(wc.getURL());
     const template = buildContextMenuTemplate({
@@ -228,22 +255,38 @@ function createWindow() {
       viewerCopyAllowed: isViewerRoute ? viewerCopyAllowed : true,
       onCopy: (text) => clipboard.writeText(text),
       onSelectAll: () => {
-        if (win && !win.isDestroyed()) {
-          win.webContents.send('context-select-all');
+        if (owner && !owner.isDestroyed()) {
+          owner.webContents.send('context-select-all');
         }
       },
     });
     if (template.length > 0) {
-      Menu.buildFromTemplate(template).popup({ window: win });
+      Menu.buildFromTemplate(template).popup({ window: owner });
     }
   });
   // If the renderer crashes, reset readiness and reload so queued files
   // can be delivered again.
   wc.on('render-process-gone', (_event, details) => {
+    if (!owner.isDestroyed()) owner.setTitle('InTabPDF');
     console.error('Renderer process gone:', details.reason);
     rendererReady = false;
-    if (details.reason !== 'clean-exit' && win && !win.isDestroyed()) {
-      win.reload();
+    if (details.reason !== 'clean-exit' && owner && !owner.isDestroyed()) {
+      owner.reload();
+    }
+  });
+  wc.on('will-prevent-unload', (event) => {
+    if (!owner || owner.isDestroyed()) return;
+    const choice = dialog.showMessageBoxSync(owner, {
+      type: 'warning',
+      buttons: ['Stay', 'Close without saving'],
+      defaultId: 0,
+      cancelId: 0,
+      title: 'Unsaved changes',
+      message: 'You have unsaved editor changes.',
+      detail: 'If you close this window now, your unsaved changes will be lost.',
+    });
+    if (choice === 1) {
+      event.preventDefault();
     }
   });
   // Prevent navigation away from the trusted application.
@@ -268,6 +311,8 @@ function createWindow() {
     return { action: 'deny' };
   });
   win.on('closed', () => {
+    appWindows.delete(owner);
+    if (win !== owner) return;
     win = null;
     rendererReady = false;
     viewerCopyAllowed = true;
@@ -303,6 +348,35 @@ if (!gotLock) {
     const frame = event.senderFrame;
     return Boolean(frame && frame === win.webContents.mainFrame && isAllowedNavigation(frame.url));
   }
+
+  ipcMain.handle('preview-print-pdf', (event, bytes) => {
+    if (!isTrustedMainFrame(event) || !isViewerUrl(event.senderFrame.url) ||
+        !(bytes instanceof Uint8Array) || bytes.length < 5 || bytes.length > MAX_PDF_BYTES ||
+        !Buffer.from(bytes.buffer, bytes.byteOffset, Math.min(bytes.length, 1024)).includes('%PDF-')) return false;
+    return require('./pdf-print.cjs').openPrintPreview({ BrowserWindow, session, dialog }, win, bytes);
+  });
+
+  ipcMain.on('document-state', (event, state) => {
+    const owner = BrowserWindow.fromWebContents(event.sender);
+    const frame = event.senderFrame;
+    if (!owner || !appWindows.has(owner) || owner.isDestroyed() ||
+        owner.webContents !== event.sender || !frame ||
+        frame !== event.sender.mainFrame || !isAllowedNavigation(frame.url)) return;
+    if (!state || typeof state !== 'object' || Array.isArray(state)) return;
+    const keys = Object.keys(state).sort().join(',');
+    const { workspace, name, dirty } = state;
+    if (workspace === 'none' && keys === 'workspace') {
+      owner.setTitle('InTabPDF');
+      return;
+    }
+    if (workspace === 'viewer' ? keys !== 'name,workspace' :
+        workspace !== 'editor' || keys !== 'dirty,name,workspace' || typeof dirty !== 'boolean') return;
+    if (typeof name !== 'string' || !name || name.length > 512 || name.trim() !== name ||
+        name === '.' || name === '..' || /[\\/\p{Cc}\p{Bidi_Control}]/u.test(name)) return;
+    // Isolate RTL basenames so punctuation and the dirty marker keep their order.
+    const label = /[\u0590-\u08ff\ufb1d-\ufeff]/u.test(name) ? `\u2068${name}\u2069` : name;
+    owner.setTitle(`${dirty ? '* ' : ''}${label} — InTabPDF${workspace === 'editor' ? ' Editor' : ''}`);
+  });
 
   ipcMain.on('has-pending-file', (event) => {
     event.returnValue = isTrustedMainFrame(event) && pendingFiles.length > 0;

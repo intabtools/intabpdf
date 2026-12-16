@@ -7,13 +7,14 @@ import {
   type GroupRecord,
   type PageScene,
   type RectObject,
+  type SceneObject,
   type V1Rectangle,
   type V1Scene,
 } from './scene'
 import { digest } from './streams'
 
-export const CURRENT_SCENE_VERSION = 2 as const
-export const SUPPORTED_SCENE_VERSIONS = [1, 2] as const
+export const CURRENT_SCENE_VERSION = 3 as const
+export const SUPPORTED_SCENE_VERSIONS = [1, 2, 3] as const
 export type SupportedSceneVersion = (typeof SUPPORTED_SCENE_VERSIONS)[number]
 
 const UNSUPPORTED_MSG =
@@ -31,7 +32,7 @@ export type ParsedPageMetadata =
       v1Objects: V1Rectangle[]
     }
   | {
-      version: 2
+      version: 2 | 3
       id: string
       base: string
       checksum: string
@@ -49,7 +50,7 @@ function hasExactKeys(obj: Record<string, unknown>, allowed: readonly string[]):
 
 /**
  * Parse and strictly validate serialized per-page editor metadata across supported schema versions,
- * returning a normalized v2 PageScene alongside version verification inputs.
+ * returning a normalized canonical PageScene alongside version verification inputs.
  */
 export function parseSceneMetadata(raw: string, pageIndex: number): ParsedPageMetadata {
   let parsed: unknown
@@ -104,17 +105,21 @@ export function parseSceneMetadata(raw: string, pageIndex: number): ParsedPageMe
       parsed.groups.every(isPlainRecord),
     UNSUPPORTED_MSG,
   )
-  const pageScene: PageScene = {
-    page: pageIndex,
-    objects: parsed.objects as RectObject[],
-    groups: parsed.groups as GroupRecord[],
+  const objects =
+    version === 2 ? (parsed.objects as RectObject[]) : (parsed.objects as SceneObject[])
+  if (version === 2) {
+    check(objects.every((o) => o.type === 'rect'), UNSUPPORTED_MSG)
   }
   return {
-    version: 2,
+    version: version as 2 | 3,
     id: parsed.id,
     base: parsed.base,
     checksum: parsed.checksum,
-    pageScene,
+    pageScene: {
+      page: pageIndex,
+      objects,
+      groups: parsed.groups as GroupRecord[],
+    },
   }
 }
 
@@ -210,7 +215,7 @@ export async function rehomePageScene(
     rotation: g.rotation,
   }))
 
-  const nextObjects: RectObject[] = []
+  const nextObjects: SceneObject[] = []
   for (let i = 0; i < pageScene.objects.length; i++) {
     const obj = pageScene.objects[i]
     const allocated = await allocateUniqueId(
