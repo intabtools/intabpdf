@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { ImageContext } from './imageContext';
+import { useContext, useCallback, useEffect, useRef, useState } from 'react';
 import type { PdfDocument } from '../viewer/renderPage';
 import {
   expandSelectionToRoots,
@@ -166,6 +167,7 @@ function SceneObjectSvg({
   onPointerDown: (e: React.PointerEvent<SVGElement>) => void;
   onDoubleClick: (e: React.MouseEvent<SVGElement>) => void;
 }) {
+  const images = useContext(ImageContext);
   const center = boxCenter(o);
   const transform = `translate(${center.x} ${center.y}) rotate(${o.rotation})`;
   const commonEvents = {
@@ -175,6 +177,11 @@ function SceneObjectSvg({
     style: { cursor },
   };
 
+  if (o.type === 'image') {
+    return <image {...commonEvents} href={images.get(o.asset)} x={-o.width/2} y={-o.height/2}
+      width={o.width} height={o.height} transform={transform} opacity={o.opacity}
+      pointerEvents="all" preserveAspectRatio="none" />;
+  }
   if (o.type === 'rect') {
     return (
       <rect
@@ -342,6 +349,10 @@ function SceneObjectSvg({
                 fill={o.color}
                 fontFamily={faceMeta.cssFamily}
                 fontSize={o.fontSize}
+                letterSpacing={o.letterSpacing}
+                textLength={o.fontFamily === 'liberation' ? line.width : undefined}
+                lengthAdjust={o.fontFamily === 'liberation' ? 'spacingAndGlyphs' : undefined}
+                style={{ fontKerning: o.fontFamily === 'liberation' || o.letterSpacing ? 'none' : 'auto', fontVariantLigatures: 'none' }}
                 fontWeight={faceMeta.bold ? 700 : 400}
                 fontStyle={faceMeta.italic ? 'italic' : 'normal'}
                 xmlSpace="preserve"
@@ -1220,6 +1231,9 @@ export default function PageSurface({
                   .cssFamily,
               fontSize: `${editingTarget.fontSize * scale}px`,
               lineHeight: String(editingTarget.lineHeight),
+              letterSpacing: `${(editingTarget.letterSpacing ?? 0) * scale}px`,
+              fontKerning: editingTarget.fontFamily === 'liberation' || editingTarget.letterSpacing ? 'none' : 'auto',
+              fontVariantLigatures: 'none',
               fontWeight: editingTarget.bold ? 700 : 400,
               fontStyle: editingTarget.italic ? 'italic' : 'normal',
               textAlign: editingTarget.align,

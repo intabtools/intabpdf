@@ -60,7 +60,13 @@ self.onmessage = async (e: MessageEvent<WorkerMessageData>) => {
       const { openEditor, saveEditor } = await import('../editor/document');
       if (operation === 'editor-open') {
         const opened = await openEditor(payload.buffer);
-        self.postMessage({ id, ok: true, result: opened }, { transfer: opened.background ? [opened.background.buffer] : [] });
+        const transfer = new Set<Transferable>();
+        if (opened.background) transfer.add(opened.background.buffer);
+        for (const image of opened.assets ?? []) {
+          transfer.add(image.rgb.buffer);
+          if (image.alpha) transfer.add(image.alpha.buffer);
+        }
+        self.postMessage({ id, ok: true, result: opened }, { transfer: [...transfer] });
         return;
       }
       result = await saveEditor(payload as EditorRequest);

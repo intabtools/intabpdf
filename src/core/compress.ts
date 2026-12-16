@@ -504,6 +504,7 @@ async function runCompressionPass(
     }
 
     if (!(obj instanceof PDFRawStream) || !obj.dict) continue;
+    if (editorSnapshot.imageRefs?.has(ref)) continue
     if (protectedMaskRefs.has(ref)) continue; // Preserve referenced SMask / Mask streams intact
 
     const subtype = obj.dict.get(PDFName.of('Subtype'));

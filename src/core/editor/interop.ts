@@ -43,7 +43,8 @@ import {
   rebasePageSceneForPageRotation,
   rehomePageScene,
 } from './sceneVersion'
-import { fontResourcePrefix } from './textLayout'
+import { isLiberation } from './liberation'
+import { fontResourcePrefix, type FontFaceCode } from './textLayout'
 
 const name = PDFName.of
 
@@ -53,7 +54,7 @@ export type EditorPageSnapshot = {
   end: PDFRef
   data: PDFRef
   pageScene: PageScene
-  version: 1 | 2 | 3
+  version: 1 | 2 | 3 | 4
   g: Geometry
   baseCount: number
   baseRefs: PDFRef[]
@@ -65,6 +66,7 @@ export type EditorDocumentSnapshot = {
   hasEditorData: boolean
   valid: boolean
   sceneId: string | null
+  imageRefs?: Set<PDFRef>
   owned: EditorPageSnapshot[]
 }
 
@@ -110,11 +112,19 @@ async function rewriteOwnedPageRecord(
   pageScene: PageScene,
   refs: { begin: PDFRef; end: PDFRef; data: PDFRef },
   baseRefs: PDFRef[],
-  targetVersion: 2 | 3 = CURRENT_SCENE_VERSION,
+  targetVersion: 2 | 3 | 4 = CURRENT_SCENE_VERSION,
 ): Promise<void> {
   const node = page.node
+  const faces = pageFontFaces(pageScene.objects)
+  const embedded = new Map<FontFaceCode, PDFRef>()
+  for (const face of faces) {
+    if (!isLiberation(face)) continue
+    const fonts = node.Resources()?.lookup(name('Font'))
+    const ref = fonts instanceof PDFDict && fonts.get(name(`${oldFontPrefix}${face}`))
+    if (ref instanceof PDFRef) embedded.set(face, ref)
+  }
   const newGsPrefix = opacityGsPrefix(targetSceneId)
-  const newFontPrefix = targetVersion === 3 ? fontResourcePrefix(targetSceneId) : undefined
+  const newFontPrefix = targetVersion >= 3 ? fontResourcePrefix(targetSceneId) : undefined
 
   if (
     (oldGsPrefix && oldGsPrefix !== newGsPrefix) ||
@@ -131,7 +141,8 @@ async function rewriteOwnedPageRecord(
     newGsPrefix,
     pageOpacities(pageScene.objects),
     newFontPrefix,
-    newFontPrefix ? pageFontFaces(pageScene.objects) : [],
+    newFontPrefix ? faces : [],
+    embedded,
   )
   const { g, hash } = await computePageDigest(page, baseRefs, newGsPrefix, newFontPrefix, targetVersion === 2 ? 'phase3' : false)
 
@@ -139,7 +150,7 @@ async function rewriteOwnedPageRecord(
   doc.context.assign(refs.end, doc.context.stream(artwork(g, pageScene.objects, targetSceneId)))
   doc.context.assign(
     refs.data,
-    doc.context.stream(await metadata(targetSceneId, hash, pageScene, targetVersion)),
+    doc.context.stream(new TextEncoder().encode(await metadata(targetSceneId, hash, pageScene, targetVersion))),
   )
   node.set(PDFName.Contents, doc.context.obj([refs.begin, ...baseRefs, refs.end]))
   writePagePieceInfo(doc, node, refs)
@@ -176,6 +187,7 @@ export async function snapshotOwnedPagesBeforeMutation(
     return {
       hasEditorData: true,
       valid: true,
+      imageRefs: new Set(inspected.images.edges.keys()),
       sceneId: inspected.scene?.id ?? null,
       owned,
     }
@@ -204,7 +216,7 @@ export async function snapshotOwnedPagesBeforeMutation(
 export type MergeSourceTrackedPage = {
   sourceIndex: number
   sourceSceneId: string
-  sourceVersion: 1 | 2 | 3
+  sourceVersion: 1 | 2 | 3 | 4
   targetPageIndex: number
   baseCount: number
   pageScene: PageScene
@@ -262,8 +274,8 @@ export async function finalizeMergedEditorData(
 
   const usedEntityIds = new Set<string>([unifiedSceneId])
   const hasMultipleSources = distinctSources.size > 1
-  const hasV3 = trackedPages.some((p) => p.sourceVersion === 3)
-  const mergeTargetVersion: 2 | 3 = hasMultipleSources || hasV3 ? CURRENT_SCENE_VERSION : 2
+  const firstVersion = trackedPages[0].sourceVersion
+  const mergeTargetVersion: 2 | 3 | 4 = hasMultipleSources || firstVersion === 1 ? CURRENT_SCENE_VERSION : firstVersion
 
   for (const entry of trackedPages) {
     const page = mergedDoc.getPage(entry.targetPageIndex)
@@ -314,7 +326,7 @@ export async function finalizeMergedEditorData(
         page,
         unifiedSceneId,
         opacityGsPrefix(entry.sourceSceneId),
-        entry.sourceVersion === 3 ? fontResourcePrefix(entry.sourceSceneId) : undefined,
+        entry.sourceVersion >= 3 ? fontResourcePrefix(entry.sourceSceneId) : undefined,
         nextScene,
         refs,
         baseRefs,
@@ -360,8 +372,8 @@ export async function reconcileRotatedEditorPages(
     const { g: nextG } = geometry(page)
     validatePageScene(rebased, nextG, new Set([sceneId]), true)
 
-    const fontPrefix = owned.version === 3 ? fontResourcePrefix(sceneId) : undefined
-    const targetVersion: 2 | 3 = owned.version === 2 ? 2 : CURRENT_SCENE_VERSION
+    const fontPrefix = owned.version >= 3 ? fontResourcePrefix(sceneId) : undefined
+    const targetVersion: 2 | 3 | 4 = owned.version === 1 ? CURRENT_SCENE_VERSION : owned.version
     await rewriteOwnedPageRecord(
       doc,
       page,
@@ -411,7 +423,7 @@ export async function reconcileCompressedEditorPages(
 
   for (const owned of snapshot.owned) {
     const page = doc.getPage(owned.page)
-    const fontPrefix = owned.version === 3 ? fontResourcePrefix(sceneId) : undefined
+    const fontPrefix = owned.version >= 3 ? fontResourcePrefix(sceneId) : undefined
     const { hash } = await computePageDigest(page, owned.baseRefs, gsPrefix, fontPrefix, owned.version === 2 ? 'phase3' : false)
     if (hash === owned.prevHash) continue
     await rewriteOwnedPageRecord(
@@ -423,7 +435,7 @@ export async function reconcileCompressedEditorPages(
       owned.pageScene,
       { begin: owned.begin, end: owned.end, data: owned.data },
       owned.baseRefs,
-      owned.version === 2 ? 2 : CURRENT_SCENE_VERSION,
+      owned.version === 1 ? CURRENT_SCENE_VERSION : owned.version,
     )
   }
 }
@@ -452,7 +464,7 @@ export async function reconcileSubsetEditorPages(
     const contents = page.node.Contents()
     if (!(contents instanceof PDFArray)) throw new Error('Could not verify copied page contents.')
     const baseRefs = contents.asArray().slice(1, -1).filter((r): r is PDFRef => r instanceof PDFRef)
-    const fontPrefix = orig.version === 3 ? fontResourcePrefix(sceneId) : undefined
+    const fontPrefix = orig.version >= 3 ? fontResourcePrefix(sceneId) : undefined
     const { hash } = await computePageDigest(page, baseRefs, gsPrefix, fontPrefix, orig.version === 2 ? 'phase3' : false)
     if (hash === orig.prevHash) continue
 
@@ -465,7 +477,7 @@ export async function reconcileSubsetEditorPages(
       { ...orig.pageScene, page: outIdx },
       refs,
       baseRefs,
-      orig.version === 2 ? 2 : CURRENT_SCENE_VERSION,
+      orig.version === 1 ? CURRENT_SCENE_VERSION : orig.version,
     )
   }
 }

@@ -2,11 +2,7 @@ import { PDFArray, PDFDict, PDFName, PDFNull, PDFRawStream } from 'pdf-lib'
 import { check } from './scene'
 import { checkBudget, InspectionLimitError, inputLimit } from './limits'
 
-export async function digest(bytes:Uint8Array|string){
-  const data=typeof bytes==='string'?new TextEncoder().encode(bytes):bytes.slice()
-  const hash=await crypto.subtle.digest('SHA-256',data)
-  return Array.from(new Uint8Array(hash),x=>x.toString(16).padStart(2,'0')).join('')
-}
+export { digest } from './digest'
 
 // Only the narrow content/scene stream profile emitted here is editable.
 // Stop reading as soon as the output budget is exhausted, including for Flate.

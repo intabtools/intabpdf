@@ -116,3 +116,13 @@ describe('textLayout (Adobe AFM standard fonts & WinAnsi)', () => {
     ])
   })
 })
+
+it('uses internal character gaps in tracking, wrapping and alignment', () => {
+  const text = { text:'AB', fontFamily:'courier' as const, fontSize:10, lineHeight:1.2,
+    width:40,height:48,bold:false,italic:false,align:'right' as const,letterSpacing:3 }
+  const layout = layoutTextBox(text)
+  expect(layout.lines[0].width).toBeCloseTo(15)
+  expect(layout.lines[0].x).toBeCloseTo(1)
+  expect(layoutTextBox({...text,width:21}).lines.map(l=>l.text)).toEqual(['A','B'])
+  expect(layoutTextBox({...text,width:21,letterSpacing:0}).lines).toHaveLength(1)
+})

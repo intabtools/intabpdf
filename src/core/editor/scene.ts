@@ -11,6 +11,7 @@ import {
 import { freehandCenterCubicPath, MAX_POINTS_PER_STROKE } from './ink'
 import {
   findUnsupportedTextChars,
+  fontFaceCode,
   fontResourceName,
   layoutTextBox,
   MAX_FONT_SIZE,
@@ -99,10 +100,19 @@ export type TextObject = SceneObjectBase & {
   underline: boolean
   strikeThrough: boolean
   align: TextAlign
+  letterSpacing?: number
   lineHeight: number
 }
 
+export type ImageObject = SceneObjectBase & {
+  type: 'image'
+  asset: string
+  signature: boolean
+  aspectLocked: boolean
+}
+
 export type SceneObject =
+  | ImageObject
   | RectObject
   | EllipseObject
   | LineObject
@@ -141,11 +151,12 @@ export type Geometry = {
 export type OpenResult = {
   pages: Geometry[]
   scene: Scene | null
+  assets?: import('./assets').ImageAsset[]
   background?: Uint8Array
   readonlyPages?: number[]
 }
 
-export type EditorRequest = { buffer: Uint8Array; scene: Scene | V1Scene; plain: boolean }
+export type EditorRequest = { assets?: import('./assets').ImageAsset[]; buffer: Uint8Array; scene: Scene | V1Scene; plain: boolean }
 
 export function check(
   value: unknown,
@@ -349,7 +360,7 @@ export function pageFontFaces(objects: SceneObject[]): FontFaceCode[] {
   const set = new Set<FontFaceCode>()
   for (const o of objects) {
     if (o.type !== 'text') continue
-    set.add(layoutTextBox(o).face)
+    set.add(fontFaceCode(o.fontFamily, o.bold, o.italic))
   }
   return [...set].sort()
 }
@@ -373,6 +384,7 @@ export function objectStrokePad(obj: SceneObject): number {
       const { halfWidth } = arrowHeadMetrics(obj.strokeWidth)
       return Math.max(obj.strokeWidth / 2, Math.max(0, halfWidth - obj.height / 2 + 0.5))
     }
+    case 'image':
     case 'text':
       return 0
   }
@@ -480,7 +492,11 @@ export function validatePageScene(
         Math.abs(normalizeOpacity(item.opacity) - item.opacity) < 1e-6,
     )
 
-    if (item.type === 'rect' || item.type === 'ellipse') {
+    if (item.type === 'image') {
+      check(withoutGroup === 'aspectLocked,asset,height,id,opacity,rotation,signature,type,width,x,y')
+      check(typeof item.asset === 'string' && /^[0-9a-f]{64}$/.test(item.asset))
+      check(typeof item.signature === 'boolean' && typeof item.aspectLocked === 'boolean')
+    } else if (item.type === 'rect' || item.type === 'ellipse') {
       check(withoutGroup === CLOSED_SHAPE_KEYS)
       check(typeof item.aspectLocked === 'boolean')
       check(typeof item.fillEnabled === 'boolean' && validHexColor(item.fillColor))
@@ -527,7 +543,10 @@ export function validatePageScene(
           item.points.every((p) => Number.isFinite(p) && p >= 0 && p <= 1),
       )
     } else if (item.type === 'text') {
-      check(withoutGroup === TEXT_KEYS)
+      if (item.letterSpacing !== undefined) {
+        check(Number.isFinite(item.letterSpacing) && item.letterSpacing >= 0 && item.letterSpacing <= 12)
+        check(withoutGroup === TEXT_KEYS.replace('lineHeight', 'letterSpacing,lineHeight'))
+      } else check(withoutGroup === TEXT_KEYS)
       check(
         typeof item.text === 'string' &&
           item.text.length >= 1 &&
@@ -555,7 +574,7 @@ export function validatePageScene(
       check(validHexColor(item.color))
       check(
         findUnsupportedTextChars(item.text, item.fontFamily, item.bold, item.italic).length === 0,
-        'Unsupported character in text box. Standard PDF fonts support Latin characters only.',
+        'Unsupported character in text box. The selected font cannot encode this text.',
       )
     } else {
       check(false)
@@ -580,7 +599,7 @@ export function textBoxIssue(item: TextObject): string {
   if (!item.text.trim()) return 'Enter text or cancel the edit. To remove the box, delete it.'
   if (item.text.length > MAX_TEXT_LENGTH) return 'Use up to 4,096 characters per text box.'
   const [bad] = findUnsupportedTextChars(item.text, item.fontFamily, item.bold, item.italic)
-  if (bad) return `Unsupported character U+${bad.codePoint.toString(16).toUpperCase().padStart(4, '0')} on line ${bad.line}. Use standard Latin PDF fonts.`
+  if (bad) return `Unsupported character U+${bad.codePoint.toString(16).toUpperCase().padStart(4, '0')} on line ${bad.line}. ${item.fontFamily === 'liberation' ? 'Use supported Latin, Greek or Cyrillic letters without combining marks.' : 'Use Latin text or choose Liberation Sans for Greek and Cyrillic.'}`
   return ''
 }
 
@@ -704,6 +723,10 @@ export function artwork(g: Geometry, objects: SceneObject[], sceneId?: string) {
         const hw = obj.width / 2
         const hh = obj.height / 2
 
+        if (obj.type === 'image') {
+          parts.push(`${decimal(obj.width)} 0 0 ${decimal(-obj.height)} ${decimal(-hw)} ${decimal(hh)} cm /xxIT_I_${obj.asset} Do Q`)
+          return parts.join(' ') + '\n'
+        }
         if (obj.type === 'rect') {
           if (obj.fillEnabled) parts.push(`${hexRgb(obj.fillColor)} rg`)
           if (obj.strokeEnabled) {
@@ -784,7 +807,7 @@ export function artwork(g: Geometry, objects: SceneObject[], sceneId?: string) {
         for (const line of layout.lines) {
           if (line.text.length > 0) {
             parts.push(
-              `BT /${fontName} ${decimal(obj.fontSize)} Tf ${rgb} rg ` +
+              `BT /${fontName} ${decimal(obj.fontSize)} Tf ${obj.letterSpacing ? decimal(obj.letterSpacing) + ' Tc ' : ''}${rgb} rg ` +
                 `1 0 0 -1 ${decimal(line.x)} ${decimal(line.yBaseline)} Tm ${line.hexEncoded} Tj ET`,
             )
           }

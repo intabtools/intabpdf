@@ -1,3 +1,4 @@
+import { startSignature, typedSignature } from './signatureCanvas';
 // Tool module for stamping a visual signature and optional date onto a PDF document.
 import { useMemo, useRef, useState } from 'react';
 import type { ChangeEvent, MouseEvent as ReactMouseEvent, ReactNode, TouchEvent as ReactTouchEvent } from 'react';
@@ -57,12 +58,7 @@ export default function SignTool({
     if (!ctx) return;
     setIsDrawing(true);
     setHasDrawn(true);
-    ctx.beginPath();
-    ctx.moveTo(x, y);
-    ctx.strokeStyle = '#1a202c';
-    ctx.lineWidth = 2.5;
-    ctx.lineCap = 'round';
-    ctx.lineJoin = 'round';
+    startSignature(ctx, x, y);
   };
 
   const draw = (x: number, y: number) => {
@@ -165,20 +161,8 @@ export default function SignTool({
 
     if (mode === 'type') {
       if (!typedName.trim()) return null;
-      // Render cursive text to offscreen canvas
-      const offscreen = document.createElement('canvas');
-      offscreen.width = 400;
-      offscreen.height = 120;
-      const ctx = offscreen.getContext('2d');
-      if (!ctx) return null;
-
-      ctx.clearRect(0, 0, offscreen.width, offscreen.height);
-      ctx.font = 'italic 44px "Brush Script MT", "Caveat", "Segoe Script", cursive, sans-serif';
-      ctx.fillStyle = '#1a202c';
-      ctx.textBaseline = 'middle';
-      ctx.textAlign = 'center';
-      ctx.fillText(typedName.trim(), offscreen.width / 2, offscreen.height / 2);
-
+      const offscreen = typedSignature(typedName);
+      if (!offscreen) return null;
       return new Promise<Uint8Array | null>((resolve) => {
         offscreen.toBlob((blob) => {
           if (!blob) return resolve(null);

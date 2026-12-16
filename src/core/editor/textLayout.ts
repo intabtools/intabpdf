@@ -1,8 +1,10 @@
+import { isLiberation, liberationMetrics, type LiberationFace } from './liberation'
 import { StandardFontEmbedder, StandardFonts } from 'pdf-lib'
 
-export type StandardFontFamily = 'helvetica' | 'times' | 'courier'
+export type StandardFontFamily = 'helvetica' | 'times' | 'courier' | 'liberation'
 export type TextAlign = 'left' | 'center' | 'right'
 export type FontFaceCode =
+  | LiberationFace
   | 'H'
   | 'HB'
   | 'HO'
@@ -16,7 +18,7 @@ export type FontFaceCode =
   | 'CO'
   | 'CBO'
 
-export const STANDARD_FONT_FAMILIES: readonly StandardFontFamily[] = ['helvetica', 'times', 'courier']
+export const STANDARD_FONT_FAMILIES: readonly StandardFontFamily[] = ['helvetica', 'times', 'courier', 'liberation']
 export const TEXT_ALIGNS: readonly TextAlign[] = ['left', 'center', 'right']
 export const TEXT_BOX_PAD = 4
 export const MIN_FONT_SIZE = 8
@@ -28,7 +30,7 @@ export const MAX_TEXT_LENGTH = 4096
 export const FONT_FACE_META: Record<
   FontFaceCode,
   {
-    standardFont: StandardFonts
+    standardFont?: StandardFonts
     baseFont: string
     family: StandardFontFamily
     cssFamily: string
@@ -36,6 +38,34 @@ export const FONT_FACE_META: Record<
     italic: boolean
   }
 > = {
+  L: {
+    baseFont: 'LiberationSans',
+    family: 'liberation',
+    cssFamily: 'InTabLiberation215',
+    bold: false,
+    italic: false,
+  },
+  LB: {
+    baseFont: 'LiberationSans-Bold',
+    family: 'liberation',
+    cssFamily: 'InTabLiberation215',
+    bold: true,
+    italic: false,
+  },
+  LI: {
+    baseFont: 'LiberationSans-Italic',
+    family: 'liberation',
+    cssFamily: 'InTabLiberation215',
+    bold: false,
+    italic: true,
+  },
+  LBI: {
+    baseFont: 'LiberationSans-BoldItalic',
+    family: 'liberation',
+    cssFamily: 'InTabLiberation215',
+    bold: true,
+    italic: true,
+  },
   H: {
     standardFont: StandardFonts.Helvetica,
     baseFont: 'Helvetica',
@@ -137,12 +167,13 @@ export const FONT_FACE_META: Record<
 const VALID_FONT_CODES = new Set<string>(Object.keys(FONT_FACE_META))
 const embedderCache = new Map<FontFaceCode, StandardFontEmbedder>()
 
-/** Map family + style booleans deterministically to one of the 12 StandardFonts codes. */
+/** Map family + style booleans deterministically to a stable PDF resource code. */
 export function fontFaceCode(
   family: StandardFontFamily,
   bold: boolean,
   italic: boolean,
 ): FontFaceCode {
+  if (family === 'liberation') return bold ? (italic ? 'LBI' : 'LB') : (italic ? 'LI' : 'L')
   if (family === 'times') {
     if (bold && italic) return 'TBI'
     if (bold) return 'TB'
@@ -155,7 +186,8 @@ export function fontFaceCode(
 }
 
 /** Lazily load and cache the synchronous pdf-lib StandardFontEmbedder for metrics & encoding. */
-export function getFontEmbedder(face: FontFaceCode): StandardFontEmbedder {
+export function getFontEmbedder(face: FontFaceCode) {
+  if (isLiberation(face)) return liberationMetrics(face)
   let cached = embedderCache.get(face)
   if (!cached) {
     cached = StandardFontEmbedder.for(
@@ -180,7 +212,7 @@ export function matchesFontPrefix(keyText: string, fontPrefix?: string): boolean
   return VALID_FONT_CODES.has(keyText.slice(fontPrefix.length))
 }
 
-/** Normalize line endings and tabs into WinAnsi-compatible editor text. */
+/** Normalize line endings and tabs into editor text. */
 export function normalizeTextContent(raw: string): string {
   return raw.replace(/\r\n|\r/g, '\n').replaceAll('\t', '  ')
 }
@@ -191,7 +223,7 @@ export type UnsupportedTextChar = {
   codePoint: number
 }
 
-/** Identify characters unsupported by Adobe WinAnsi encoding without silently dropping glyphs. */
+/** Identify characters unsupported by the selected face without silently dropping glyphs. */
 export function findUnsupportedTextChars(
   text: string,
   family: StandardFontFamily = 'helvetica',
@@ -241,8 +273,7 @@ export type TextLayoutResult = {
 function wrapSingleParagraph(
   paragraph: string,
   maxWidth: number,
-  embedder: StandardFontEmbedder,
-  fontSize: number,
+  measure: (text: string) => number,
 ): string[] {
   if (paragraph.length === 0) return ['']
   const tokens = paragraph.match(/\S+|\s+/g) ?? [paragraph]
@@ -253,7 +284,7 @@ function wrapSingleParagraph(
     let chunk = ''
     for (const ch of word) {
       const candidate = chunk + ch
-      if (chunk.length > 0 && embedder.widthOfTextAtSize(candidate, fontSize) > maxWidth) {
+      if (chunk.length > 0 && measure(candidate) > maxWidth) {
         lines.push(chunk)
         chunk = ch
       } else {
@@ -266,11 +297,11 @@ function wrapSingleParagraph(
   for (const token of tokens) {
     if (current.length === 0 && /^\s+$/.test(token)) {
       // Preserve explicit leading spaces on non-wrapped paragraph starts up to maxWidth; drop overflow spaces.
-      if (embedder.widthOfTextAtSize(token, fontSize) <= maxWidth) current = token
+      if (measure(token) <= maxWidth) current = token
       continue
     }
     const candidate = current + token
-    if (embedder.widthOfTextAtSize(candidate, fontSize) <= maxWidth) {
+    if (measure(candidate) <= maxWidth) {
       current = candidate
       continue
     }
@@ -284,7 +315,7 @@ function wrapSingleParagraph(
       lines.push(current.replace(/\s+$/, ''))
       current = ''
     }
-    if (embedder.widthOfTextAtSize(token, fontSize) <= maxWidth) {
+    if (measure(token) <= maxWidth) {
       current = token
     } else {
       pushChunkedWord(token)
@@ -295,7 +326,7 @@ function wrapSingleParagraph(
 }
 
 /**
- * Compute deterministic word-wrapped line positions and decoration geometry using Adobe AFM metrics
+ * Compute deterministic word-wrapped line positions and decoration geometry using the selected metrics
  * so browser SVG preview and native PDF BT/ET export agree cleanly.
  */
 export function layoutTextBox(input: {
@@ -306,6 +337,7 @@ export function layoutTextBox(input: {
   italic: boolean
   align: TextAlign
   lineHeight: number
+  letterSpacing?: number
   width: number
   height: number
 }): TextLayoutResult {
@@ -327,10 +359,19 @@ export function layoutTextBox(input: {
   const strikeOffset = -((xHeightUnits * 0.55) / 1000) * input.fontSize
   const strikeThickness = underlineThickness
 
+  // Preserve legacy AFM widths for old scenes. With tracking, use the
+  // individual glyph advances applied by Tj and count only internal gaps.
+  const tracking = input.letterSpacing ?? 0
+  const measure = (text: string) => {
+    if (!tracking) return embedder.widthOfTextAtSize(text, input.fontSize)
+    let width = 0
+    for (const ch of text) width += embedder.widthOfTextAtSize(ch, input.fontSize)
+    return width + Math.max(0, text.length - 1) * tracking
+  }
   const paragraphs = normalizeTextContent(input.text).split('\n')
   const wrappedLines: string[] = []
   for (const para of paragraphs) {
-    wrappedLines.push(...wrapSingleParagraph(para, innerW, embedder, input.fontSize))
+    wrappedLines.push(...wrapSingleParagraph(para, innerW, measure))
   }
   if (wrappedLines.length === 0) wrappedLines.push('')
 
@@ -344,7 +385,7 @@ export function layoutTextBox(input: {
     let lineW = 0
     let hexEncoded = '<>'
     try {
-      lineW = lineText.length ? embedder.widthOfTextAtSize(lineText, input.fontSize) : 0
+      lineW = lineText.length ? measure(lineText) : 0
       hexEncoded = lineText.length ? embedder.encodeText(lineText).toString() : '<>'
     } catch {
       if (firstErrorLine === null) firstErrorLine = idx + 1

@@ -1,3 +1,5 @@
+import { isLiberation, verifyFace, type LiberationFace } from './liberation'
+import { cidFont, fontTables } from './cidFont'
 import { checkBudget, InspectionLimitError, decodedContentLimit, pageLimit, pageLimitMessage } from './limits'
 import {
   PDFArray,
@@ -35,6 +37,7 @@ import {
   type V1Rectangle,
   type V1Scene,
 } from './scene'
+import { ImageReader } from './assets'
 import { CURRENT_SCENE_VERSION, parseSceneMetadata } from './sceneVersion'
 import { checkBalance, decode, digest } from './streams'
 import {
@@ -58,7 +61,7 @@ export type OwnedPage = {
   end: PDFRef
   data: PDFRef
   pageScene: PageScene
-  version: 1 | 2 | 3
+  version: 1 | 2 | 3 | 4
 }
 
 function exact(value: unknown, keys: string[]): asserts value is PDFDict {
@@ -289,7 +292,64 @@ function verifyOwnedExtGState(page: PDFPage, gsPrefix: string, expectedMillis: n
   }
 }
 
-function verifyOwnedFonts(page: PDFPage, fontPrefix: string, expectedFaces: FontFaceCode[]) {
+// Compare the direct font dictionary against our narrow Type0 profile. Do
+// not dereference arbitrary entries or depend on dictionary insertion order.
+function sameFontValue(actual: PDFObject | undefined, expected: PDFObject): boolean {
+  if (expected instanceof PDFDict) {
+    return actual instanceof PDFDict && actual.keys().length === expected.keys().length &&
+      expected.entries().every(([key, value]) => sameFontValue(actual.get(key), value))
+  }
+  if (expected instanceof PDFArray) {
+    return actual instanceof PDFArray && actual.size() === expected.size() &&
+      expected.asArray().every((value, i) => sameFontValue(actual.get(i), value))
+  }
+  return actual?.constructor === expected.constructor && String(actual) === String(expected)
+}
+
+class EmbeddedFonts {
+  readonly edges = new Map<PDFRef, number>()
+  private readonly verified = new Map<PDFRef, LiberationFace>()
+
+  async read(dict: PDFDict, key: PDFName, face: LiberationFace) {
+    const ctx = dict.context
+    const ref = dict.get(key)
+    check(ref instanceof PDFRef, unsupported)
+    this.edges.set(ref, (this.edges.get(ref) ?? 0) + 1)
+    if (this.verified.has(ref)) {
+      check(this.verified.get(ref) === face, unsupported)
+      return
+    }
+    const font = ctx.lookup(ref)
+    check(font instanceof PDFDict, unsupported)
+    const descendants = font.get(name('DescendantFonts'))
+    check(descendants instanceof PDFArray, unsupported)
+    const cid = descendants.get(0)
+    check(cid instanceof PDFDict, unsupported)
+    const descriptor = cid.get(name('FontDescriptor'))
+    check(descriptor instanceof PDFDict, unsupported)
+    const file = descriptor.get(name('FontFile2'))
+    const unicode = font.get(name('ToUnicode'))
+    check(file instanceof PDFRef && unicode instanceof PDFRef, unsupported)
+    const stream = async (r: PDFRef, program: boolean) => {
+      const s = ctx.lookup(r)
+      check(s instanceof PDFRawStream, unsupported)
+      exact(s.dict, program ? ['Filter', 'Length', 'Length1'] : ['Filter', 'Length'])
+      check(s.dict.get(name('Filter')) === name('FlateDecode') &&
+        s.dict.get(name('Length'))?.toString() === String(s.contents.length), unsupported)
+      const bytes = await decode(s, program ? 512 * 1024 : 32 * 1024)
+      if (program) check(s.dict.get(name('Length1'))?.toString() === String(bytes.length), unsupported)
+      this.edges.set(r, (this.edges.get(r) ?? 0) + 1)
+      return bytes
+    }
+    const metrics = await verifyFace(face, await stream(file, true))
+    check(text.decode(await stream(unicode, false)) === fontTables(metrics).cmap, unsupported)
+    const { baseFont, italic, bold } = FONT_FACE_META[face]
+    check(sameFontValue(font, cidFont(ctx, baseFont, metrics, file, unicode, italic, bold)), unsupported)
+    this.verified.set(ref, face)
+  }
+}
+
+async function verifyOwnedFonts(embedded: EmbeddedFonts, page: PDFPage, fontPrefix: string, expectedFaces: FontFaceCode[]) {
   const res = page.node.Resources()
   const fontDict = res instanceof PDFDict ? res.lookup(name('Font')) : undefined
   if (!expectedFaces.length) {
@@ -311,6 +371,10 @@ function verifyOwnedFonts(page: PDFPage, fontPrefix: string, expectedFaces: Font
     unsupported,
   )
   for (const face of expectedFaces) {
+    if (isLiberation(face)) {
+      await embedded.read(fontDict, name(`${fontPrefix}${face}`), face)
+      continue
+    }
     const rawEntry = fontDict.lookup(name(`${fontPrefix}${face}`))
     check(rawEntry instanceof PDFDict, unsupported)
     exact(rawEntry, ['Type', 'Subtype', 'BaseFont', 'Encoding'])
@@ -333,7 +397,7 @@ export async function metadata(
   sceneId: string,
   base: string,
   pageScene: PageScene,
-  version: 2 | 3 = CURRENT_SCENE_VERSION,
+  version: 2 | 3 | 4 = CURRENT_SCENE_VERSION,
 ) {
   const body = {
     version,
@@ -348,6 +412,8 @@ export async function metadata(
 export async function inspect(doc: PDFDocument) {
   checkBudget(doc.getPageCount() <= pageLimit, pageLimitMessage(doc.getPageCount()))
   check(!doc.catalog.has(name('Perms')), 'Certified PDFs cannot be edited.')
+  const images = new ImageReader()
+  const fonts = new EmbeddedFonts()
   const counts = references(doc)
   // pdf-lib also writes unreachable objects. Never copy a stranded scene into
   // a plain PDF or guess that an unreferenced stream is ours to delete.
@@ -362,7 +428,7 @@ export async function inspect(doc: PDFDocument) {
     check(
       !prefixStr.startsWith('{"version":1,"id":"') &&
         !prefixStr.startsWith('{"version":2,"id":"') &&
-        !prefixStr.startsWith('{"version":3,"id":"'),
+        !prefixStr.startsWith('{"version":3,"id":"') && !prefixStr.startsWith('{"version":4,"id":"'),
       unsupported,
     )
   }
@@ -376,7 +442,7 @@ export async function inspect(doc: PDFDocument) {
 
   const ownedPages: OwnedPage[] = []
   let sceneId: string | null = null
-  let docVersion: 1 | 2 | 3 | null = null
+  let docVersion: 1 | 2 | 3 | 4 | null = null
   const seenEntityIds = new Set<string>()
   let budget = decodedContentLimit
   const info: { g: Geometry; hash: string; base: PDFRef[]; readonly: boolean }[] = []
@@ -506,7 +572,7 @@ export async function inspect(doc: PDFDocument) {
         if (!seenEntityIds.has(sceneId)) seenEntityIds.add(sceneId)
 
         const gsPrefix = opacityGsPrefix(sceneId)
-        const fontPrefix = parsedMeta.version === 3 ? fontResourcePrefix(sceneId) : undefined
+        const fontPrefix = parsedMeta.version >= 3 ? fontResourcePrefix(sceneId) : undefined
         const hash = await digest(
           JSON.stringify([
             media,
@@ -518,13 +584,12 @@ export async function inspect(doc: PDFDocument) {
           ]),
         )
         const pageScene = parsedMeta.pageScene
+        if (fontPrefix) await verifyOwnedFonts(fonts, page, fontPrefix, pageFontFaces(pageScene.objects))
         const allowedTypes: ReadonlySet<SceneObjectType> | undefined =
           parsedMeta.version === 2 ? new Set(['rect']) : undefined
         validatePageScene(pageScene, g, seenEntityIds, true, allowedTypes)
+        await images.read(node, pageScene.objects, program)
         verifyOwnedExtGState(page, gsPrefix, pageOpacities(pageScene.objects))
-        if (fontPrefix) {
-          verifyOwnedFonts(page, fontPrefix, pageFontFaces(pageScene.objects))
-        }
         check(
           raw === (await metadata(sceneId, hash, pageScene, parsedMeta.version)) &&
             (await readStream(record.begin, 16)) === prefix &&
@@ -548,7 +613,9 @@ export async function inspect(doc: PDFDocument) {
       ? { id: sceneId, pages: ownedPages.map((o) => o.pageScene) }
       : null
 
-  return { info, ownedPages, scene }
+  for (const [ref,count] of images.edges) check(counts.get(ref) === count, 'Shared image ownership cannot be verified.')
+  for (const [ref, count] of fonts.edges) check(counts.get(ref) === count, 'Shared font ownership cannot be verified.')
+  return { info, ownedPages, scene, images, fonts }
 }
 
 /** Quick non-throwing check for whether a page node carries our PieceInfo entry. */
@@ -633,7 +700,7 @@ function buildFilteredSubDict(
 }
 
 /**
- * Synchronize page ExtGState and standard Type1 Font resources for the active session prefixes
+ * Synchronize page ExtGState and Font resources for the active session prefixes
  * without mutating foreign entries or inherited ancestor resources.
  */
 export function syncPageEditorResources(
@@ -643,6 +710,7 @@ export function syncPageEditorResources(
   opacities: number[],
   fontPrefix?: string,
   fontFaces: FontFaceCode[] = [],
+  embedded?: ReadonlyMap<FontFaceCode, PDFRef>,
 ): void {
   const ctx = doc.context
   if (!opacities.length && !fontFaces.length) {
@@ -688,6 +756,12 @@ export function syncPageEditorResources(
   )
   if (fontPrefix) {
     for (const face of fontFaces) {
+      if (isLiberation(face)) {
+        const ref = embedded?.get(face)
+        check(ref instanceof PDFRef, unsupported)
+        nextFonts.set(name(`${fontPrefix}${face}`), ref)
+        continue
+      }
       nextFonts.set(
         name(`${fontPrefix}${face}`),
         ctx.obj({

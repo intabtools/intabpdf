@@ -1,3 +1,9 @@
+import { ImagePlus, Signature } from 'lucide-react';
+import ImageDialog from './ImageDialog';
+import { ImageContext } from './imageContext';
+import { imagePreview } from './imageImport';
+import { checkAssetBudget, imageIds, type ImageAsset } from '../core/editor/assets';
+import type { ImageObject } from '../core/editor/scene';
 import { useDrawerFocus } from '../hooks/useDrawerFocus';
 import { createPortal } from 'react-dom';
 import { useWorkspaceMenu } from '../hooks/useWorkspaceMenu';
@@ -375,7 +381,7 @@ function Workspace({ session, close, onPreviewFailure }: EntryProps & { session:
   const [snapEnabled, setSnapEnabled] = useState(true);
   const [clipboard, setClipboard] = useState<ClipboardData | null>(null);
   const [preview, setPreview] = useState<SceneObject | null>(null);
-  const [draft, setDraft] = useState<{ id: string; value: string; issue: string } | null>(null);
+  const [draft, setDraft] = useState<{ id: string; value: string; issue: string; composing: boolean } | null>(null);
   const [editingTextId, setEditingTextId] = useState<string | null>(null);
   const [ready, setReady] = useState(false);
   const [error, setError] = useState('');
@@ -724,6 +730,77 @@ function Workspace({ session, close, onPreviewFailure }: EntryProps & { session:
     return true;
   }
 
+  const [media, setMedia] = useState<{ signature: boolean; replace?: string } | null>(null);
+  const [assets] = useState(() => new Map(session.images?.map(a => [a.id, a])));
+  const [urls, setUrls] = useState(new Map<string, string>());
+  const previews = useRef(new Map<string, string>());
+  useEffect(() => {
+    const cache = previews.current;
+    return () => {
+      for (const url of cache.values()) URL.revokeObjectURL(url);
+      cache.clear();
+    };
+  }, []);
+  useEffect(() => {
+    const keep = imageIds(clipboard?.objects ?? []);
+    for (const revision of [...state.past, scene, ...state.future]) {
+      for (const p of revision.pages) for (const id of imageIds(p.objects)) keep.add(id);
+    }
+    const cache = previews.current;
+    for (const id of assets.keys()) {
+      if (keep.has(id)) continue;
+      assets.delete(id);
+      const url = cache.get(id);
+      if (url) URL.revokeObjectURL(url);
+      cache.delete(id);
+    }
+    let disposed = false;
+    async function prepare() {
+      for (const id of imageIds(scene.pages.find(p => p.page === page)?.objects ?? [])) {
+        if (cache.has(id)) continue;
+        const blob = await imagePreview(assets.get(id)!);
+        if (disposed) return;
+        cache.set(id, URL.createObjectURL(blob));
+        setUrls(new Map(cache));
+      }
+    }
+    void prepare().catch(() => { if (!disposed) setError('Could not display this image.'); });
+    return () => { disposed = true; };
+  }, [assets, state, scene, page, clipboard]);
+
+  function replaceImage(id: string) {
+    const obj = objects.find(o => o.id === id);
+    if (obj?.type === 'image') setMedia({ signature: obj.signature, replace: id });
+  }
+
+  function insertImage(a: ImageAsset) {
+    if (!media || busy || draft || !ready || confirmCloseOpen || blocker.state === 'blocked') return;
+    if (!assets.has(a.id)) checkAssetBudget([...assets.values(), a]);
+    const prev = objects.find(o => o.id === media.replace);
+    if (media.replace && prev?.type !== 'image') throw new Error('Select the image again.');
+    const scale = prev ? Math.min(prev.width / a.width, prev.height / a.height) :
+      Math.min(g.width * 0.7 / a.width, g.height * 0.7 / a.height, (media.signature ? 200 : 360) / Math.max(a.width,a.height));
+    const width = a.width * scale, height = a.height * scale;
+    if (Math.min(width, height) < MIN_OBJECT_SIZE) throw new Error('This image is too narrow for the available space.');
+    const obj: ImageObject = {
+      id: newId(), rotation: 0, aspectLocked: true, opacity: 1, ...(prev?.type === 'image' ? prev : {}),
+      type: 'image', signature: media.signature, asset: a.id, width, height,
+      x: (prev ? prev.x + prev.width / 2 : g.width / 2) - width / 2,
+      y: (prev ? prev.y + prev.height / 2 : g.height / 2) - height / 2,
+    };
+    if (!prev && !fits(g, obj)) {
+      for (const x of [0, g.width - width]) for (const y of [0, g.height - height]) {
+        if (fits(g, { ...obj, x, y })) Object.assign(obj, { x, y });
+      }
+    }
+    if (!fits(g, obj)) throw new Error('No space clear of links or fields on this page.');
+    if (!commitPageScene({ ...currentPageScene, objects: prev ? objects.map(o => o === prev ? obj : o) : [...objects, obj] })) return;
+    assets.set(a.id, a);
+    setPageSelection([obj.id]);
+    setMode('select');
+    setMedia(null);
+  }
+
   function addObject(kind: 'text' | 'rect' | 'ellipse' | 'line' | 'arrow') {
     if (draft || objects.length >= MAX_OBJECTS_PER_PAGE) return;
     setEditingTextId(null);
@@ -850,7 +927,7 @@ function Workspace({ session, close, onPreviewFailure }: EntryProps & { session:
     setLastSavedDoc(null);
     setNotice('');
     if (issue || !commit) {
-      setDraft({ id, value, issue });
+      setDraft({ id, value, issue, composing });
       setPreview(issue ? null : next);
       return;
     }
@@ -864,8 +941,12 @@ function Workspace({ session, close, onPreviewFailure }: EntryProps & { session:
   function commitProps(id: string, patch: ObjectPropsPatch) {
     const prev = objects.find((o) => o.id === id);
     if (!prev) return;
+    // A pasted draft may require a different face before it can be committed.
+    // Change both in one history entry, retaining the draft on any failure.
+    const resolveDraft = draft?.id === id && !draft.composing && !!patch.fontFamily && prev.type === 'text';
     let updated: SceneObject = { ...prev };
 
+    if (updated.type === 'image' && patch.aspectLocked !== undefined) updated.aspectLocked = patch.aspectLocked;
     if (patch.opacity !== undefined) {
       updated.opacity = normalizeOpacity(patch.opacity);
     }
@@ -904,14 +985,17 @@ function Workspace({ session, close, onPreviewFailure }: EntryProps & { session:
           : updated.fontFamily;
       const nextBold = patch.bold ?? updated.bold;
       const nextItalic = patch.italic ?? updated.italic;
-      const nextText = patch.text !== undefined ? normalizeTextContent(patch.text) : updated.text;
+      const nextText = resolveDraft
+        ? normalizeTextContent(draft.value)
+        : patch.text !== undefined ? normalizeTextContent(patch.text) : updated.text;
+      if (resolveDraft && textBoxIssue({ ...updated, text: nextText, fontFamily: nextFont })) return;
       const bad = findUnsupportedTextChars(nextText, nextFont, nextBold, nextItalic);
       if (bad.length > 0) {
         setError(
-          `Unsupported character(s) for standard PDF fonts: ${bad
+          `Unsupported character(s) for the selected font: ${bad
             .slice(0, 6)
             .map((u) => `'${u.char}'`)
-            .join(', ')}. Keep standard Latin/WinAnsi characters.`,
+            .join(', ')}. Choose a compatible font or remove unsupported characters.`,
         );
         return;
       }
@@ -928,6 +1012,9 @@ function Workspace({ session, close, onPreviewFailure }: EntryProps & { session:
       if (patch.underline !== undefined) updated.underline = patch.underline;
       if (patch.strikeThrough !== undefined) updated.strikeThrough = patch.strikeThrough;
       if (patch.align && TEXT_ALIGNS.includes(patch.align)) updated.align = patch.align;
+      if (patch.letterSpacing !== undefined && Number.isFinite(patch.letterSpacing)) {
+        updated.letterSpacing = Math.max(0, Math.min(12, patch.letterSpacing));
+      }
       if (patch.lineHeight !== undefined && Number.isFinite(patch.lineHeight)) {
         updated.lineHeight = Math.min(
           MAX_LINE_HEIGHT,
@@ -976,10 +1063,11 @@ function Workspace({ session, close, onPreviewFailure }: EntryProps & { session:
     }
 
     if (JSON.stringify(updated) === JSON.stringify(prev)) return;
-    commitPageScene({
+    const committed = commitPageScene({
       ...currentPageScene,
       objects: objects.map((o) => (o.id === id ? updated : o)),
-    });
+    }, page, resolveDraft);
+    if (committed && resolveDraft) cancelDraft();
   }
 
   function startEditText(id: string) {
@@ -1185,7 +1273,7 @@ function Workspace({ session, close, onPreviewFailure }: EntryProps & { session:
     try {
       const bytes = await service.execute(
         'editor-save',
-        { buffer: file.bytes, scene, plain },
+        { buffer: file.bytes, scene, plain, assets: [...imageIds(scene.pages.flatMap(p => p.objects))].filter(id => !session.images?.some(a => a.id === id)).map(id => assets.get(id)!) },
         { signal: job.signal },
       );
       job.signal.throwIfAborted();
@@ -1291,6 +1379,7 @@ function Workspace({ session, close, onPreviewFailure }: EntryProps & { session:
   const kbOpen = effectiveKbOffset > 0;
 
   return (
+    <ImageContext.Provider value={urls}>
     <section
       ref={wsRef}
       className={`ed-ws${hasBottomSheet ? ' has-sheet' : ''}${kbOpen ? ' kb-open' : ''}`}
@@ -1438,6 +1527,10 @@ function Workspace({ session, close, onPreviewFailure }: EntryProps & { session:
             <Redo2 size={17} aria-hidden="true" />
           </button>
 
+          <button type="button" className="ed-btn ed-icon-btn ed-image-button" aria-label="Insert image" title="Insert image"
+            disabled={!!busy || !!draft || !ready || objects.length >= MAX_OBJECTS_PER_PAGE} onClick={() => setMedia({signature:false})}>
+            <ImagePlus size={17} />
+          </button>
           {busy ? (
             <div className="ed-busy-group">
               <span className="ed-busy-text" role="status">
@@ -1495,6 +1588,12 @@ function Workspace({ session, close, onPreviewFailure }: EntryProps & { session:
                     <div className="ed-more-filename" role="presentation" title={file.name}>
                       <bdi>{file.name}</bdi>
                     </div>
+                    {[false,true].map(signature => <button type="button" role="menuitem" key={String(signature)}
+                      disabled={!!draft || !ready || objects.length >= MAX_OBJECTS_PER_PAGE}
+                      onClick={() => { setMoreOpen(false); setMedia({signature}); }}>
+                      {signature ? <Signature size={16}/> : <ImagePlus size={16}/>}
+                      {signature ? 'Insert visual signature' : 'Insert image'}
+                    </button>)}
                     {insertTools.slice(2).map(([kind, label, Icon]) => (
                       <button key={kind} type="button" className="ed-shape-option" role="menuitem"
                         disabled={!ready || !!draft || objects.length >= MAX_OBJECTS_PER_PAGE}
@@ -1869,7 +1968,7 @@ function Workspace({ session, close, onPreviewFailure }: EntryProps & { session:
                 <X size={15} aria-hidden="true" />
               </button>
             </div>
-            <EditorInspector draft={draft} onDraft={updateDraft} onCancelDraft={cancelDraft}
+            <EditorInspector onReplace={replaceImage} draft={draft} onDraft={updateDraft} onCancelDraft={cancelDraft}
               pageScene={currentPageScene}
               geometry={g}
               selectedIds={selectedIds}
@@ -2026,7 +2125,7 @@ function Workspace({ session, close, onPreviewFailure }: EntryProps & { session:
             </button>
           </div>
           <div className="ed-sheet-scroll">
-            <EditorInspector draft={draft} onDraft={updateDraft} onCancelDraft={cancelDraft}
+            <EditorInspector onReplace={replaceImage} draft={draft} onDraft={updateDraft} onCancelDraft={cancelDraft}
               pageScene={currentPageScene}
               geometry={g}
               selectedIds={selectedIds}
@@ -2125,6 +2224,8 @@ function Workspace({ session, close, onPreviewFailure }: EntryProps & { session:
           )}
         </div>
       </ModalDialog>
+      {media && <ImageDialog signature={media.signature} replace={!!media.replace} onClose={() => setMedia(null)} onInsert={insertImage} />}
     </section>
+    </ImageContext.Provider>
   );
 }

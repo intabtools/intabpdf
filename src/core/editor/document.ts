@@ -1,8 +1,10 @@
+import { changeImages, imageIds, embedImage, checkAssetBudget, type ImageAsset } from './assets'
 import { editorEligibility, outputLimit, sizeMessage } from './limits'
 import { PDFName, PDFRawStream, PDFRef, type PDFContext, type PDFDocument, type PDFPageLeaf } from 'pdf-lib'
 import { loadEditablePdf } from '../editablePdf'
 import {
   computePageDigest,
+  references,
   hasOwnedResources,
   inspect,
   metadata,
@@ -28,7 +30,10 @@ import {
   type Scene,
   type V1Scene,
 } from './scene'
-import { fontResourcePrefix } from './textLayout'
+import { installFace } from './cidFont'
+import { loadFace } from './bundledFonts'
+import { isLiberation, liberationMetrics, type LiberationFace } from './liberation'
+import { FONT_FACE_META, fontResourcePrefix, type FontFaceCode } from './textLayout'
 
 const name = PDFName.of
 
@@ -116,21 +121,36 @@ function verifyOriginal(
   }
 }
 
-async function rewrite(input: Input, request: { scene: Scene | V1Scene; plain: boolean }): Promise<Uint8Array> {
+async function rewrite(input: Input, request: { scene: Scene | V1Scene; plain: boolean; assets?: ImageAsset[] }): Promise<Uint8Array> {
   const { doc, ownedPages, info, scene: existingScene } = input
   const scene = normalizeSceneInput(request.scene)
   const plain = request.plain
   check(!existingScene || scene.id === existingScene.id)
+  const faces = new Set<LiberationFace>()
+  for (const page of scene.pages) {
+    for (const face of pageFontFaces(page.objects)) if (isLiberation(face)) faces.add(face)
+  }
+  await Promise.all([...faces].map(loadFace))
   validateScene(
     scene,
     info.map((i) => i.g),
   )
 
   const c = doc.context
+  const fonts = new Map<FontFaceCode, PDFRef>()
+  for (const face of faces) {
+    const { baseFont, bold, italic } = FONT_FACE_META[face]
+    const font = installFace(c, baseFont, liberationMetrics(face), await loadFace(face), italic, bold)
+    fonts.set(face, c.register(font))
+  }
   const ownedByPage = new Map(ownedPages.map((o) => [o.page, o]))
   const targetByPage = new Map(scene.pages.map((p) => [p.page, p]))
   const touchedPages = new Set<number>()
   const changed = new Set<PDFRef>()
+  const assets = new Map(input.images.assets)
+  for (const asset of request.assets ?? []) assets.set(asset.id, asset)
+  checkAssetBudget([...assets.values()])
+  const embedded = new Map<string, PDFRef>()
 
   const gsPrefix = opacityGsPrefix(scene.id)
   const fontPrefix = fontResourcePrefix(scene.id)
@@ -143,6 +163,8 @@ async function rewrite(input: Input, request: { scene: Scene | V1Scene; plain: b
     touchedPages.add(index)
     const { g, hash, base } = info[index]
     const node = doc.getPage(index).node
+    const oldImages = imageIds(owned?.pageScene.objects ?? [])
+    changeImages(node, oldImages, new Map())
     const originalResources = canonicalResourcesString(c, node, gsPrefix, fontPrefix)
     const indirect = ['Font', 'ExtGState'].some(k => node.Resources()?.get(name(k)) instanceof PDFRef)
     let expected = base
@@ -174,15 +196,29 @@ async function rewrite(input: Input, request: { scene: Scene | V1Scene; plain: b
         pageOpacities(target.objects),
         fontPrefix,
         pageFontFaces(target.objects),
+        fonts,
       )
+      const added = new Map<string, PDFRef>()
+      for (const id of imageIds(target.objects)) {
+        const asset = assets.get(id)
+        check(asset, 'Missing image. Replace the image before saving.')
+        let ref = embedded.get(id)
+        if (!ref) {
+          ref = await embedImage(doc, asset)
+          embedded.set(id, ref)
+        }
+        added.set(id, ref)
+      }
+      check(canonicalResourcesString(c, node, gsPrefix, fontPrefix) === originalResources)
+      changeImages(node, new Set(), added)
       if (!plain) {
         const pageHash =
-          indirect || (owned && owned.version !== 3)
+          added.size || oldImages.size || indirect || (owned && owned.version !== 4)
             ? (await computePageDigest(doc.getPage(index), base, gsPrefix, fontPrefix)).hash
             : hash
         const data = owned?.data ?? c.nextRef()
         changed.add(data)
-        c.assign(data, c.stream(await metadata(scene.id, pageHash, target)))
+        c.assign(data, c.stream(new TextEncoder().encode(await metadata(scene.id, pageHash, target))))
         writePagePieceInfo(doc, node, { begin, end, data })
       } else if (owned) {
         c.delete(owned.data)
@@ -192,10 +228,16 @@ async function rewrite(input: Input, request: { scene: Scene | V1Scene; plain: b
       for (const ref of [owned.begin, owned.end, owned.data]) c.delete(ref)
     }
 
-    check(canonicalResourcesString(c, node, gsPrefix, fontPrefix) === originalResources)
+    if (!target?.objects.length) check(canonicalResourcesString(c, node, gsPrefix, fontPrefix) === originalResources)
     node.set(PDFName.Contents, c.obj(expected))
   }
 
+  const replaced = [...input.images.edges.keys(), ...input.fonts.edges.keys()]
+  for (const ref of replaced) c.delete(ref)
+  if (replaced.length) {
+    const remaining = references(doc)
+    for (const ref of replaced) check(!remaining.has(ref), 'Editor resource is still in use.')
+  }
   const out = await doc.save({ updateFieldAppearances: false })
   const validated = await read(out, true)
   const expectedScene: Scene | null = !plain && scene.pages.length ? scene : null
@@ -237,6 +279,7 @@ export async function openEditor(buffer: Uint8Array): Promise<OpenResult> {
     pages: input.info.map((i) => i.g),
     scene,
     background,
+    ...(input.images.assets.size ? { assets: [...input.images.assets.values()] } : {}),
     ...(readonlyPages.length ? { readonlyPages } : {}),
   }
 }

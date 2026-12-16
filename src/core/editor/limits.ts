@@ -15,11 +15,13 @@ export function editorEligibility(bytes: Uint8Array, pages?: number) {
   if (pages !== undefined && pages > pageLimit) return pageLimitMessage(pages)
   if (bytes.length <= inputLimit) return ''
   if (bytes.length > outputLimit) return sizeMessage
-  const prefix = '{"version":3,"id":"'
+  const prefixes = ['{"version":3,"id":"', '{"version":4,"id":"']
   for (let i = bytes.indexOf(123); i !== -1; i = bytes.indexOf(123, i + 1)) {
-    let j = 1
-    while (j < prefix.length && bytes[i + j] === prefix.charCodeAt(j)) j++
-    if (j === prefix.length) return ''
+    for (const prefix of prefixes) {
+      let j = 1
+      while (j < prefix.length && bytes[i + j] === prefix.charCodeAt(j)) j++
+      if (j === prefix.length) return ''
+    }
   }
   return sizeMessage
 }

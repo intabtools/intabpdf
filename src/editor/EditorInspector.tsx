@@ -1,3 +1,4 @@
+import liberationLicense from '../core/editor/fonts/OFL.txt?raw';
 import { useEffect, useRef, useState } from 'react';
 import {
   AlignCenter,
@@ -49,6 +50,7 @@ import {
 } from '../core/editor/scene';
 import {
   MAX_TEXT_LENGTH,
+  FONT_FACE_META, fontFaceCode,
   findUnsupportedTextChars,
   layoutTextBox,
   MAX_FONT_SIZE,
@@ -63,6 +65,7 @@ import {
 } from '../core/editor/textLayout';
 
 const FONT_FAMILY_LABELS: Record<StandardFontFamily, string> = {
+  liberation: 'Liberation Sans',
   helvetica: 'Helvetica',
   times: 'Times',
   courier: 'Courier',
@@ -99,6 +102,7 @@ export interface ObjectPropsPatch {
   underline?: boolean;
   strikeThrough?: boolean;
   align?: TextAlign;
+  letterSpacing?: number;
   lineHeight?: number;
   headStart?: boolean;
   headEnd?: boolean;
@@ -112,6 +116,7 @@ export interface DrawStyle {
 
 function objectKindLabel(obj: SceneObject): string {
   switch (obj.type) {
+    case 'image': return obj.signature ? 'Signature' : 'Image';
     case 'rect':
       return 'Rectangle';
     case 'ellipse':
@@ -142,6 +147,7 @@ function swatchStyleForObject(obj: SceneObject): React.CSSProperties {
       border: '1px solid var(--border)',
     };
   }
+  if (obj.type === 'image') return { background: 'var(--accent-soft)' };
   if (obj.type === 'line' || obj.type === 'arrow' || obj.type === 'freehand') {
     return {
       background: obj.strokeColor,
@@ -156,6 +162,7 @@ function swatchStyleForObject(obj: SceneObject): React.CSSProperties {
 }
 
 interface EditorInspectorProps {
+  onReplace: (id: string) => void;
   pageScene: PageScene;
   geometry?: Geometry;
   selectedIds: string[];
@@ -187,6 +194,7 @@ interface EditorInspectorProps {
 }
 
 export default function EditorInspector({
+  onReplace,
   pageScene,
   geometry,
   selectedIds,
@@ -312,6 +320,11 @@ export default function EditorInspector({
                     <textarea
                       ref={textInputRef}
                       className="ed-textarea"
+                      style={{ fontKerning: singleItem.fontFamily === 'liberation' || singleItem.letterSpacing ? 'none' : 'auto',
+                        fontVariantLigatures: 'none', letterSpacing: `${(singleItem.letterSpacing ?? 0) / singleItem.fontSize}em`,
+                        lineHeight: singleItem.lineHeight, fontWeight: singleItem.bold ? 700 : 400,
+                        fontStyle: singleItem.italic ? 'italic' : 'normal', textAlign: singleItem.align,
+                        fontFamily: FONT_FACE_META[fontFaceCode(singleItem.fontFamily, singleItem.bold, singleItem.italic)].cssFamily }}
                       aria-label="Text content"
                       rows={2}
                       disabled={!ready}
@@ -418,6 +431,16 @@ export default function EditorInspector({
                       />
                     </label>
                   </div>
+
+                  {singleItem.fontFamily === 'liberation' && (
+                    <details className="ed-field">
+                      <summary>Liberation Sans 2.1.5 · License</summary>
+                      <small>Supports selected Latin, Greek and Cyrillic letters. Use precomposed accents.</small>
+                      <small style={{ whiteSpace: 'pre-wrap', userSelect: 'text', overflowWrap: 'anywhere' }}>
+                        {liberationLicense}
+                      </small>
+                    </details>
+                  )}
 
                   <div className="ed-appear-row">
                     <span className="ed-sublabel">Color</span>
@@ -534,6 +557,17 @@ export default function EditorInspector({
                   </div>
 
                   <label className="ed-inline-num">
+                    <span>Character spacing (pt)</span>
+                    <input aria-label="Character spacing (pt)" type="number" min={0} max={12} step={0.25}
+                      disabled={!ready} key={`tracking-${singleItem.id}-${singleItem.letterSpacing}`}
+                      defaultValue={singleItem.letterSpacing ?? 0}
+                      onBlur={e => {
+                        const value = Math.max(0, Math.min(12, Number(e.currentTarget.value)));
+                        e.currentTarget.value = String(value);
+                        if (value !== (singleItem.letterSpacing ?? 0)) onCommitProps(singleItem.id, { letterSpacing: value });
+                      }} />
+                  </label>
+                  <label className="ed-inline-num">
                     <span>Line spacing</span>
                     <input
                       aria-label="Line spacing"
@@ -616,6 +650,8 @@ export default function EditorInspector({
                 }}
               >
                 <div className="ed-appearance-block">
+                  {singleItem.type === 'image' && <button className="ed-btn" type="button"
+                    onClick={() => onReplace(singleItem.id)}>Replace {singleItem.signature ? 'signature' : 'image'}</button>}
                   {(singleItem.type === 'rect' || singleItem.type === 'ellipse') && (
                     <>
                       <div className="ed-appear-row">

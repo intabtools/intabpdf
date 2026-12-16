@@ -1358,3 +1358,25 @@
     box-shadow: var(--material-float-elevation);
   }
 }
+
+.ed-media, .ed-media label {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+  border: 0;
+  padding: 0;
+  margin: 0;
+}
+.ed-media input {
+  width: 100%;
+  min-width: 0;
+  padding: 10px;
+  color: var(--text);
+  background: var(--background);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+}
+.ed-media canvas { width: 100%; touch-action: none; background: white; border-radius: 10px; border: 1px solid var(--border); }
+.ed-media > div { display: flex; gap: 8px; flex-wrap: wrap; }
+.ed-media button { min-height: 44px; }
+@media (max-width: 519.98px) { .ed-topbar .ed-image-button { display: none; } }
