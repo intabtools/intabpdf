@@ -36,7 +36,7 @@ export default function ColorPicker({ label, value, disabled, onPreview, onApply
   const apply = () => {
     if (!valid) return;
     close();
-    if (color !== value) onApply(color);
+    onApply(color);
   };
   return <>
     <button type="button" ref={button} className="ed-btn ed-color-input"

@@ -123,7 +123,7 @@ import {
 import { changedPageBetween, history, newId } from './history';
 import PageSurface, { type EditorToolMode } from './PageSurface';
 import PageThumbnails from './PageThumbnails';
-import EditorInspector, { type DrawStyle, type ObjectPropsPatch } from './EditorInspector';
+import EditorInspector, { type DrawStyle, type InsertionColors, type ObjectPropsPatch } from './EditorInspector';
 import './editor.css';
 
 const shapes = [
@@ -386,6 +386,7 @@ function Workspace({ session, close, onPreviewFailure }: EntryProps & { session:
   const [page, setPage] = useState(initialPage);
   const [zoom, setZoom] = useState(0);
   const [mode, setMode] = useState<EditorToolMode>('select');
+  const [insertion, setInsertion] = useState<InsertionColors>({ fillEnabled: true, strokeEnabled: false });
   const [drawStyle, setDrawStyle] = useState<DrawStyle>({
     strokeColor: colors.blue,
     strokeWidth: 2.5,
@@ -870,7 +871,7 @@ function Workspace({ session, close, onPreviewFailure }: EntryProps & { session:
     }
     const obj: SceneObject = {
       id: newId(), type: 'symbol', symbol, width: size, height: size,
-      rotation: 0, aspectLocked: true, opacity: 1, strokeWidth: 4, strokeColor: colors.blue,
+      rotation: 0, aspectLocked: true, opacity: 1, strokeWidth: 4, strokeColor: insertion.strokeColor ?? colors.blue,
       x: area.x + (area.width - size) / 2, y: area.y + (area.height - size) / 2,
     };
     if (!commitPageScene({ ...currentPageScene, objects: [...objects, obj] })) return;
@@ -896,21 +897,23 @@ function Workspace({ session, close, onPreviewFailure }: EntryProps & { session:
           const maxW = Math.max(MIN_OBJECT_SIZE, g.width - 32);
           return obj.width > maxW ? { ...obj, width: maxW } : obj;
         }
-        case 'ellipse':
-          return createEllipse(candidateId, x, y, accent);
+        case 'rect':
+        case 'ellipse': {
+          const create = kind === 'rect' ? createRect : createEllipse;
+          const obj = create(candidateId, x, y, insertion.fillColor ?? accent);
+          return { ...obj, fillEnabled: insertion.fillEnabled, strokeEnabled: insertion.strokeEnabled,
+            strokeColor: insertion.strokeColor ?? obj.strokeColor };
+        }
         case 'line': {
-          const obj = createLine(candidateId, x, y, accent);
+          const obj = createLine(candidateId, x, y, insertion.strokeColor ?? accent);
           const maxW = Math.max(MIN_OBJECT_SIZE, g.width - 32);
           return obj.width > maxW ? { ...obj, width: maxW } : obj;
         }
         case 'arrow': {
-          const obj = createArrow(candidateId, x, y, accent);
+          const obj = createArrow(candidateId, x, y, insertion.strokeColor ?? accent);
           const maxW = Math.max(MIN_OBJECT_SIZE, g.width - 32);
           return obj.width > maxW ? { ...obj, width: maxW } : obj;
         }
-        case 'rect':
-        default:
-          return createRect(candidateId, x, y, accent);
       }
     };
 
@@ -2182,7 +2185,7 @@ function Workspace({ session, close, onPreviewFailure }: EntryProps & { session:
               multiSelectMode={multiSelectMode}
               mode={mode}
               drawStyle={drawStyle}
-              onChangeDrawStyle={setDrawStyle}
+              onChangeDrawStyle={setDrawStyle} insertion={insertion} onInsertion={setInsertion}
               ready={ready}
               busy={!!busy}
               canPaste={!!clipboard}
@@ -2238,7 +2241,7 @@ function Workspace({ session, close, onPreviewFailure }: EntryProps & { session:
                 multiSelectMode={multiSelectMode}
                 mode={mode}
                 drawStyle={drawStyle}
-                onChangeDrawStyle={setDrawStyle}
+                onChangeDrawStyle={setDrawStyle} insertion={insertion} onInsertion={setInsertion}
                 ready={ready}
                 busy={!!busy}
                 canPaste={!!clipboard}

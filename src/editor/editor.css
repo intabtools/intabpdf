@@ -1407,3 +1407,13 @@
   html:not([data-platform="electron"]) .ed-view-group .ed-multi { display: none; }
   html:not([data-platform="electron"]) .ed-more-menu .ed-multi-option { display: flex; }
 }
+
+/* Keep white and dark ink distinguishable on either inspector surface. */
+.ed-vector-colors .ed-swatch::after {
+  content: '';
+  display: block;
+  width: 100%;
+  height: 100%;
+  border-radius: inherit;
+  box-shadow: inset 0 0 0 1px var(--text-muted);
+}

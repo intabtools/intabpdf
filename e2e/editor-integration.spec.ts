@@ -188,7 +188,7 @@ test('web vector symbol edits stay live and survive history, download and reopen
   await input.setInputFiles(await sample());
   await expect(button(page, 'Symbols')).toBeEnabled();
   await button(page, 'Symbols').press('ArrowDown');
-  await expect(page.getByRole('menuitem')).toHaveCount(8);
+  await expect(page.getByRole('menuitem')).toHaveCount(9);
   await page.keyboard.press('End');
   await page.keyboard.press('Enter');
   const symbol = page.locator('[data-symbol="question"]');
@@ -331,4 +331,92 @@ test('pinching from an image handle cancels the transform and keeps selection', 
   } finally {
     await page.close();
   }
+});
+
+test('insertion colors, live previews, duplication and transparency survive editable download', async ({ page }) => {
+  await page.goto('/editor?platform=web&shell=web');
+  await page.locator('.ed-start input[type=file]').first().setInputFiles(await sample());
+  const press = (name: string) => button(page, name).click();
+  const symbol = async (name: string) => {
+    await press('Symbols');
+    await page.getByRole('menuitem', { name, exact: true }).click();
+  };
+  const shape = async (name: string) => {
+    await press('Shapes');
+    await page.getByRole('menuitemradio', { name }).click();
+  };
+  await press('Fill color #facc15');
+  await page.getByLabel('Add border').check();
+  await press('Stroke color #16a34a');
+  await expect(button(page, 'Undo')).toBeDisabled();
+  await symbol('Check mark');
+  await expect(page.locator('[data-symbol="check"] path')).toHaveAttribute('stroke', '#16a34a');
+  await expect(button(page, 'Fill color')).toHaveCount(0);
+  await symbol('Cross');
+  await press('Stroke color #dc2626');
+  await page.keyboard.press('Control+d');
+  await expect(page.locator('[data-symbol="cross"] path[stroke="#dc2626"]')).toHaveCount(2);
+  await symbol('Star');
+  await press('Stroke color #facc15');
+  await shape('Arrow');
+  const head = page.locator('[data-object-id] polygon').first();
+  await press('Stroke color');
+  for (const color of ['#123456', '#8653b9']) {
+    await page.getByLabel('Hex color').fill(color);
+    await expect(head).toHaveAttribute('fill', color);
+  }
+  await press('Apply color');
+  await press('Undo');
+  await expect(head).toHaveAttribute('fill', '#16a34a');
+  await press('Redo');
+  await expect(head).toHaveAttribute('fill', '#8653b9');
+  await shape('Rectangle');
+  const rect = page.locator('rect[data-object-id]');
+  await expect(rect).toHaveAttribute('fill', '#facc15');
+  await expect(rect).toHaveAttribute('stroke', '#16a34a');
+  await press('Stroke color #2556cb');
+  await press('Fill color #ffffff');
+  await page.getByLabel('Fill', { exact: true }).uncheck();
+  await expect(rect).toHaveAttribute('fill', 'none');
+  await press('Undo');
+  await expect(rect).toHaveAttribute('fill', '#ffffff');
+  await press('Redo');
+  await expect(rect).toHaveAttribute('stroke', '#2556cb');
+  const download = page.waitForEvent('download');
+  await press('Save PDF');
+  const buffer = await readFile(await (await download).path());
+  const copy = await page.context().newPage();
+  await copy.goto('/editor?platform=web&shell=web');
+  await copy.locator('.ed-start input[type=file]').first()
+    .setInputFiles({ buffer, name: 'colors.pdf', mimeType: 'application/pdf' });
+  await expect(copy.locator('[data-symbol="cross"] path[stroke="#dc2626"]')).toHaveCount(2);
+  await expect(copy.locator('[data-symbol="star"] path')).toHaveAttribute('stroke', '#facc15');
+  await expect(copy.locator('[data-object-id] polygon').first()).toHaveAttribute('fill', '#8653b9');
+  await expect(copy.locator('rect[data-object-id][stroke="#2556cb"]')).toHaveAttribute('fill', 'none');
+  await copy.close();
+});
+
+test('touch properties set a transparent ellipse and custom stroke before insertion', async ({ browser }) => {
+  const page = await browser.newPage({ hasTouch: true, isMobile: true, viewport: { width: 360, height: 740 } });
+  try {
+    await page.goto('/editor?platform=android');
+    await page.locator('.ed-start input[type=file]').first().setInputFiles(await sample());
+    const tap = (name: string) => button(page, name).tap();
+    await tap('Properties');
+    await page.getByLabel('Fill', { exact: true }).uncheck();
+    await tap('Stroke color');
+    await page.getByLabel('Hex color').fill('#531298');
+    await tap('Apply color');
+    await tap('Done');
+    await tap('Shapes');
+    await page.getByRole('menuitemradio', { name: 'Ellipse' }).tap();
+    const ellipse = page.locator('ellipse[data-object-id]');
+    await expect(ellipse).toHaveAttribute('fill', 'none');
+    await expect(ellipse).toHaveAttribute('stroke', '#531298');
+    await tap('Properties');
+    await tap('Fill color #ffffff');
+    await tap('Stroke color #000000');
+    await expect(ellipse).toHaveAttribute('fill', '#ffffff');
+    await expect(ellipse).toHaveAttribute('stroke', '#000000');
+  } finally { await page.close(); }
 });

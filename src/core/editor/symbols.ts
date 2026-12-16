@@ -49,6 +49,11 @@ const paths = {
     ['L', 12, 17.1],
   ],
   information: [...ring, ['M', 12, 7], ['L', 12, 7.1], ['M', 11, 11], ['L', 12, 11], ['L', 12, 17]],
+  star: [
+    ['M', 12, 1], ['L', 15.3, 8.3], ['L', 23, 9.3], ['L', 17.3, 14.7],
+    ['L', 18.8, 22.5], ['L', 12, 18.6], ['L', 5.2, 22.5], ['L', 6.7, 14.7],
+    ['L', 1, 9.3], ['L', 8.7, 8.3], ['L', 12, 1],
+  ],
   question: [
     ...ring,
     ['M', 9, 9],
@@ -68,6 +73,7 @@ export const symbolLabels: Record<SymbolKind, string> = {
   minus: 'Minus',
   warning: 'Warning',
   information: 'Information',
+  star: 'Star',
   question: 'Question mark',
 }
 

@@ -168,6 +168,35 @@ export interface DrawStyle {
   opacity: number;
 }
 
+export interface InsertionColors {
+  fillColor?: string;
+  strokeColor?: string;
+  fillEnabled: boolean;
+  strokeEnabled: boolean;
+}
+
+const vectorColors = [
+  [colors.blue, 'Blue'], [colors.orange, 'Orange'], ['#16a34a', 'Green'], ['#dc2626', 'Red'],
+  ['#facc15', 'Yellow'], ['#111827', 'Charcoal'], ['#000000', 'Black'], ['#ffffff', 'White'],
+] as const;
+
+function VectorColor({ enabled = true, ...picker }: React.ComponentProps<typeof ColorPicker> & { enabled?: boolean }) {
+  return (
+    <div className="ed-color-controls ed-vector-colors">
+      {vectorColors.map(([color, name]) => {
+        const active = enabled && picker.value.toLowerCase() === color;
+        return (
+          <button key={color} type="button" className={`ed-swatch ${active ? 'is-active' : ''}`}
+            style={{ backgroundColor: color }} title={name}
+            aria-label={`${picker.label} ${color}`} aria-description={name} aria-pressed={active}
+            disabled={picker.disabled} onClick={() => picker.onApply(color)} />
+        );
+      })}
+      <ColorPicker {...picker} />
+    </div>
+  );
+}
+
 function objectKindLabel(obj: SceneObject): string {
   switch (obj.type) {
     case 'image': return obj.signature ? 'Signature' : 'Image';
@@ -223,6 +252,8 @@ interface EditorInspectorProps {
   selectedIds: string[];
   multiSelectMode: boolean;
   mode: EditorToolMode;
+  insertion: InsertionColors;
+  onInsertion: (next: InsertionColors) => void;
   drawStyle: DrawStyle;
   onChangeDrawStyle: (next: DrawStyle) => void;
   ready: boolean;
@@ -256,6 +287,7 @@ export default function EditorInspector({
   selectedIds,
   multiSelectMode,
   mode,
+  insertion, onInsertion,
   drawStyle,
   onChangeDrawStyle,
   ready,
@@ -649,31 +681,10 @@ export default function EditorInspector({
                           />
                           <span>Fill</span>
                         </label>
-                        <div className="ed-color-controls">
-                          {PRESET_COLORS.map((c) => (
-                            <button
-                              key={c}
-                              type="button"
-                              className={`ed-swatch ${
-                                singleItem.fillEnabled && singleItem.fillColor === c
-                                  ? 'is-active'
-                                  : ''
-                              }`}
-                              style={{ background: c }}
-                              aria-label={`Fill color ${c}`}
-                              aria-pressed={singleItem.fillEnabled && singleItem.fillColor === c}
-                              disabled={!ready}
-                              onClick={() =>
-                                onCommitProps(singleItem.id, { fillEnabled: true, fillColor: c })
-                              }
-                            />
-                          ))}
-                          <ColorPicker
-                            label="Fill color" value={singleItem.fillColor} disabled={!ready || !!draft}
-                            onPreview={color => onPreview(color ? { ...singleItem, fillEnabled: true, fillColor: color } : null)}
-                            onApply={color => onCommitProps(singleItem.id, { fillEnabled: true, fillColor: color })}
-                          />
-                        </div>
+                        <VectorColor label="Fill color" value={singleItem.fillColor}
+                          enabled={singleItem.fillEnabled} disabled={!ready || !!draft}
+                          onPreview={color => onPreview(color ? { ...singleItem, fillEnabled: true, fillColor: color } : null)}
+                          onApply={color => onCommitProps(singleItem.id, { fillEnabled: true, fillColor: color })} />
                       </div>
 
                       <div className="ed-appear-row">
@@ -694,57 +705,27 @@ export default function EditorInspector({
                           />
                           <span>Stroke</span>
                         </label>
-                        <div className="ed-color-controls">
-                          <ColorPicker
-                            label="Stroke color" value={singleItem.strokeColor} disabled={!ready || !singleItem.strokeEnabled || !!draft}
-                            onPreview={color => onPreview(color ? { ...singleItem, strokeColor: color } : null)}
-                            onApply={color => onCommitProps(singleItem.id, { strokeColor: color })}
-                          />
-                          <label className="ed-inline-num">
-                            <span>Width</span>
-                            <InspectorNumber {...numeric('strokeWidth', singleItem.strokeWidth)}
-                              aria-label="Stroke width (pt)" min={0.5} max={MAX_STROKE_WIDTH} step={0.5}
-                              disabled={!ready || !!draft?.issue || !singleItem.strokeEnabled} />
-                          </label>
-                        </div>
                       </div>
                     </>
                   )}
 
-                  {(singleItem.type === 'line' ||
-                    singleItem.type === 'arrow' ||
-                    singleItem.type === 'symbol' || singleItem.type === 'freehand') && (
+                  {'strokeColor' in singleItem && (
                     <>
                       <div className="ed-appear-row">
-                        <span className="ed-sublabel">Stroke</span>
-                        <div className="ed-color-controls">
-                          {PRESET_COLORS.map((c) => (
-                            <button
-                              key={c}
-                              type="button"
-                              className={`ed-swatch ${
-                                singleItem.strokeColor === c ? 'is-active' : ''
-                              }`}
-                              style={{ background: c }}
-                              aria-label={`Stroke color ${c}`}
-                              aria-pressed={singleItem.strokeColor === c}
-                              disabled={!ready}
-                              onClick={() =>
-                                onCommitProps(singleItem.id, { strokeColor: c })
-                              }
-                            />
-                          ))}
-                          <ColorPicker
-                            label="Stroke color" value={singleItem.strokeColor} disabled={!ready || !!draft}
-                            onPreview={color => onPreview(color ? { ...singleItem, strokeColor: color } : null)}
-                            onApply={color => onCommitProps(singleItem.id, { strokeColor: color })}
-                          />
-                          <label className="ed-inline-num">
-                            <span>Width</span>
-                            <InspectorNumber {...numeric('strokeWidth', singleItem.strokeWidth)}
-                              aria-label="Stroke width (pt)" min={0.5} max={MAX_STROKE_WIDTH} step={0.5} />
-                          </label>
-                        </div>
+                        {!('strokeEnabled' in singleItem) && <span className="ed-sublabel">Stroke</span>}
+                        <VectorColor label="Stroke color" value={singleItem.strokeColor}
+                          enabled={!('strokeEnabled' in singleItem) || singleItem.strokeEnabled}
+                          disabled={!ready || !!draft}
+                          onPreview={color => onPreview(color ? {
+                            ...singleItem, strokeColor: color, ...('strokeEnabled' in singleItem ? { strokeEnabled: true } : {}),
+                          } : null)}
+                          onApply={color => onCommitProps(singleItem.id, { strokeEnabled: true, strokeColor: color })} />
+                        <label className="ed-inline-num">
+                          <span>Width</span>
+                          <InspectorNumber {...numeric('strokeWidth', singleItem.strokeWidth)}
+                            aria-label="Stroke width (pt)" min={0.5} max={MAX_STROKE_WIDTH} step={0.5}
+                            disabled={!ready || !!draft?.issue || ('strokeEnabled' in singleItem && !singleItem.strokeEnabled)} />
+                        </label>
                       </div>
 
                       {singleItem.type === 'arrow' && (
@@ -1035,6 +1016,34 @@ export default function EditorInspector({
                   ? 'Add text, a shape, or a freehand drawing to adjust position, size, rotation and style.'
                   : 'Select an object or drag on the canvas to select multiple items.'}
               </p>
+              <div className="ed-appearance-block">
+                <h3 className="ed-sublabel">New rectangles and ellipses</h3>
+                <label className="ed-toggle-label">
+                  <input type="checkbox" checked={insertion.fillEnabled} disabled={!ready}
+                    onChange={e => onInsertion({ ...insertion, fillEnabled: e.target.checked,
+                      strokeEnabled: !e.target.checked || insertion.strokeEnabled })} />
+                  Fill
+                </label>
+                <VectorColor label="Fill color" value={insertion.fillColor ?? colors.blue}
+                  enabled={insertion.fillEnabled && !!insertion.fillColor} disabled={!ready}
+                  onApply={fillColor => onInsertion({ ...insertion, fillEnabled: true, fillColor })} />
+                <label className="ed-toggle-label">
+                  <input type="checkbox" checked={insertion.strokeEnabled} disabled={!ready}
+                    onChange={e => onInsertion({ ...insertion, strokeEnabled: e.target.checked,
+                      fillEnabled: !e.target.checked || insertion.fillEnabled })} />
+                  Add border
+                </label>
+                <h3 className="ed-sublabel">Borders, lines, arrows and symbols</h3>
+                <VectorColor label="Stroke color" value={insertion.strokeColor ?? colors.blue}
+                  enabled={!!insertion.strokeColor} disabled={!ready}
+                  onApply={strokeColor => onInsertion({ ...insertion, strokeColor })} />
+                {(insertion.fillColor || insertion.strokeColor || insertion.strokeEnabled) && (
+                  <button type="button" className="ed-btn" disabled={!ready}
+                    onClick={() => onInsertion({ fillEnabled: true, strokeEnabled: false })}>
+                    Reset insertion colors
+                  </button>
+                )}
+              </div>
               <div className="ed-props-actions">
                 {canPaste && (
                   <button

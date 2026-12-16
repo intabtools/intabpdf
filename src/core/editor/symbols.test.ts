@@ -5,18 +5,18 @@ import { openEditor, saveEditor } from './document'
 import { mergePdfs } from '../merge'
 import { rotatePdfPages } from '../rotate'
 import { symbolLabels, type SymbolKind } from './symbols'
-import { createRect, type SymbolObject } from './scene'
+import { createArrow, createEllipse, createRect, type SymbolObject } from './scene'
 import { parseSceneMetadata } from './sceneVersion'
 
-it('preserves all eight vector symbols and their transforms across save, rotation and plain export', async () => {
+it('preserves all nine vector symbols and their transforms across save, rotation and plain export', async () => {
   const doc = await PDFDocument.create()
-  doc.addPage([400, 200])
+  doc.addPage([400, 300])
   const objects = (Object.keys(symbolLabels) as SymbolKind[]).map((symbol, i): SymbolObject => ({
     id: String(i + 1).repeat(32),
     type: 'symbol',
     symbol,
     x: 20 + (i % 4) * 100,
-    y: i < 4 ? 20 : 120,
+    y: 20 + Math.floor(i / 4) * 100,
     width: 60,
     height: 60,
     rotation: i === 4 ? 90 : 15,
@@ -81,4 +81,40 @@ it('preserves all eight vector symbols and their transforms across save, rotatio
   ).toThrow()
   Object.assign(objects[0], { symbol: 'constructor' })
   await expect(saveEditor({ buffer: editable, scene, plain: false })).rejects.toThrow()
+})
+
+it('paints independent vector colors and leaves unfilled interiors clear in both PDF exports', async () => {
+  const doc = await PDFDocument.create()
+  doc.addPage([400, 240])
+  const objects = [
+    ...(['check', 'cross', 'star'] as const).map((symbol, i): SymbolObject => ({
+      id: String(i + 1).repeat(32), type: 'symbol', symbol, x: 20 + 100 * i, y: 20,
+      width: 60, height: 60, rotation: 0, aspectLocked: true, opacity: 1,
+      strokeColor: ['#16a34a', '#dc2626', '#facc15'][i], strokeWidth: 6,
+    })),
+    createArrow('4'.repeat(32), 20, 100, '#8653b9'),
+    { ...createRect('5'.repeat(32), 20, 160, '#facc15'), strokeEnabled: true, strokeColor: '#2556cb', strokeWidth: 6 },
+    { ...createEllipse('6'.repeat(32), 145, 160), fillEnabled: false, strokeEnabled: true, strokeColor: '#000000', strokeWidth: 6 },
+  ]
+  const scene = { id: 'a'.repeat(32), pages: [{ page: 0, objects, groups: [] }] }
+  const editable = await saveEditor({ buffer: await doc.save(), scene, plain: false })
+  expect((await openEditor(editable)).scene).toEqual(scene)
+  const plain = await saveEditor({ buffer: editable, scene, plain: true })
+  expect((await openEditor(plain)).scene).toBeNull()
+  const render = (input: Uint8Array) => execFileSync('pdftoppm', ['-r', '72', '-'], { input })
+  const pixels = render(plain)
+  expect(render(editable).equals(pixels)).toBe(true)
+  const start = pixels.indexOf('255\n') + 4
+  function pixel(x: number, y: number) {
+    const index = start + (y * 400 + x) * 3
+    return pixels.subarray(index, index + 3).toString('hex')
+  }
+  expect(pixel(42, 67)).toBe('16a34a')
+  expect(pixel(150, 50)).toBe('dc2626')
+  expect(pixel(250, 24)).toBe('facc15')
+  expect(pixel(50, 100 + objects[3].height / 2)).toBe('8653b9')
+  expect(pixel(44, 174)).toBe('facc15')
+  expect(pixel(20, 174)).toBe('2556cb')
+  expect(pixel(177, 182)).toBe('ffffff')
+  expect(pixel(145, 182)).toBe('000000')
 })
