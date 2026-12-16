@@ -33,6 +33,7 @@ import StagedFileList from './tool/StagedFileList';
 import ToolMissingState from './tool/ToolMissingState';
 import ToolResultCard from './tool/ToolResultCard';
 import ToolStatusCards from './tool/ToolStatusCards';
+import { toolGuides } from '../web/toolGuides';
 import { toolCopy } from '../web/pages';
 import ToolWebLayout from './tool/ToolWebLayout';
 import { useFileReorder } from './tool/useFileReorder';
@@ -616,6 +617,7 @@ export default function ToolPage(): ReactNode {
     return (
       <ToolWebLayout
         toolName={copy?.heading ?? tool.name}
+        guide={copy && status === 'idle' && !stagedFiles.length && !hasDraft ? toolGuides[tool.id] : undefined}
         otherTools={otherTools}
         onComingSoonClick={(e: ReactMouseEvent) => {
           e.preventDefault();

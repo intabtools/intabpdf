@@ -165,7 +165,7 @@ export default function HomePage(): ReactNode {
         <section className="dl wide">
           <div>
             <h2>Prefer an app?</h2>
-            <p>InTab PDF also runs on Android and desktop. Same tools, same privacy.</p>
+            <p>Get InTab PDF for offline use on Windows, Linux or Android.</p>
           </div>
           <div className="dlb">
             <a

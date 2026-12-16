@@ -229,7 +229,7 @@ export default function WebShell({
               <Logo size={30} />
               <div>
                 <b>InTab PDF</b>
-                <small>Privacy-first PDF tools, made by students for everyone.</small>
+                <small>Privacy-first PDF tools published by InTab Tools.</small>
               </div>
             </div>
 
