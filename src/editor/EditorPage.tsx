@@ -39,6 +39,7 @@ import {
   Redo2,
   Save,
   SlidersHorizontal,
+  Shapes,
   Square,
   SquareDashedMousePointer,
   Sun,
@@ -424,7 +425,7 @@ function Workspace({ session, close, onPreviewFailure }: EntryProps & { session:
   const dismissActions = useCallback(() => setActions(null), []);
   const { menu: actionMenu } = useWorkspaceMenu(!!actions, dismissActions, actions?.point);
   const [shape, setShape] = useState<(typeof shapes)[number]>(shapes[0]);
-  const [, shapeLabel, ShapeIcon] = shape;
+  const [, shapeLabel] = shape;
   const [shapesOpen, setShapesOpen] = useState(false);
   const { trigger: shapeTrigger, menu: shapeMenu } = useWorkspaceMenu(shapesOpen, setShapesOpen);
   const [moreOpen, setMoreOpen] = useState(false);
@@ -678,7 +679,7 @@ function Workspace({ session, close, onPreviewFailure }: EntryProps & { session:
   // Ensure selected object is not obscured when mobile Properties/Layers sheet opens
   useEffect(() => {
     if (mobileSheet !== 'properties' && mobileSheet !== 'layers') return;
-    const frame = requestAnimationFrame(() => {
+    const reveal = () => {
       const ws = wsRef.current;
       const sheet = sheetRef.current;
       if (!ws || !sheet) return;
@@ -686,10 +687,9 @@ function Workspace({ session, close, onPreviewFailure }: EntryProps & { session:
       const target = ws.querySelector<Element>('[data-selected-object="true"]');
       if (!viewport || !target) return;
       const vp = viewport.getBoundingClientRect();
-      const sb = sheet.getBoundingClientRect();
       const obj = target.getBoundingClientRect();
       const visibleTop = vp.top + 8;
-      const visibleBottom = sb.top - 12;
+      const visibleBottom = vp.bottom - 12;
       if (obj.bottom > visibleBottom) {
         viewport.scrollTop += obj.bottom - visibleBottom;
       } else if (obj.top < visibleTop) {
@@ -700,9 +700,11 @@ function Workspace({ session, close, onPreviewFailure }: EntryProps & { session:
       } else if (obj.left < vp.left + 12) {
         viewport.scrollLeft -= vp.left + 12 - obj.left;
       }
-    });
-    return () => cancelAnimationFrame(frame);
-  }, [mobileSheet, selectionKey, zoom, page]);
+    };
+    const frame = requestAnimationFrame(reveal);
+    window.addEventListener('resize', reveal);
+    return () => { cancelAnimationFrame(frame); window.removeEventListener('resize', reveal); };
+  }, [mobileSheet, selectionKey, keyboardOffset, page]);
 
   function setPageSelection(ids: string[], targetPage = page) {
     if (draft || busy) return;
@@ -807,8 +809,7 @@ function Workspace({ session, close, onPreviewFailure }: EntryProps & { session:
     const x = Math.max(view.left, paper.left, vv?.offsetLeft ?? 0);
     const y = Math.max(view.top, paper.top, vv?.offsetTop ?? 0);
     const right = Math.min(view.left + viewport.clientWidth, paper.right, vv ? vv.offsetLeft + vv.width : innerWidth);
-    const bottom = Math.min(view.top + viewport.clientHeight, paper.bottom, vv ? vv.offsetTop + vv.height : innerHeight,
-      sheetRef.current?.getBoundingClientRect().top ?? Infinity);
+    const bottom = Math.min(view.top + viewport.clientHeight, paper.bottom, vv ? vv.offsetTop + vv.height : innerHeight);
     const sx = g.width / paper.width, sy = g.height / paper.height;
     return { x: (x - paper.left) * sx, y: (y - paper.top) * sy, width: (right - x) * sx, height: (bottom - y) * sy };
   }
@@ -1319,7 +1320,8 @@ function Workspace({ session, close, onPreviewFailure }: EntryProps & { session:
   }
 
   function stepZoom(dir: -1 | 1) {
-    const currentZoom = zoom || 1;
+    const paper = wsRef.current?.querySelector('.ed-paper');
+    const currentZoom = zoom > 0 ? zoom : (paper?.getBoundingClientRect().width ?? g.width) / g.width;
     const idx = ZOOM_STEPS.findIndex((z) => z >= currentZoom);
     const nextIdx =
       dir > 0
@@ -1759,124 +1761,8 @@ function Workspace({ session, close, onPreviewFailure }: EntryProps & { session:
       </header>
 
       {/* Secondary editing & view toolbar */}
-      <div className="ed-subbar" role="toolbar" aria-label="Editing tools">
-        <div className="ed-tool-group">
-          <button
-            type="button"
-            className="ed-btn ed-icon-btn"
-            aria-label="Toggle pages panel"
-            aria-pressed={showPages}
-            title="Toggle pages panel"
-            onClick={() => setShowPages((v) => !v)}
-          >
-            <PanelLeft size={16} aria-hidden="true" />
-          </button>
-          <span className="ed-tool-sep" aria-hidden="true" />
-          <button
-            type="button"
-            className="ed-btn"
-            aria-pressed={mode === 'select'}
-            aria-label="Select" title="Select & move (V)"
-            onClick={() => {
-              setEditingTextId(null);
-              setMode('select');
-            }}
-          >
-            <MousePointer2 size={16} aria-hidden="true" />
-            <span>Select</span>
-          </button>
-          <button
-            type="button"
-            className="ed-btn"
-            aria-pressed={mode === 'pan'}
-            aria-label="Pan" title="Pan canvas (H)"
-            onClick={() => {
-              setEditingTextId(null);
-              setMode('pan');
-            }}
-          >
-            <Hand size={16} aria-hidden="true" />
-            <span>Pan</span>
-          </button>
-          <button
-            type="button"
-            className="ed-btn"
-            aria-pressed={mode === 'draw'}
-            aria-label="Draw" title="Freehand draw (D)"
-            onClick={() => {
-              setEditingTextId(null);
-              setPageSelection([]);
-              setMode('draw');
-            }}
-          >
-            <PenTool size={16} aria-hidden="true" />
-            <span>Draw</span>
-          </button>
-          <span className="ed-tool-sep" aria-hidden="true" />
-          <button type="button" className="ed-btn ed-insert" aria-label="Add text" title="Add text"
-            disabled={!!busy || !ready || !!draft?.issue || objects.length >= MAX_OBJECTS_PER_PAGE}
-            onClick={() => addObject('text')}>
-            <Type size={16} aria-hidden="true" />
-            <span>Text</span>
-          </button>
-          <button type="button" className="ed-btn ed-insert ed-shapes" ref={shapeTrigger}
-            aria-haspopup="menu" aria-expanded={shapesOpen} aria-label="Shapes"
-            aria-description={`Selected shape: ${shapeLabel}`} title={`Shapes (${shapeLabel})`}
-            disabled={!!busy || !ready || !!draft?.issue || objects.length >= MAX_OBJECTS_PER_PAGE}
-            onClick={() => setShapesOpen(v => !v)}
-            onKeyDown={e => {
-              if (e.key === 'ArrowDown') {
-                e.preventDefault();
-                e.stopPropagation();
-                setShapesOpen(true);
-              }
-            }}>
-            <ShapeIcon size={16} aria-hidden="true" />
-            <span>Shapes</span>
-            <ChevronDown size={14} aria-hidden="true" />
-          </button>
-          {shapesOpen && (
-            <div ref={shapeMenu} className="ed-insert ed-more-menu ed-shapes-menu" role="menu" aria-label="Shapes">
-              {shapes.map(option => {
-                const [kind, label, Icon] = option;
-                return (
-                  <button key={kind} type="button" role="menuitemradio" tabIndex={-1}
-                    aria-checked={option === shape}
-                    onClick={() => { setShape(option); setShapesOpen(false); addObject(kind); }}>
-                    <Icon size={16} aria-hidden="true" />
-                    {label}
-                    {option === shape && <Check size={16} aria-hidden="true" />}
-                  </button>
-                );
-              })}
-            </div>
-          )}
-          <button type="button" className="ed-btn ed-insert" aria-label="Insert image" title="Insert image"
-            disabled={!!busy || !!draft || !ready || objects.length >= MAX_OBJECTS_PER_PAGE}
-            onClick={() => setMedia({ signature: false })}>
-            <ImagePlus size={16} aria-hidden="true" />
-            <span>Image</span>
-          </button>
-          <button type="button" className="ed-btn ed-insert" aria-label="Insert visual signature" title="Insert visual signature"
-            disabled={!!busy || !!draft || !ready || objects.length >= MAX_OBJECTS_PER_PAGE}
-            onClick={() => setMedia({ signature: true })}>
-            <Signature size={16} aria-hidden="true" />
-            <span>Signature</span>
-          </button>
-          <span className="ed-tool-sep" aria-hidden="true" />
-          <button
-            type="button"
-            className="ed-btn ed-icon-btn"
-            aria-label="Toggle snapping"
-            aria-pressed={snapEnabled}
-            title={snapEnabled ? 'Snapping on' : 'Snapping off'}
-            onClick={() => setSnapEnabled((v) => !v)}
-          >
-            <Magnet size={16} aria-hidden="true" />
-          </button>
-        </div>
-
-        <div className="ed-view-group">
+      <div className="ed-control-rows">
+        <div className="ed-subbar" role="toolbar" aria-label="Editing tools">
           <button
             type="button"
             className="ed-btn ed-icon-btn ed-mobile-only"
@@ -1886,6 +1772,125 @@ function Workspace({ session, close, onPreviewFailure }: EntryProps & { session:
           >
             <PanelLeft size={16} aria-hidden="true" />
           </button>
+          <div className="ed-tool-group" onScroll={() => {
+            setShapesOpen(false);
+          }}>
+            <button
+              type="button"
+              className="ed-btn ed-icon-btn ed-desktop-only"
+              aria-label="Toggle pages panel"
+              aria-pressed={showPages}
+              title="Toggle pages panel"
+              onClick={() => setShowPages((v) => !v)}
+            >
+              <PanelLeft size={16} aria-hidden="true" />
+            </button>
+            <span className="ed-tool-sep" aria-hidden="true" />
+            <button
+              type="button"
+              className="ed-btn"
+              aria-pressed={mode === 'select'}
+              aria-label="Select" title="Select & move (V)"
+              onClick={() => {
+                setEditingTextId(null);
+                setMode('select');
+              }}
+            >
+              <MousePointer2 size={16} aria-hidden="true" />
+              <span>Select</span>
+            </button>
+            <button
+              type="button"
+              className="ed-btn"
+              aria-pressed={mode === 'pan'}
+              aria-label="Pan" title="Pan canvas (H)"
+              onClick={() => {
+                setEditingTextId(null);
+                setMode('pan');
+              }}
+            >
+              <Hand size={16} aria-hidden="true" />
+              <span>Pan</span>
+            </button>
+            <button
+              type="button"
+              className="ed-btn"
+              aria-pressed={mode === 'draw'}
+              aria-label="Draw" title="Freehand draw (D)"
+              onClick={() => {
+                setEditingTextId(null);
+                setPageSelection([]);
+                setMode('draw');
+              }}
+            >
+              <PenTool size={16} aria-hidden="true" />
+              <span>Draw</span>
+            </button>
+            <span className="ed-tool-sep" aria-hidden="true" />
+            <button type="button" className="ed-btn ed-insert" aria-label="Add text" title="Add text"
+              disabled={!!busy || !ready || !!draft?.issue || objects.length >= MAX_OBJECTS_PER_PAGE}
+              onClick={() => addObject('text')}>
+              <Type size={16} aria-hidden="true" />
+              <span>Text</span>
+            </button>
+            <button type="button" className="ed-btn ed-insert ed-shapes" ref={shapeTrigger}
+              aria-haspopup="menu" aria-expanded={shapesOpen} aria-label="Shapes"
+              aria-description={`Selected shape: ${shapeLabel}`} title={`Shapes (${shapeLabel})`}
+              disabled={!!busy || !ready || !!draft?.issue || objects.length >= MAX_OBJECTS_PER_PAGE}
+              onClick={() => setShapesOpen(v => !v)}
+              onKeyDown={e => {
+                if (e.key === 'ArrowDown') {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  setShapesOpen(true);
+                }
+              }}>
+              <Shapes size={16} aria-hidden="true" />
+              <span>Shapes</span>
+              <ChevronDown size={14} aria-hidden="true" />
+            </button>
+            {shapesOpen && (
+              <div ref={shapeMenu} className="ed-insert ed-more-menu ed-shapes-menu" role="menu" aria-label="Shapes">
+                {shapes.map(option => {
+                  const [kind, label, Icon] = option;
+                  return (
+                    <button key={kind} type="button" role="menuitemradio" tabIndex={-1}
+                      aria-checked={option === shape}
+                      onClick={() => { setShape(option); setShapesOpen(false); addObject(kind); }}>
+                      <Icon size={16} aria-hidden="true" />
+                      {label}
+                      {option === shape && <Check size={16} aria-hidden="true" />}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+            <button type="button" className="ed-btn ed-insert" aria-label="Insert image" title="Insert image"
+              disabled={!!busy || !!draft || !ready || objects.length >= MAX_OBJECTS_PER_PAGE}
+              onClick={() => setMedia({ signature: false })}>
+              <ImagePlus size={16} aria-hidden="true" />
+              <span>Image</span>
+            </button>
+            <button type="button" className="ed-btn ed-insert" aria-label="Insert visual signature" title="Insert visual signature"
+              disabled={!!busy || !!draft || !ready || objects.length >= MAX_OBJECTS_PER_PAGE}
+              onClick={() => setMedia({ signature: true })}>
+              <Signature size={16} aria-hidden="true" />
+              <span>Signature</span>
+            </button>
+            <span className="ed-tool-sep" aria-hidden="true" />
+            <button
+              type="button"
+              className="ed-btn ed-icon-btn ed-desktop-only"
+              aria-label="Toggle snapping"
+              aria-pressed={snapEnabled}
+              title={snapEnabled ? 'Snapping on' : 'Snapping off'}
+              onClick={() => setSnapEnabled((v) => !v)}
+            >
+              <Magnet size={16} aria-hidden="true" />
+            </button>
+          </div>
+        </div>
+        <div className="ed-view-group">
           <button
             type="button"
             className="ed-btn ed-icon-btn ed-mobile-only ed-multi"
@@ -1939,6 +1944,8 @@ function Workspace({ session, close, onPreviewFailure }: EntryProps & { session:
               }}
             >
               <option value="0">Fit width</option>
+              <option value="-1">Fit page</option>
+              {zoom > 0 && !ZOOM_STEPS.includes(zoom) && <option value={zoom}>{Math.round(zoom * 100)}%</option>}
               {ZOOM_STEPS.map((z) => (
                 <option key={z} value={z}>
                   {z * 100}%
@@ -1965,6 +1972,26 @@ function Workspace({ session, close, onPreviewFailure }: EntryProps & { session:
           >
             <PanelRight size={16} aria-hidden="true" />
           </button>
+          <nav className="ed-bottom-bar ed-mobile-only" aria-label="Inspector panels">
+            <button
+              type="button"
+              className="ed-bottom-btn"
+              aria-pressed={mobileSheet === 'properties'}
+              onClick={() => setMobileSheet((s) => (s === 'properties' ? null : 'properties'))}
+            >
+              <SlidersHorizontal size={18} aria-hidden="true" />
+              <span>Properties</span>
+            </button>
+            <button
+              type="button"
+              className="ed-bottom-btn"
+              aria-pressed={mobileSheet === 'layers'}
+              onClick={() => setMobileSheet((s) => (s === 'layers' ? null : 'layers'))}
+            >
+              <Layers size={18} aria-hidden="true" />
+              <span>Layers</span>
+            </button>
+          </nav>
         </div>
       </div>
 
@@ -2061,6 +2088,7 @@ function Workspace({ session, close, onPreviewFailure }: EntryProps & { session:
             page={page}
             g={g}
             zoom={zoom}
+            onZoom={setZoom}
             mode={mode}
             multiSelectMode={multiSelectMode}
             snapEnabled={snapEnabled}
@@ -2122,67 +2150,66 @@ function Workspace({ session, close, onPreviewFailure }: EntryProps & { session:
             />
           </aside>
         )}
+        {(mobileSheet === 'properties' || mobileSheet === 'layers') && (
+          <section
+            ref={sheetRef}
+            className="ed-sheet ed-mobile-only"
+            aria-label={mobileSheet === 'properties' ? 'Object properties' : 'Layers'}
+            onFocusCapture={(e) => {
+              if (
+                e.target instanceof HTMLInputElement ||
+                e.target instanceof HTMLTextAreaElement ||
+                e.target instanceof HTMLSelectElement
+              ) {
+                const target = e.target;
+                requestAnimationFrame(() => target.scrollIntoView({ block: 'nearest' }));
+              }
+            }}
+          >
+            <div className="ed-sheet-handle" aria-hidden="true" />
+            <div className="ed-sheet-head">
+              <span>{mobileSheet === 'properties' ? 'Properties' : 'Layers'}</span>
+              <button
+                type="button"
+                className="ed-btn ed-sheet-done"
+                onClick={() => setMobileSheet(null)}
+              >
+                Done
+              </button>
+            </div>
+            <div className="ed-sheet-scroll">
+              <EditorInspector onReplace={replaceImage} draft={draft} onDraft={updateDraft} onCancelDraft={cancelDraft}
+                pageScene={currentPageScene}
+                geometry={g}
+                selectedIds={selectedIds}
+                multiSelectMode={multiSelectMode}
+                mode={mode}
+                drawStyle={drawStyle}
+                onChangeDrawStyle={setDrawStyle}
+                ready={ready}
+                busy={!!busy}
+                canPaste={!!clipboard}
+                section={mobileSheet}
+                onSelectIds={handleSelectIds}
+                onDuplicate={duplicateSelected}
+                onRemove={remove}
+                onActions={openActions}
+                onPaste={pasteSaved}
+                onGroup={groupSelected}
+                onUngroup={ungroupSelected}
+                onOrder={orderSelected}
+                onAlign={alignSelected}
+                onDistribute={distributeSelected}
+                onRotateSelection={rotateSelected}
+                onPreview={setPreview}
+                onCommitProps={commitProps}
+                onFinishAdjustment={finishAdjustment}
+                textInputRef={inspectorTextRef}
+              />
+            </div>
+          </section>
+        )}
       </div>
-
-      {/* Mobile / narrow bottom editing bar */}
-      <nav className="ed-bottom-bar ed-mobile-only" aria-label="Mobile editing toolbar">
-        <button
-          type="button"
-          className="ed-bottom-btn"
-          aria-pressed={mode === 'select'}
-          onClick={() => {
-            setEditingTextId(null);
-            setMode('select');
-          }}
-        >
-          <MousePointer2 size={18} aria-hidden="true" />
-          <span>Select</span>
-        </button>
-        <button
-          type="button"
-          className="ed-bottom-btn"
-          aria-pressed={mode === 'pan'}
-          onClick={() => {
-            setEditingTextId(null);
-            setMode('pan');
-          }}
-        >
-          <Hand size={18} aria-hidden="true" />
-          <span>Pan</span>
-        </button>
-        <button
-          type="button"
-          className="ed-bottom-btn"
-          aria-pressed={mode === 'draw'}
-          aria-label="Draw"
-          onClick={() => {
-            setEditingTextId(null);
-            setPageSelection([]);
-            setMode('draw');
-          }}
-        >
-          <PenTool size={18} aria-hidden="true" />
-          <span>Draw</span>
-        </button>
-        <button
-          type="button"
-          className="ed-bottom-btn"
-          aria-pressed={mobileSheet === 'properties'}
-          onClick={() => setMobileSheet((s) => (s === 'properties' ? null : 'properties'))}
-        >
-          <SlidersHorizontal size={18} aria-hidden="true" />
-          <span>Properties</span>
-        </button>
-        <button
-          type="button"
-          className="ed-bottom-btn"
-          aria-pressed={mobileSheet === 'layers'}
-          onClick={() => setMobileSheet((s) => (s === 'layers' ? null : 'layers'))}
-        >
-          <Layers size={18} aria-hidden="true" />
-          <span>Layers</span>
-        </button>
-      </nav>
 
       {actions && createPortal(
         <div ref={actionMenu} className="ed-more-menu ed-context" role="menu"
@@ -2191,7 +2218,7 @@ function Workspace({ session, close, onPreviewFailure }: EntryProps & { session:
           {actionItems}
         </div>, document.body)}
 
-      {/* Mobile contextual sheets & page-navigation drawer */}
+      {/* Mobile page navigation */}
       {mobileSheet === 'pages' && (
         <div
           ref={drawer} role="dialog" aria-modal="true" aria-label="Pages"
@@ -2223,66 +2250,6 @@ function Workspace({ session, close, onPreviewFailure }: EntryProps & { session:
             />
           </aside>
         </div>
-      )}
-
-      {(mobileSheet === 'properties' || mobileSheet === 'layers') && (
-        <section
-          ref={sheetRef}
-          className="ed-sheet ed-mobile-only"
-          aria-label={mobileSheet === 'properties' ? 'Object properties' : 'Layers'}
-          onFocusCapture={(e) => {
-            if (
-              e.target instanceof HTMLInputElement ||
-              e.target instanceof HTMLTextAreaElement ||
-              e.target instanceof HTMLSelectElement
-            ) {
-              const target = e.target;
-              requestAnimationFrame(() => target.scrollIntoView({ block: 'nearest' }));
-            }
-          }}
-        >
-          <div className="ed-sheet-handle" aria-hidden="true" />
-          <div className="ed-sheet-head">
-            <span>{mobileSheet === 'properties' ? 'Properties' : 'Layers'}</span>
-            <button
-              type="button"
-              className="ed-btn ed-sheet-done"
-              onClick={() => setMobileSheet(null)}
-            >
-              Done
-            </button>
-          </div>
-          <div className="ed-sheet-scroll">
-            <EditorInspector onReplace={replaceImage} draft={draft} onDraft={updateDraft} onCancelDraft={cancelDraft}
-              pageScene={currentPageScene}
-              geometry={g}
-              selectedIds={selectedIds}
-              multiSelectMode={multiSelectMode}
-              mode={mode}
-              drawStyle={drawStyle}
-              onChangeDrawStyle={setDrawStyle}
-              ready={ready}
-              busy={!!busy}
-              canPaste={!!clipboard}
-              section={mobileSheet}
-              onSelectIds={handleSelectIds}
-              onDuplicate={duplicateSelected}
-              onRemove={remove}
-              onActions={openActions}
-              onPaste={pasteSaved}
-              onGroup={groupSelected}
-              onUngroup={ungroupSelected}
-              onOrder={orderSelected}
-              onAlign={alignSelected}
-              onDistribute={distributeSelected}
-              onRotateSelection={rotateSelected}
-              onPreview={setPreview}
-              onCommitProps={commitProps}
-              onFinishAdjustment={finishAdjustment}
-              textInputRef={inspectorTextRef}
-            />
-          </div>
-        </section>
       )}
 
       <ModalDialog

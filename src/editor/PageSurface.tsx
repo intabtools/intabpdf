@@ -1,3 +1,4 @@
+import { useViewerWheelZoom } from '../viewer/useViewerWheelZoom';
 import { ImageContext } from './imageContext';
 import { useContext, useCallback, useEffect, useRef, useState } from 'react';
 import type { PdfDocument } from '../viewer/renderPage';
@@ -146,6 +147,7 @@ type Props = {
   }) => void;
   drawStyle: { strokeColor: string; strokeWidth: number; opacity: number };
   zoom: number;
+  onZoom: (scale: number) => void;
   ready: (ok: boolean) => void;
   error: (message: string) => void;
 };
@@ -403,7 +405,7 @@ export default function PageSurface({
   onCancelEditText,
   onCommitInkStroke,
   drawStyle,
-  zoom,
+  zoom, onZoom,
   ready,
   error,
 }: Props) {
@@ -411,7 +413,8 @@ export default function PageSurface({
   const canvas = useRef<HTMLCanvasElement>(null);
   const renderedTargetRef = useRef<{ pdf: PdfDocument; page: number } | null>(null);
   const inlineTextareaRef = useRef<HTMLTextAreaElement>(null);
-  const [available, setAvailable] = useState(0);
+  const paper = useRef<HTMLDivElement>(null);
+  const [available, setAvailable] = useState({ width: 0, height: 0 });
   const [draftScene, setDraftScene] = useState<PageScene | null>(null);
   const [guides, setGuides] = useState<SnapGuide[]>([]);
   const [marquee, setMarquee] = useState<MarqueeBox | null>(null);
@@ -429,11 +432,17 @@ export default function PageSurface({
     top: number;
   } | null>(null);
 
-  const scale = zoom || Math.min(2, Math.max(1, available - 32) / g.width);
+  const fitWidth = Math.min(2, available.width / g.width);
+  const scale = zoom > 0 ? zoom : Math.max(0.001, zoom === -1 ? Math.min(fitWidth, available.height / g.height) : fitWidth);
+  const commitZoom = useCallback((percent: number) => onZoom(percent / 100), [onZoom]);
+  useViewerWheelZoom({
+    doc: available.width ? pdf : null, effectiveScale: scale, singlePage: true,
+    scrollRootRef: viewport, pagesWrapperRef: paper, setZoom: commitZoom,
+  });
 
   useEffect(() => {
     const el = viewport.current!;
-    const observer = new ResizeObserver(() => setAvailable(el.clientWidth));
+    const observer = new ResizeObserver(([entry]) => setAvailable(entry.contentRect));
     observer.observe(el);
     return () => observer.disconnect();
   }, []);
@@ -446,7 +455,7 @@ export default function PageSurface({
   }, []);
 
   useEffect(() => {
-    if (!available) return;
+    if (!available.width) return;
     const el = canvas.current!;
     let active = true;
     let cancel: (() => void) | undefined;
@@ -517,7 +526,7 @@ export default function PageSurface({
         // Non-fatal PDF.js page cleanup error
       }
     };
-  }, [pdf, page, g, scale, available, ready, error]);
+  }, [pdf, page, g, scale, available.width, ready, error]);
 
   // Focus inline desktop textarea whenever editingTextId activates
   const editingTarget = editingTextId
@@ -540,7 +549,7 @@ export default function PageSurface({
   }, [editingTarget?.id]);
 
   const held = useRef(false);
-  const hold = useRef<{ timer: number; x: number; y: number; toggle?: string } | null>(null);
+  const hold = useRef<{ timer: number; x: number; y: number; toggle?: string; clear?: boolean } | null>(null);
   const cancelHold = useCallback(() => {
     if (hold.current) window.clearTimeout(hold.current.timer);
     hold.current = null;
@@ -801,7 +810,7 @@ export default function PageSurface({
       onPointerCancel={cancelDrag}
       onLostPointerCapture={cancelDrag}
     >
-      <div className="ed-paper" style={{ width: g.width * scale, height: g.height * scale }}>
+      <div ref={paper} className="ed-paper" style={{ width: g.width * scale, height: g.height * scale }}>
         <canvas ref={canvas} aria-label={'Original PDF page ' + (page + 1)} />
         <svg
           tabIndex={0}
@@ -866,7 +875,7 @@ export default function PageSurface({
             }
             if (mode !== 'select' || e.target !== e.currentTarget) return;
             if (e.pointerType === 'touch') {
-              if (!multiSelectMode) onSelectIds([], 'replace');
+              if (!multiSelectMode && hold.current) hold.current.clear = true;
               return;
             }
             if (e.button !== 0) return;
@@ -933,6 +942,7 @@ export default function PageSurface({
             setGuides(nextGuides);
           }}
           onPointerUp={(e) => {
+            if (hold.current?.clear) onSelectIds([], 'replace');
             if (hold.current?.toggle) onSelectIds([hold.current.toggle], 'toggle');
             cancelHold();
             const d = drag.current;
@@ -975,6 +985,7 @@ export default function PageSurface({
               onSelectIds(hit, additive ? 'add' : 'replace');
               return;
             }
+            if (d.kind === 'move' && e.pointerType === 'touch') onSelectIds(d.activeIds, 'replace');
             const res = d.moved ? computeDragResult(d, e) : { nextScene: null, nextGuides: [] };
             cancelDrag();
             if (res.nextScene) {
@@ -1011,7 +1022,7 @@ export default function PageSurface({
                 const activeIds = alreadySelected
                   ? expandSelectionToRoots(pageScene, selectedIds)
                   : expandSelectionToRoots(pageScene, [o.id]);
-                if (!alreadySelected) {
+                if (!alreadySelected && e.pointerType !== 'touch') {
                   onSelectIds(activeIds, 'replace');
                 }
                 svg.setPointerCapture(e.pointerId);

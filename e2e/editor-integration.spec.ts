@@ -42,6 +42,145 @@ test('web Home opens its single local Editor and Viewer returns to the same docu
   await expect(button(page, 'Shapes')).toBeEnabled();
 });
 
+test('trackpad and Ctrl-wheel zoom around the cursor while ordinary wheel deltas scroll', async ({
+  page,
+}) => {
+  await page.goto('/editor');
+  await page
+    .locator('.ed-start input[type=file]')
+    .first()
+    .setInputFiles(await sample());
+  await expect(button(page, 'Shapes')).toBeEnabled();
+  const zoom = page.getByLabel('Zoom', { exact: true });
+  await zoom.selectOption('2');
+  const view = page.locator('.ed-viewport');
+  const box = (await view.boundingBox())!;
+  const cursor = { x: box.x + 220, y: box.y + 260 };
+  await page.mouse.move(cursor.x, cursor.y);
+  await page.mouse.wheel(80, 160);
+  await expect.poll(() => view.evaluate((e) => [e.scrollLeft, e.scrollTop])).toEqual([80, 160]);
+  await expect(zoom).toHaveValue('2');
+  const point = () =>
+    page.locator('.ed-paper').evaluate((el, c) => {
+      const r = el.getBoundingClientRect();
+      return [((c.x - r.left) * 500) / r.width, ((c.y - r.top) * 640) / r.height];
+    }, cursor);
+  const before = await point();
+  const wheel = (deltaY: number, deltaMode = 0) =>
+    view.dispatchEvent('wheel', {
+      clientX: cursor.x,
+      clientY: cursor.y,
+      ctrlKey: true,
+      deltaMode,
+      deltaY,
+    });
+  await wheel(-23);
+  await expect(zoom).toHaveValue('2.52');
+  (await point()).forEach((v, i) => expect(Math.abs(v - before[i])).toBeLessThan(1));
+  await wheel(1, 1);
+  await expect(zoom).toHaveValue('2.15');
+  await wheel(-800);
+  await expect(zoom).toHaveValue('4');
+  await wheel(800);
+  await expect(zoom).toHaveValue('0.25');
+  await zoom.selectOption({ label: 'Fit page' });
+  await expect(page.locator('.ed-paper')).toBeInViewport({ ratio: 1 });
+});
+
+test.describe('mobile navigation', () => {
+  test.use({
+    hasTouch: true,
+    isMobile: true,
+    viewport: { width: 390, height: 810 },
+  });
+  test('pinned Pages, drawer, sheet, landscape panel and Android Back', async ({ page }) => {
+    await page.goto('/editor?platform=android');
+    await page
+      .locator('.ed-start input[type=file]')
+      .first()
+      .setInputFiles(await sample());
+    await expect(button(page, 'Shapes')).toBeEnabled();
+    const pages = button(page, 'Page thumbnails');
+    const canvas = page.locator('.ed-viewport');
+    const before = await canvas.boundingBox();
+    await page.locator('.ed-tool-group').evaluate((e) => (e.scrollLeft = e.scrollWidth));
+    await expect(pages).toBeInViewport({ ratio: 1 });
+    await expect(page.locator('.ed-subbar button:visible').first()).toHaveAccessibleName('Page thumbnails');
+    await pages.tap();
+    await expect(pages).toHaveAttribute('aria-pressed', 'true');
+    await button(page, 'Page 2').tap();
+    await expect(page.locator('canvas[aria-label="Original PDF page 2"]')).toBeVisible();
+    await expect(pages).toHaveAttribute('aria-pressed', 'false');
+    await expect.poll(() => canvas.boundingBox()).toEqual(before);
+    for (const panel of ['Properties', 'Layers']) {
+      await button(page, panel).tap();
+      const sheet = page.locator('.ed-sheet');
+      await expect(sheet).toBeVisible();
+      const area = (await canvas.boundingBox())!;
+      const bounds = (await sheet.boundingBox())!;
+      expect(area.y + area.height <= bounds.y + 1 || area.x + area.width <= bounds.x + 1).toBe(true);
+      await page.evaluate(() =>
+        window.dispatchEvent(
+          new KeyboardEvent('keydown', {
+            key: 'Escape',
+            code: 'BrowserBack',
+            cancelable: true,
+          }),
+        ),
+      );
+      await expect(sheet).toBeHidden();
+      await page.setViewportSize({ width: 844, height: 390 });
+    }
+  });
+
+  test('pinch and pan preserve the page point, cancel cleanly and suppress ink', async ({ page }) => {
+    await page.goto('/editor?platform=android');
+    await page
+      .locator('.ed-start input[type=file]')
+      .first()
+      .setInputFiles(await sample());
+    await expect(button(page, 'Shapes')).toBeEnabled();
+    await button(page, 'Draw').tap();
+    const zoom = page.getByLabel('Zoom', { exact: true });
+    await zoom.selectOption('2');
+    const cdp = await page.context().newCDPSession(page);
+    const view = page.locator('.ed-viewport');
+    const box = (await view.boundingBox())!;
+    const send = (type: 'touchStart' | 'touchMove' | 'touchCancel' | 'touchEnd', radius = 0, offset = 0) =>
+      cdp.send('Input.dispatchTouchEvent', {
+        type,
+        touchPoints: radius
+          ? [-1, 1].map((sign, id) => ({
+              x: box.x + 180 + radius * sign + offset,
+              y: box.y + 200 + offset,
+              id,
+            }))
+          : [],
+      });
+    const scroll = () => view.evaluate((e) => [e.scrollLeft, e.scrollTop]);
+    await send('touchStart', 50);
+    await send('touchMove', 75);
+    await send('touchEnd');
+    await expect(zoom).toHaveValue('3');
+    expect(await scroll()).toEqual([85, 95]);
+    await send('touchStart', 50);
+    await send('touchMove', 50, -30);
+    await send('touchEnd');
+    expect(await scroll()).toEqual([115, 125]);
+    await send('touchStart', 75);
+    await send('touchMove', 50);
+    await send('touchCancel');
+    await expect(zoom).toHaveValue('3');
+    await expect(page.locator('.ed-paper')).toHaveCSS('transform', 'none');
+    await send('touchStart', 75);
+    await send('touchMove', 50);
+    await send('touchEnd');
+    await expect(zoom).toHaveValue('2');
+    await expect(page.locator('[data-object-id]')).toHaveCount(0);
+    await expect(button(page, 'Undo')).toBeDisabled();
+  });
+});
+
 test('a failed local font load can be retried without choosing the document again', async ({ page }) => {
   await page.addInitScript(() => {
     const load = FontFace.prototype.load;
@@ -82,4 +221,64 @@ test('delayed document validation stays cancellable and never enables editing ea
   await button(page, 'Cancel').click();
   await input.setInputFiles(await sample());
   await expect(button(page, 'Shapes')).toBeEnabled();
+});
+
+test('pinching from an image handle cancels the transform and keeps selection', async ({ browser }) => {
+  const page = await browser.newPage({
+    hasTouch: true,
+    isMobile: true,
+    viewport: { width: 390, height: 810 },
+  });
+  try {
+    await page.goto('/editor?platform=web&shell=web');
+    await page
+      .locator('.ed-start input[type=file]')
+      .first()
+      .setInputFiles(await sample());
+    await button(page, 'Insert image').tap();
+    await page.locator('.ed-media input[type=file]').evaluate(async (input) => {
+      const canvas = document.createElement('canvas');
+      canvas.width = 120;
+      canvas.height = 60;
+      canvas.getContext('2d')!.fillRect(0, 0, 120, 60);
+      const blob = await new Promise<Blob>((resolve) => canvas.toBlob((b) => resolve(b!)));
+      const transfer = new DataTransfer();
+      transfer.items.add(new File([blob], 'image.png', { type: 'image/png' }));
+      (input as HTMLInputElement).files = transfer.files;
+      input.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+    const handle = page.locator('[data-handle=e] rect');
+    const initialWidth = await page.locator('image[data-object-id]').getAttribute('width');
+    await expect(handle).toBeVisible();
+    const box = (await handle.boundingBox())!;
+    const x = box.x + box.width / 2,
+      y = box.y + box.height / 2;
+    const cdp = await page.context().newCDPSession(page);
+    const send = (
+      type: 'touchStart' | 'touchMove' | 'touchEnd',
+      touchPoints: { x: number; y: number; id: number }[],
+    ) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints });
+    await send('touchStart', [{ x, y, id: 0 }]);
+    await send('touchMove', [{ x: x - 12, y, id: 0 }]);
+    await send('touchStart', [
+      { x: x - 12, y, id: 0 },
+      { x: x - 100, y, id: 1 },
+    ]);
+    await send('touchMove', [
+      { x: x + 10, y, id: 0 },
+      { x: x - 122, y, id: 1 },
+    ]);
+    await send('touchEnd', []);
+    await expect(page.getByLabel('Zoom', { exact: true })).toHaveValue('1.11');
+    await expect(handle).toBeVisible();
+    await expect(page.locator('image[data-object-id]')).toHaveAttribute('width', initialWidth!);
+    await button(page, 'Undo').tap();
+    await expect(page.locator('image[data-object-id]')).toHaveCount(0);
+    await button(page, 'Insert visual signature').tap();
+    await page.getByLabel('Type a signature').fill('Local');
+    await button(page, 'Insert typed signature').tap();
+    await expect(page.locator('image[data-object-id]')).toHaveCount(1);
+  } finally {
+    await page.close();
+  }
 });

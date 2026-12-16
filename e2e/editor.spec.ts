@@ -128,7 +128,9 @@ test('a second touch cancels a drag and a new single touch commits',async({brows
   await touch('touchStart',[{x:x+40,y:y+20},{x:x+120,y:y+50}])
   for(let i=1;i<=6;i++)await touch('touchMove',[{x:x+40-i*7,y:y+20},{x:x+120+i*7,y:y+50}])
   await touch('touchEnd',[])
-  await expect.poll(()=>page.evaluate(()=>window.visualViewport!.scale)).toBeGreaterThan(1)
+  // Pinching zooms the PDF while the surrounding controls keep their size.
+  await expect.poll(async()=>Number(await page.getByLabel('Zoom',{exact:true}).inputValue())).toBeGreaterThan(1)
+  await expect.poll(()=>page.evaluate(()=>window.visualViewport!.scale)).toBe(1)
   await expect(rect).toHaveAttribute('transform','translate(40 30) rotate(0)')
   await expect(page.getByLabel('Redo')).toBeEnabled()
  }finally{await page.close()}
