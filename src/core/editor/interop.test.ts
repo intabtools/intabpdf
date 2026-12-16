@@ -33,6 +33,7 @@ import {
   type V1Scene,
 } from './scene'
 import { fontResourcePrefix, matchesFontPrefix } from './textLayout'
+import { snapshotOwnedPagesBeforeMutation } from './interop'
 import { mergePdfs } from '../merge'
 import { rotatePdfPages } from '../rotate'
 import { splitPdfPages } from '../split'
@@ -174,6 +175,8 @@ describe('Phase 3 cross-tool persistence and interoperability', () => {
     // Merge [editableA, editableA, v1Pdf] with addPageNumbers enabled
     const mergedBytes = await mergePdfs([editableA, editableA, v1Pdf], { addPageNumbers: true })
     assertQpdfValid(mergedBytes, 'merged-multi')
+    const snapshot = await snapshotOwnedPagesBeforeMutation(await PDFDocument.load(mergedBytes))
+    expect(snapshot.owned.map(p => p.version)).toEqual([4, 4, 4, 4, 4])
 
     const opened = await openEditor(mergedBytes)
     expect(opened.scene).not.toBeNull()

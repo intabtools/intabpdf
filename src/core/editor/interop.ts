@@ -38,6 +38,10 @@ import {
 } from './scene'
 import {
   CURRENT_SCENE_VERSION,
+  SYMBOL_FREE_SCENE_VERSION,
+  sceneWriteVersion,
+  type SupportedSceneVersion,
+  type WritableSceneVersion,
   SUPPORTED_SCENE_VERSIONS,
   deterministicHexId,
   rebasePageSceneForPageRotation,
@@ -54,7 +58,7 @@ export type EditorPageSnapshot = {
   end: PDFRef
   data: PDFRef
   pageScene: PageScene
-  version: 1 | 2 | 3 | 4
+  version: SupportedSceneVersion
   g: Geometry
   baseCount: number
   baseRefs: PDFRef[]
@@ -112,7 +116,7 @@ async function rewriteOwnedPageRecord(
   pageScene: PageScene,
   refs: { begin: PDFRef; end: PDFRef; data: PDFRef },
   baseRefs: PDFRef[],
-  targetVersion: 2 | 3 | 4 = CURRENT_SCENE_VERSION,
+  targetVersion: WritableSceneVersion = CURRENT_SCENE_VERSION,
 ): Promise<void> {
   const node = page.node
   const faces = pageFontFaces(pageScene.objects)
@@ -216,7 +220,7 @@ export async function snapshotOwnedPagesBeforeMutation(
 export type MergeSourceTrackedPage = {
   sourceIndex: number
   sourceSceneId: string
-  sourceVersion: 1 | 2 | 3 | 4
+  sourceVersion: SupportedSceneVersion
   targetPageIndex: number
   baseCount: number
   pageScene: PageScene
@@ -275,7 +279,10 @@ export async function finalizeMergedEditorData(
   const usedEntityIds = new Set<string>([unifiedSceneId])
   const hasMultipleSources = distinctSources.size > 1
   const firstVersion = trackedPages[0].sourceVersion
-  const mergeTargetVersion: 2 | 3 | 4 = hasMultipleSources || firstVersion === 1 ? CURRENT_SCENE_VERSION : firstVersion
+  // All owned pages must share a version, including migrated v1 rectangles.
+  const mergeTargetVersion: WritableSceneVersion = hasMultipleSources || firstVersion === 1
+    ? sceneWriteVersion(trackedPages.map(entry => entry.pageScene))
+    : firstVersion
 
   for (const entry of trackedPages) {
     const page = mergedDoc.getPage(entry.targetPageIndex)
@@ -330,7 +337,7 @@ export async function finalizeMergedEditorData(
         nextScene,
         refs,
         baseRefs,
-        entry.sourceVersion === 1 ? CURRENT_SCENE_VERSION : mergeTargetVersion,
+        mergeTargetVersion,
       )
     }
   }
@@ -373,7 +380,7 @@ export async function reconcileRotatedEditorPages(
     validatePageScene(rebased, nextG, new Set([sceneId]), true)
 
     const fontPrefix = owned.version >= 3 ? fontResourcePrefix(sceneId) : undefined
-    const targetVersion: 2 | 3 | 4 = owned.version === 1 ? CURRENT_SCENE_VERSION : owned.version
+    const targetVersion: WritableSceneVersion = owned.version === 1 ? SYMBOL_FREE_SCENE_VERSION : owned.version
     await rewriteOwnedPageRecord(
       doc,
       page,
@@ -435,7 +442,7 @@ export async function reconcileCompressedEditorPages(
       owned.pageScene,
       { begin: owned.begin, end: owned.end, data: owned.data },
       owned.baseRefs,
-      owned.version === 1 ? CURRENT_SCENE_VERSION : owned.version,
+      owned.version === 1 ? SYMBOL_FREE_SCENE_VERSION : owned.version,
     )
   }
 }
@@ -477,7 +484,7 @@ export async function reconcileSubsetEditorPages(
       { ...orig.pageScene, page: outIdx },
       refs,
       baseRefs,
-      orig.version === 1 ? CURRENT_SCENE_VERSION : orig.version,
+      orig.version === 1 ? SYMBOL_FREE_SCENE_VERSION : orig.version,
     )
   }
 }

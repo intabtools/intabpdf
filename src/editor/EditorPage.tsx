@@ -1,4 +1,5 @@
-import { ImagePlus, Signature } from 'lucide-react';
+import { symbolLabels, symbolSvg, type SymbolKind } from '../core/editor/symbols';
+import { ImagePlus, Signature, Stamp } from 'lucide-react';
 import ImageDialog from './ImageDialog';
 import { ImageContext } from './imageContext';
 import { imagePreview } from './imageImport';
@@ -428,6 +429,8 @@ function Workspace({ session, close, onPreviewFailure }: EntryProps & { session:
   const [, shapeLabel] = shape;
   const [shapesOpen, setShapesOpen] = useState(false);
   const { trigger: shapeTrigger, menu: shapeMenu } = useWorkspaceMenu(shapesOpen, setShapesOpen);
+  const [symbolsOpen, setSymbolsOpen] = useState(false);
+  const { trigger: symbolTrigger, menu: symbolMenu } = useWorkspaceMenu(symbolsOpen, setSymbolsOpen);
   const [moreOpen, setMoreOpen] = useState(false);
   const { trigger, menu } = useWorkspaceMenu(moreOpen, setMoreOpen);
   const [showFullName, setShowFullName] = useState(false);
@@ -624,7 +627,8 @@ function Workspace({ session, close, onPreviewFailure }: EntryProps & { session:
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.defaultPrevented || (e.key !== 'Escape' && e.code !== 'BrowserBack')) return;
-      if (shapesOpen) {
+      if (shapesOpen || symbolsOpen) {
+        setSymbolsOpen(false);
         e.preventDefault();
         setShapesOpen(false);
         return;
@@ -643,7 +647,7 @@ function Workspace({ session, close, onPreviewFailure }: EntryProps & { session:
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [mobileSheet, moreOpen, shapesOpen, showFullName, confirmCloseOpen, dirty, busy]);
+  }, [mobileSheet, moreOpen, shapesOpen, symbolsOpen, showFullName, confirmCloseOpen, dirty, busy]);
 
   // Dismiss mobile popovers when tapping outside them
   useEffect(() => {
@@ -855,6 +859,26 @@ function Workspace({ session, close, onPreviewFailure }: EntryProps & { session:
     setMedia(null);
   }
 
+  function addSymbol(symbol: SymbolKind) {
+    setSymbolsOpen(false);
+    if (draft || !ready || busy || objects.length >= MAX_OBJECTS_PER_PAGE) return;
+    const area = visiblePageArea();
+    const size = Math.min(48, area.width * 0.7, area.height * 0.7);
+    if (size < MIN_OBJECT_SIZE) {
+      setError('Zoom out to make room for a symbol.');
+      return;
+    }
+    const obj: SceneObject = {
+      id: newId(), type: 'symbol', symbol, width: size, height: size,
+      rotation: 0, aspectLocked: true, opacity: 1, strokeWidth: 4, strokeColor: colors.blue,
+      x: area.x + (area.width - size) / 2, y: area.y + (area.height - size) / 2,
+    };
+    if (!commitPageScene({ ...currentPageScene, objects: [...objects, obj] })) return;
+    setEditingTextId(null);
+    setPageSelection([obj.id]);
+    setMode('select');
+  }
+
   function addObject(kind: 'text' | 'rect' | 'ellipse' | 'line' | 'arrow') {
     if (draft || objects.length >= MAX_OBJECTS_PER_PAGE) return;
     setEditingTextId(null);
@@ -1028,7 +1052,7 @@ function Workspace({ session, close, onPreviewFailure }: EntryProps & { session:
       if (patch.strokeWidth !== undefined && Number.isFinite(patch.strokeWidth)) {
         updated.strokeWidth = Math.min(MAX_STROKE_WIDTH, Math.max(0.5, patch.strokeWidth));
       }
-    } else if (updated.type === 'line' || updated.type === 'arrow' || updated.type === 'freehand') {
+    } else if (updated.type === 'line' || updated.type === 'arrow' || updated.type === 'symbol' || updated.type === 'freehand') {
       if (patch.aspectLocked !== undefined) updated.aspectLocked = patch.aspectLocked;
       if (patch.strokeColor !== undefined && validHexColor(patch.strokeColor)) {
         updated.strokeColor = patch.strokeColor;
@@ -1497,7 +1521,7 @@ function Workspace({ session, close, onPreviewFailure }: EntryProps & { session:
         // React portal events bubble from the leave dialog to this workspace.
         if (
           !e.currentTarget.contains(e.target as Node) ||
-          busy || moreOpen || shapesOpen || actions || mobileSheet === 'pages' || confirmCloseOpen || blocker.state === 'blocked' ||
+          busy || moreOpen || shapesOpen || symbolsOpen || actions || mobileSheet === 'pages' || confirmCloseOpen || blocker.state === 'blocked' ||
           e.nativeEvent.isComposing ||
           e.target instanceof HTMLInputElement ||
           e.target instanceof HTMLTextAreaElement ||
@@ -1774,6 +1798,7 @@ function Workspace({ session, close, onPreviewFailure }: EntryProps & { session:
           </button>
           <div className="ed-tool-group" onScroll={() => {
             setShapesOpen(false);
+            setSymbolsOpen(false);
           }}>
             <button
               type="button"
@@ -1863,6 +1888,34 @@ function Workspace({ session, close, onPreviewFailure }: EntryProps & { session:
                     </button>
                   );
                 })}
+              </div>
+            )}
+            <button type="button" className="ed-btn ed-insert ed-shapes" ref={symbolTrigger}
+              aria-haspopup="menu" aria-expanded={symbolsOpen} aria-label="Symbols" title="Symbols"
+              disabled={!!busy || !ready || !!draft?.issue || objects.length >= MAX_OBJECTS_PER_PAGE}
+              onClick={() => setSymbolsOpen(v => !v)}
+              onKeyDown={e => {
+                if (e.key === 'ArrowDown') {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  setSymbolsOpen(true);
+                }
+              }}>
+              <Stamp size={16} aria-hidden="true" />
+              <span>Symbols</span>
+              <ChevronDown size={14} aria-hidden="true" />
+            </button>
+            {symbolsOpen && (
+              <div ref={symbolMenu} className="ed-more-menu ed-shapes-menu" role="menu" aria-label="Symbols">
+                {(Object.keys(symbolLabels) as SymbolKind[]).map(kind => (
+                  <button key={kind} type="button" role="menuitem" tabIndex={-1} onClick={() => addSymbol(kind)}>
+                    <svg viewBox="-12 -12 24 24" width="18" height="18" aria-hidden="true">
+                      <path d={symbolSvg(kind, 24, 24)} fill="none" stroke="currentColor"
+                        strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+                    </svg>
+                    {symbolLabels[kind]}
+                  </button>
+                ))}
               </div>
             )}
             <button type="button" className="ed-btn ed-insert" aria-label="Insert image" title="Insert image"

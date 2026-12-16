@@ -13,9 +13,19 @@ import {
 } from './scene'
 import { digest } from './streams'
 
-export const CURRENT_SCENE_VERSION = 4 as const
-export const SUPPORTED_SCENE_VERSIONS = [1, 2, 3, 4] as const
+// Cross-tool rewrites of older documents must not require a symbol-aware reader.
+export const SYMBOL_FREE_SCENE_VERSION = 4 as const
+export const CURRENT_SCENE_VERSION = 5 as const
+export const SUPPORTED_SCENE_VERSIONS = [1, 2, 3, 4, 5] as const
 export type SupportedSceneVersion = (typeof SUPPORTED_SCENE_VERSIONS)[number]
+
+export type WritableSceneVersion = Exclude<SupportedSceneVersion, 1>
+
+export function sceneWriteVersion(pages: readonly PageScene[]) {
+  return pages.some(page => page.objects.some(object => object.type === 'symbol'))
+    ? CURRENT_SCENE_VERSION
+    : SYMBOL_FREE_SCENE_VERSION
+}
 
 const UNSUPPORTED_MSG =
   'Cannot verify this PDF’s editing information. The file may have changed in another application.'
@@ -32,7 +42,7 @@ export type ParsedPageMetadata =
       v1Objects: V1Rectangle[]
     }
   | {
-      version: 2 | 3 | 4
+      version: WritableSceneVersion
       id: string
       base: string
       checksum: string
@@ -107,13 +117,14 @@ export function parseSceneMetadata(raw: string, pageIndex: number): ParsedPageMe
   )
   const objects =
     version === 2 ? (parsed.objects as RectObject[]) : (parsed.objects as SceneObject[])
+  if (version !== 5) check(objects.every(o => o.type !== 'symbol'), UNSUPPORTED_MSG)
   if (version === 3) check(objects.every(o => o.type !== 'image' &&
     !(o.type === 'text' && o.fontFamily === 'liberation') && !('letterSpacing' in o)), UNSUPPORTED_MSG)
   if (version === 2) {
     check(objects.every((o) => o.type === 'rect'), UNSUPPORTED_MSG)
   }
   return {
-    version: version as 2 | 3 | 4,
+    version: version as WritableSceneVersion,
     id: parsed.id,
     base: parsed.base,
     checksum: parsed.checksum,

@@ -203,7 +203,7 @@ test('Electron desktop layout stays desktop at 800x600 and 1024x768 even on touc
     const subbar = page.locator('.ed-subbar');
     await expect.poll(() => subbar.evaluate(el => el.scrollWidth - el.clientWidth)).toBe(0);
     await expect(page.locator('.ed-tool-group button span:visible')).toHaveText([
-      'Select', 'Pan', 'Draw', 'Text', 'Shapes', 'Image', 'Signature',
+      'Select', 'Pan', 'Draw', 'Text', 'Shapes', 'Symbols', 'Image', 'Signature',
     ]);
   } finally {
     await page.close();
@@ -266,6 +266,8 @@ test('Shapes menu remembers insertion, handles keyboard and focus, and keeps doc
   await trigger.click();
   await page.keyboard.press('Tab');
   await expect(menu).toHaveCount(0);
+  await expect(button(page, 'Symbols')).toBeFocused();
+  await page.keyboard.press('Tab');
   await expect(button(page, 'Insert image')).toBeFocused();
 });
 

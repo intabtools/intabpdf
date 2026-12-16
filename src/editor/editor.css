@@ -1173,15 +1173,15 @@
 .ed-more-menu .ed-multi-option { display: none; }
 .ed-control-rows, .ed-tool-group, .ed-view-group, .ed-zoom-group, .ed-page-nav { flex-wrap: nowrap; }
 .ed-control-rows .ed-select { padding: 0 5px; }
-@media (max-width: 1199.98px) {
-  .ed-tool-group button { padding: 0 5px; font-size: 12px; gap: 4px; }
+@media (max-width: 1279.98px) {
+  .ed-tool-group button { padding: 0 4px; font-size: 12px; gap: 3px; }
   .ed-tool-group, .ed-view-group { gap: 2px; }
   .ed-control-rows { padding: 6px; gap: 4px; }
   .ed-control-rows .ed-select { max-width: 108px; font-size: 12px; padding: 0 4px; }
   .ed-subbar .ed-tool-sep { margin: 0 1px; }
   .ed-zoom-group, .ed-page-nav { gap: 1px; }
 }
-@media (max-width: 1019.98px), (pointer: coarse) and (max-width: 1279.98px) {
+@media (max-width: 1019.98px), (pointer: coarse) and (max-width: 1349.98px) {
   html:not([data-platform="electron"]) .ed-tool-group button span { display: none; }
   html:not([data-platform="electron"]) .ed-tool-group button { padding: 0 8px; min-width: 36px; }
 }

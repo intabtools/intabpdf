@@ -1,3 +1,4 @@
+import { symbolLabels } from '../core/editor/symbols';
 import liberationLicense from '../core/editor/fonts/OFL.txt?raw';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import {
@@ -178,6 +179,7 @@ function objectKindLabel(obj: SceneObject): string {
       return 'Line';
     case 'arrow':
       return 'Arrow';
+    case 'symbol': return symbolLabels[obj.symbol];
     case 'freehand':
       return 'Drawing';
     case 'text':
@@ -201,7 +203,7 @@ function swatchStyleForObject(obj: SceneObject): React.CSSProperties {
     };
   }
   if (obj.type === 'image') return { background: 'var(--accent-soft)' };
-  if (obj.type === 'line' || obj.type === 'arrow' || obj.type === 'freehand') {
+  if (obj.type === 'line' || obj.type === 'arrow' || obj.type === 'symbol' || obj.type === 'freehand') {
     return {
       background: obj.strokeColor,
       border: '1px solid var(--border)',
@@ -711,7 +713,7 @@ export default function EditorInspector({
 
                   {(singleItem.type === 'line' ||
                     singleItem.type === 'arrow' ||
-                    singleItem.type === 'freehand') && (
+                    singleItem.type === 'symbol' || singleItem.type === 'freehand') && (
                     <>
                       <div className="ed-appear-row">
                         <span className="ed-sublabel">Stroke</span>

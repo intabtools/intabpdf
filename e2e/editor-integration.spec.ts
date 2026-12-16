@@ -1,3 +1,4 @@
+import { readFile } from 'node:fs/promises';
 import { expect, test, type Page } from '@playwright/test';
 import { PDFDocument } from 'pdf-lib';
 
@@ -179,6 +180,55 @@ test.describe('mobile navigation', () => {
     await expect(page.locator('[data-object-id]')).toHaveCount(0);
     await expect(button(page, 'Undo')).toBeDisabled();
   });
+});
+
+test('web vector symbol edits stay live and survive history, download and reopen', async ({ page }) => {
+  await page.goto('/editor?platform=web&shell=web');
+  const input = page.locator('.ed-start input[type=file]').first();
+  await input.setInputFiles(await sample());
+  await expect(button(page, 'Symbols')).toBeEnabled();
+  await button(page, 'Symbols').press('ArrowDown');
+  await expect(page.getByRole('menuitem')).toHaveCount(8);
+  await page.keyboard.press('End');
+  await page.keyboard.press('Enter');
+  const symbol = page.locator('[data-symbol="question"]');
+  await expect(symbol).toHaveCount(1);
+  await button(page, 'Stroke color #16a34a').click();
+  await expect(symbol.locator('path')).toHaveAttribute('stroke', '#16a34a');
+  await page.getByLabel('Opacity (%)').fill('60');
+  await expect(symbol).toHaveAttribute('opacity', '0.6');
+  await page.getByText('Position, size and rotation').click();
+  await button(page, 'Rotate +15 degrees').click();
+  const width = page.getByLabel('W (pt)', { exact: true });
+  await width.fill('72');
+  await expect(width).toBeFocused();
+  await expect(symbol.locator('rect')).toHaveAttribute('height', '72');
+  await page.getByLabel('X (pt)').fill('105');
+  await expect(symbol).toHaveAttribute('transform', /translate\(141 .*rotate\(15\)/);
+  await symbol.click();
+  await page.keyboard.press('Control+d');
+  await expect(symbol).toHaveCount(2);
+  await page.keyboard.press('Delete');
+  await expect(symbol).toHaveCount(1);
+  await button(page, 'Undo').click();
+  await expect(symbol).toHaveCount(2);
+  await button(page, 'Redo').click();
+  await expect(symbol).toHaveCount(1);
+  for (const action of ['Export plain PDF', 'Save PDF']) {
+    const download = page.waitForEvent('download');
+    await button(page, action).click();
+    const buffer = await readFile(await (await download).path());
+    expect((await PDFDocument.load(buffer)).getPageCount()).toBe(3);
+    const copy = await page.context().newPage();
+    await copy.goto('/editor?platform=web&shell=web');
+    await copy
+      .locator('.ed-start input[type=file]')
+      .first()
+      .setInputFiles({ buffer, name: 'copy.pdf', mimeType: 'application/pdf' });
+    await expect(button(copy, 'Symbols')).toBeEnabled();
+    await expect(copy.locator('[data-symbol="question"]')).toHaveCount(action === 'Save PDF' ? 1 : 0);
+    await copy.close();
+  }
 });
 
 test('a failed local font load can be retried without choosing the document again', async ({ page }) => {

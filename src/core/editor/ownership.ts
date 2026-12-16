@@ -1,3 +1,4 @@
+import type { SupportedSceneVersion, WritableSceneVersion } from './sceneVersion'
 import { isLiberation, verifyFace, type LiberationFace } from './liberation'
 import { cidFont, fontTables } from './cidFont'
 import { checkBudget, InspectionLimitError, decodedContentLimit, pageLimit, pageLimitMessage } from './limits'
@@ -61,7 +62,7 @@ export type OwnedPage = {
   end: PDFRef
   data: PDFRef
   pageScene: PageScene
-  version: 1 | 2 | 3 | 4
+  version: SupportedSceneVersion
 }
 
 function exact(value: unknown, keys: string[]): asserts value is PDFDict {
@@ -397,7 +398,7 @@ export async function metadata(
   sceneId: string,
   base: string,
   pageScene: PageScene,
-  version: 2 | 3 | 4 = CURRENT_SCENE_VERSION,
+  version: WritableSceneVersion = CURRENT_SCENE_VERSION,
 ) {
   const body = {
     version,
@@ -428,7 +429,8 @@ export async function inspect(doc: PDFDocument) {
     check(
       !prefixStr.startsWith('{"version":1,"id":"') &&
         !prefixStr.startsWith('{"version":2,"id":"') &&
-        !prefixStr.startsWith('{"version":3,"id":"') && !prefixStr.startsWith('{"version":4,"id":"'),
+        !prefixStr.startsWith('{"version":3,"id":"') && !prefixStr.startsWith('{"version":4,"id":"') &&
+        !prefixStr.startsWith('{"version":5,"id":"'),
       unsupported,
     )
   }
@@ -442,7 +444,7 @@ export async function inspect(doc: PDFDocument) {
 
   const ownedPages: OwnedPage[] = []
   let sceneId: string | null = null
-  let docVersion: 1 | 2 | 3 | 4 | null = null
+  let docVersion: SupportedSceneVersion | null = null
   const seenEntityIds = new Set<string>()
   let budget = decodedContentLimit
   const info: { g: Geometry; hash: string; base: PDFRef[]; readonly: boolean }[] = []

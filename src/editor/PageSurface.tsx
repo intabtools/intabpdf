@@ -1,4 +1,5 @@
 import { useViewerWheelZoom } from '../viewer/useViewerWheelZoom';
+import { symbolSvg } from '../core/editor/symbols';
 import { ImageContext } from './imageContext';
 import { useContext, useCallback, useEffect, useRef, useState } from 'react';
 import type { PdfDocument } from '../viewer/renderPage';
@@ -273,6 +274,17 @@ function SceneObjectSvg({
             pointerEvents="all"
           />
         )}
+      </g>
+    );
+  }
+
+  if (o.type === 'symbol') {
+    return (
+      <g {...commonEvents} data-symbol={o.symbol} transform={transform} opacity={o.opacity}>
+        <rect x={-o.width / 2} y={-o.height / 2} width={o.width} height={o.height}
+          fill="transparent" pointerEvents="all" />
+        <path d={symbolSvg(o.symbol, o.width, o.height)} fill="none" stroke={o.strokeColor}
+          strokeWidth={o.strokeWidth} strokeLinecap="round" strokeLinejoin="round" pointerEvents="none" />
       </g>
     );
   }

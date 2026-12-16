@@ -386,7 +386,7 @@ describe('editable PDF core', () => {
       if (change === 'resources') p.node.Resources()!.set(n('Extra'), c.obj(1))
       if (change === 'art') stream(priv, 'End').contents.fill(32)
       if (change === 'data') data.contents.fill(0)
-      if (change === 'version') body.version = 5
+      if (change === 'version') body.version = 6
       if (change === 'id') body.objects[1].id = body.objects[0].id
       if (change === 'empty') body.objects = []
       if (change === 'checksum') body.checksum = 'stale'

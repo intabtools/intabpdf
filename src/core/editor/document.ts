@@ -1,3 +1,4 @@
+import { sceneWriteVersion } from './sceneVersion'
 import { changeImages, imageIds, embedImage, checkAssetBudget, type ImageAsset } from './assets'
 import { editorEligibility, outputLimit, sizeMessage } from './limits'
 import { PDFName, PDFRawStream, PDFRef, type PDFContext, type PDFDocument, type PDFPageLeaf } from 'pdf-lib'
@@ -144,6 +145,8 @@ async function rewrite(input: Input, request: { scene: Scene | V1Scene; plain: b
     fonts.set(face, c.register(font))
   }
   const ownedByPage = new Map(ownedPages.map((o) => [o.page, o]))
+  // Keep prior readers compatible unless this document actually contains symbols.
+  const version = sceneWriteVersion(scene.pages)
   const targetByPage = new Map(scene.pages.map((p) => [p.page, p]))
   const touchedPages = new Set<number>()
   const changed = new Set<PDFRef>()
@@ -213,12 +216,12 @@ async function rewrite(input: Input, request: { scene: Scene | V1Scene; plain: b
       changeImages(node, new Set(), added)
       if (!plain) {
         const pageHash =
-          added.size || oldImages.size || indirect || (owned && owned.version !== 4)
+          added.size || oldImages.size || indirect || (owned && owned.version !== version)
             ? (await computePageDigest(doc.getPage(index), base, gsPrefix, fontPrefix)).hash
             : hash
         const data = owned?.data ?? c.nextRef()
         changed.add(data)
-        c.assign(data, c.stream(new TextEncoder().encode(await metadata(scene.id, pageHash, target))))
+        c.assign(data, c.stream(new TextEncoder().encode(await metadata(scene.id, pageHash, target, version))))
         writePagePieceInfo(doc, node, { begin, end, data })
       } else if (owned) {
         c.delete(owned.data)

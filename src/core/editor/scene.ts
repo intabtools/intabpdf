@@ -8,6 +8,7 @@ import {
   type Aabb,
   type TransformBox,
 } from './geometry'
+import { symbolLabels, symbolPath, type SymbolKind } from './symbols'
 import { freehandCenterCubicPath, MAX_POINTS_PER_STROKE } from './ink'
 import {
   findUnsupportedTextChars,
@@ -111,7 +112,10 @@ export type ImageObject = SceneObjectBase & {
   aspectLocked: boolean
 }
 
+export type SymbolObject = Omit<LineObject, 'type'> & { type: 'symbol'; symbol: SymbolKind }
+
 export type SceneObject =
+  | SymbolObject
   | ImageObject
   | RectObject
   | EllipseObject
@@ -376,6 +380,7 @@ export function objectStrokePad(obj: SceneObject): number {
     case 'rect':
     case 'ellipse':
       return obj.strokeEnabled ? obj.strokeWidth / 2 : 0
+    case 'symbol':
     case 'freehand':
       return obj.strokeWidth / 2
     case 'line':
@@ -507,8 +512,11 @@ export function validatePageScene(
           item.strokeWidth <= MAX_STROKE_WIDTH + 1e-6,
       )
       check(item.fillEnabled || item.strokeEnabled, 'Objects must keep fill or stroke enabled.')
-    } else if (item.type === 'line') {
-      check(withoutGroup === LINE_KEYS)
+    } else if (item.type === 'line' || item.type === 'symbol') {
+      if (item.type === 'symbol') {
+        check(withoutGroup === 'aspectLocked,height,id,opacity,rotation,strokeColor,strokeWidth,symbol,type,width,x,y')
+        check(typeof item.symbol === 'string' && Object.hasOwn(symbolLabels, item.symbol))
+      } else check(withoutGroup === LINE_KEYS)
       check(typeof item.aspectLocked === 'boolean')
       check(validHexColor(item.strokeColor))
       check(
@@ -781,6 +789,15 @@ export function artwork(g: Geometry, objects: SceneObject[], sceneId?: string) {
             )
           }
           parts.push('Q')
+          return parts.join(' ') + '\n'
+        }
+
+        if (obj.type === 'symbol') {
+          parts.push(`${hexRgb(obj.strokeColor)} RG ${decimal(obj.strokeWidth)} w 1 j 1 J`)
+          for (const { command, values } of symbolPath(obj.symbol, obj.width, obj.height)) {
+            parts.push(`${values.map(decimal).join(' ')} ${command.toLowerCase()}`)
+          }
+          parts.push('S Q')
           return parts.join(' ') + '\n'
         }
 

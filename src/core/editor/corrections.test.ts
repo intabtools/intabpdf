@@ -70,7 +70,7 @@ describe('Editor ownership and output budgets', () => {
   it('keeps unrecognized future data intact when a tool cannot verify it', async () => {
     const doc = await PDFDocument.load(fixture())
     const data = record(doc)
-    const bytes = new TextEncoder().encode(JSON.stringify({ version: 5, id, layers: ['future content'] }))
+    const bytes = new TextEncoder().encode(JSON.stringify({ version: 6, id, layers: ['future content'] }))
     doc.context.assign(doc.context.getObjectRef(data)!, doc.context.stream(bytes))
     await expect(prepareMergeSourceDoc(doc, 0, 0)).rejects.toThrow(/version/)
     expect(record(doc).contents).toEqual(bytes)
