@@ -1,3 +1,4 @@
+import { addShape } from './editor-tools';
 import { test, expect, type Page } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
 import { PDFDocument, PDFName } from 'pdf-lib';
@@ -64,11 +65,11 @@ test('preserves invalid inline and inspector drafts, including composition, over
 
 test('download initiation never accepts leave, and copy feedback cannot revive a stale preview', async ({ page }) => {
   await open(page);
-  await button(page, 'Add rectangle').click();
+  await addShape(page, 'Rectangle');
   await button(page, 'Save PDF').click();
   await expect(button(page, 'View updated PDF')).toBeVisible();
   await expect(button(page, 'Save PDF')).toBeFocused();
-  await button(page, 'Add rectangle').click();
+  await addShape(page, 'Rectangle');
   await page.locator('.ed-paper svg').press('Control+c');
   await expect(page.locator('.ed-status-pill')).toContainText('Copied');
   await expect(button(page, 'View updated PDF')).toHaveCount(0);
@@ -91,7 +92,7 @@ test('download initiation never accepts leave, and copy feedback cannot revive a
 
 test('cancelled or unsuccessful platform saves retain the editor and the pending decision', async ({ page }) => {
   await open(page);
-  await button(page, 'Add rectangle').click();
+  await addShape(page, 'Rectangle');
   await page.evaluate(async () => {
     const modulePath = '/src/platform/index.ts';
     const { platform } = await import(modulePath);
@@ -111,7 +112,7 @@ test('cancelled or unsuccessful platform saves retain the editor and the pending
 
 test('web preview opens the current PDF in a browser tab and retains the source when blocked', async ({ page }) => {
   await open(page);
-  await button(page, 'Add rectangle').click();
+  await addShape(page, 'Rectangle');
   const download = page.waitForEvent('download');
   await button(page, 'Save PDF').click();
   const saved = await readFile(await (await download).path());
@@ -170,7 +171,7 @@ for (const reason of ['pages', 'structure', 'cancel', 'back']) {
     }
     await edit.click();
     if (reason === 'back') {
-      await expect(button(page, 'Add rectangle')).toBeEnabled();
+      await expect(button(page, 'Shapes')).toBeEnabled();
       await button(page, 'Back to viewer').click();
     } else if (reason === 'cancel') {
       await button(page, 'Cancel').click();

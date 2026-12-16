@@ -1153,7 +1153,7 @@
 .ed-topbar-right, .ed-topbar-left .ed-close-btn { flex-shrink: 0; }
 .ed-topbar-right .ed-btn:not(.ed-primary), .ed-topbar-left .ed-btn,
 .ed-subbar .ed-btn:not([aria-pressed='true']) { border-color: transparent; }
-.ed-more-menu .ed-shape-option { display: none; }
+.ed-more-menu .ed-multi-option { display: none; }
 .ed-subbar, .ed-tool-group, .ed-view-group, .ed-zoom-group, .ed-page-nav { flex-wrap: nowrap; }
 .ed-subbar .ed-select { padding: 0 5px; }
 @media (max-width: 1199.98px) {
@@ -1194,10 +1194,6 @@
   html:not([data-platform="electron"]) .ed-page-nav .ed-icon-btn { display: none; }
 }
 @media (max-width: 519.98px) {
-  html:not([data-platform="electron"]) .ed-subbar .ed-insert-ellipse,
-  html:not([data-platform="electron"]) .ed-subbar .ed-insert-arrow,
-  html:not([data-platform="electron"]) .ed-subbar .ed-insert-line { display: none; }
-  html:not([data-platform="electron"]) .ed-more-menu .ed-shape-option { display: flex; }
   html:not([data-platform="electron"]) .ed-subbar .ed-view-group { flex: 1; }
   html:not([data-platform="electron"]) :is(.ed-page-nav, .ed-zoom-group) { flex: 1; min-width: 0; }
   html:not([data-platform="electron"]) .ed-subbar .ed-select { width: 100%; min-width: 0; }
@@ -1379,4 +1375,20 @@
 .ed-media canvas { width: 100%; touch-action: none; background: white; border-radius: 10px; border: 1px solid var(--border); }
 .ed-media > div { display: flex; gap: 8px; flex-wrap: wrap; }
 .ed-media button { min-height: 44px; }
-@media (max-width: 519.98px) { .ed-topbar .ed-image-button { display: none; } }
+
+.ed-more-menu.ed-shapes-menu { width: 176px; }
+.ed-shapes-menu [aria-checked="true"] { color: var(--accent); background: var(--accent-soft); }
+.ed-shapes-menu [aria-checked="true"] svg:last-child { margin-left: auto; }
+.ed-mobile-drawer .ed-select { display: none; }
+@media (max-width: 519.98px) {
+  html:not([data-platform="electron"]) .ed-tool-group .ed-shapes { padding: 0 2px; gap: 1px; }
+  html:not([data-platform="electron"]) .ed-shapes svg:last-child { width: 14px; }
+}
+@media (max-width: 449.98px) {
+  html:not([data-platform="electron"]) .ed-view-group .ed-page-nav { display: none; }
+  html:not([data-platform="electron"]) .ed-mobile-drawer .ed-select { display: block; }
+}
+@media (max-width: 369.98px) {
+  html:not([data-platform="electron"]) .ed-view-group .ed-multi { display: none; }
+  html:not([data-platform="electron"]) .ed-more-menu .ed-multi-option { display: flex; }
+}

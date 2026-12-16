@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest'
-import { PDFDocument, PDFRawStream, PDFName } from 'pdf-lib'
+import { PDFDocument, PDFRawStream, PDFName, degrees } from 'pdf-lib'
 import { execFileSync } from 'node:child_process'
 import { createCanvas } from '@napi-rs/canvas'
 import { assetId, checkDimensions, checkAssetBudget, jpegSize } from './assets'
@@ -133,4 +133,34 @@ it('keeps compatible JPEG data intact through rotation, save and tracking change
   )
   text.letterSpacing = 13
   await expect(saveEditor({ buffer: editable, scene, plain: false })).rejects.toThrow()
+})
+
+it('renders an independently resized, rotated visual signature in display points on a rotated page', async () => {
+  const doc = await PDFDocument.create()
+  doc.addPage([180, 240]).setRotation(degrees(90))
+  const data = { width: 2, height: 2, jpeg: false,
+    rgb: Uint8Array.of(255, 0, 0, 0, 255, 0, 0, 0, 255, 0, 0, 0) }
+  const asset = { ...data, id: await assetId(data) }
+  const stamp: ImageObject = {
+    type: 'image', signature: true, asset: asset.id, id: 'd'.repeat(32),
+    x: 60, y: 60, width: 120, height: 60, rotation: 90, opacity: 0.5, aspectLocked: false,
+  }
+  const scene = { id: 'e'.repeat(32), pages: [{ page: 0, objects: [stamp], groups: [] }] }
+  const editable = await saveEditor({ buffer: await doc.save(), scene, assets: [asset], plain: false })
+  expect((await openEditor(editable)).scene).toEqual(scene)
+  const plain = await saveEditor({ buffer: editable, scene, plain: true })
+  const render = (input: Uint8Array) => execFileSync('pdftoppm', ['-r', '72', '-'], { input })
+  const pixels = render(plain)
+  expect(render(editable).equals(pixels)).toBe(true)
+  const start = pixels.indexOf('255\n') + 4
+  // The clockwise turn puts the red upper-left sample in the upper right.
+  for (const [x, y, r, g, b] of [
+    [135, 60, 255, 128, 128], [135, 120, 128, 255, 128],
+    [105, 60, 128, 128, 255], [105, 120, 128, 128, 128],
+    [85, 90, 255, 255, 255], [120, 155, 255, 255, 255],
+  ]) {
+    const i = start + (y * 240 + x) * 3
+    for (const [channel, value] of [r, g, b].entries())
+      expect(Math.abs(pixels[i + channel] - value)).toBeLessThanOrEqual(1)
+  }
 })

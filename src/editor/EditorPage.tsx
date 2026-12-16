@@ -15,6 +15,8 @@ import {
   ArrowDown, ArrowDownToLine, ArrowUp, ArrowUpToLine, ClipboardPaste, Copy, CopyPlus,
   Group, Ungroup, Scissors, Trash2, AlignHorizontalSpaceAround, AlignVerticalSpaceAround,
   ArrowLeft,
+  Check,
+  ChevronDown,
   ChevronLeft,
   ChevronRight,
   Circle,
@@ -121,8 +123,8 @@ import PageThumbnails from './PageThumbnails';
 import EditorInspector, { type DrawStyle, type ObjectPropsPatch } from './EditorInspector';
 import './editor.css';
 
-const insertTools = [
-  ['text', 'Text', Type], ['rect', 'Rectangle', Square], ['ellipse', 'Ellipse', Circle],
+const shapes = [
+  ['rect', 'Rectangle', Square], ['ellipse', 'Ellipse', Circle],
   ['line', 'Line', Minus], ['arrow', 'Arrow', MoveUpRight],
 ] as const;
 
@@ -364,7 +366,8 @@ function Workspace({ session, close, onPreviewFailure }: EntryProps & { session:
   const navigate = useNavigate();
   const { setActiveWorkspace, isDark = false, toggleTheme } = useShell();
   const [state, dispatch] = useReducer(history, { past: [], current: initial, future: [] });
-  const { current: scene } = state;
+  const { past, current: committedScene, future, adjustment } = state;
+  const scene = adjustment ?? committedScene;
   const [saved, setSaved] = useState(initial);
   const [selectionByPage, setSelectionByPage] = useState<Record<number, string[]>>(() =>
     initial.pages[0]?.objects[0] ? { [initial.pages[0].page]: [initial.pages[0].objects[0].id] } : {},
@@ -410,6 +413,10 @@ function Workspace({ session, close, onPreviewFailure }: EntryProps & { session:
   const [actions, setActions] = useState<{ point: DOMRect; background: boolean } | null>(null);
   const dismissActions = useCallback(() => setActions(null), []);
   const { menu: actionMenu } = useWorkspaceMenu(!!actions, dismissActions, actions?.point);
+  const [shape, setShape] = useState<(typeof shapes)[number]>(shapes[0]);
+  const [, shapeLabel, ShapeIcon] = shape;
+  const [shapesOpen, setShapesOpen] = useState(false);
+  const { trigger: shapeTrigger, menu: shapeMenu } = useWorkspaceMenu(shapesOpen, setShapesOpen);
   const [moreOpen, setMoreOpen] = useState(false);
   const { trigger, menu } = useWorkspaceMenu(moreOpen, setMoreOpen);
   const [showFullName, setShowFullName] = useState(false);
@@ -500,6 +507,7 @@ function Workspace({ session, close, onPreviewFailure }: EntryProps & { session:
 
   const requestLeave = useCallback(
     (action: PendingLeaveAction) => {
+      setShapesOpen(false);
       setMoreOpen(false);
       if (!dirty && !busy) {
         executeLeaveAction(action);
@@ -605,6 +613,11 @@ function Workspace({ session, close, onPreviewFailure }: EntryProps & { session:
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.defaultPrevented || (e.key !== 'Escape' && e.code !== 'BrowserBack')) return;
+      if (shapesOpen) {
+        e.preventDefault();
+        setShapesOpen(false);
+        return;
+      }
       if (mobileSheet || moreOpen || showFullName) {
         e.preventDefault();
         setMobileSheet(null);
@@ -619,7 +632,7 @@ function Workspace({ session, close, onPreviewFailure }: EntryProps & { session:
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [mobileSheet, moreOpen, showFullName, confirmCloseOpen, dirty, busy]);
+  }, [mobileSheet, moreOpen, shapesOpen, showFullName, confirmCloseOpen, dirty, busy]);
 
   // Dismiss mobile popovers when tapping outside them
   useEffect(() => {
@@ -743,7 +756,7 @@ function Workspace({ session, close, onPreviewFailure }: EntryProps & { session:
   }, []);
   useEffect(() => {
     const keep = imageIds(clipboard?.objects ?? []);
-    for (const revision of [...state.past, scene, ...state.future]) {
+    for (const revision of [...past, committedScene, ...future]) {
       for (const p of revision.pages) for (const id of imageIds(p.objects)) keep.add(id);
     }
     const cache = previews.current;
@@ -756,7 +769,7 @@ function Workspace({ session, close, onPreviewFailure }: EntryProps & { session:
     }
     let disposed = false;
     async function prepare() {
-      for (const id of imageIds(scene.pages.find(p => p.page === page)?.objects ?? [])) {
+      for (const id of imageIds(committedScene.pages.find(p => p.page === page)?.objects ?? [])) {
         if (cache.has(id)) continue;
         const blob = await imagePreview(assets.get(id)!);
         if (disposed) return;
@@ -766,11 +779,28 @@ function Workspace({ session, close, onPreviewFailure }: EntryProps & { session:
     }
     void prepare().catch(() => { if (!disposed) setError('Could not display this image.'); });
     return () => { disposed = true; };
-  }, [assets, state, scene, page, clipboard]);
+  }, [assets, past, committedScene, future, page, clipboard]);
 
   function replaceImage(id: string) {
     const obj = objects.find(o => o.id === id);
     if (obj?.type === 'image') setMedia({ signature: obj.signature, replace: id });
+  }
+
+  // The overlay is already in rotated, cropped display points. Map the
+  // unobscured scrollport back through its actual bounds, just like a drag.
+  function visiblePageArea() {
+    const viewport = wsRef.current?.querySelector<HTMLElement>('.ed-viewport');
+    const paper = viewport?.querySelector('.ed-paper > svg')?.getBoundingClientRect();
+    if (!viewport || !paper?.width || !paper.height) throw new Error('Wait for the page preview.');
+    const view = viewport.getBoundingClientRect();
+    const vv = window.visualViewport;
+    const x = Math.max(view.left, paper.left, vv?.offsetLeft ?? 0);
+    const y = Math.max(view.top, paper.top, vv?.offsetTop ?? 0);
+    const right = Math.min(view.left + viewport.clientWidth, paper.right, vv ? vv.offsetLeft + vv.width : innerWidth);
+    const bottom = Math.min(view.top + viewport.clientHeight, paper.bottom, vv ? vv.offsetTop + vv.height : innerHeight,
+      sheetRef.current?.getBoundingClientRect().top ?? Infinity);
+    const sx = g.width / paper.width, sy = g.height / paper.height;
+    return { x: (x - paper.left) * sx, y: (y - paper.top) * sy, width: (right - x) * sx, height: (bottom - y) * sy };
   }
 
   function insertImage(a: ImageAsset) {
@@ -778,22 +808,35 @@ function Workspace({ session, close, onPreviewFailure }: EntryProps & { session:
     if (!assets.has(a.id)) checkAssetBudget([...assets.values(), a]);
     const prev = objects.find(o => o.id === media.replace);
     if (media.replace && prev?.type !== 'image') throw new Error('Select the image again.');
-    const scale = prev ? Math.min(prev.width / a.width, prev.height / a.height) :
-      Math.min(g.width * 0.7 / a.width, g.height * 0.7 / a.height, (media.signature ? 200 : 360) / Math.max(a.width,a.height));
+    const area = prev ?? visiblePageArea();
+    const scale = Math.min(
+      area.width * (prev ? 1 : 0.7) / a.width,
+      area.height * (prev ? 1 : 0.7) / a.height,
+      prev ? Infinity : (media.signature ? 200 : 360) / Math.max(a.width, a.height),
+    );
     const width = a.width * scale, height = a.height * scale;
-    if (Math.min(width, height) < MIN_OBJECT_SIZE) throw new Error('This image is too narrow for the available space.');
+    if (Math.min(width, height) < MIN_OBJECT_SIZE) throw new Error('Too little visible space for this image. Zoom out or choose another image.');
     const obj: ImageObject = {
       id: newId(), rotation: 0, aspectLocked: true, opacity: 1, ...(prev?.type === 'image' ? prev : {}),
       type: 'image', signature: media.signature, asset: a.id, width, height,
-      x: (prev ? prev.x + prev.width / 2 : g.width / 2) - width / 2,
-      y: (prev ? prev.y + prev.height / 2 : g.height / 2) - height / 2,
+      x: area.x + (area.width - width) / 2,
+      y: area.y + (area.height - height) / 2,
     };
     if (!prev && !fits(g, obj)) {
-      for (const x of [0, g.width - width]) for (const y of [0, g.height - height]) {
-        if (fits(g, { ...obj, x, y })) Object.assign(obj, { x, y });
+      // Stay in view when a link or form field blocks the center.
+      const offsets = [0.5, 0, 1];
+      search: for (const factor of [1, 0.75, 0.5, 0.25]) {
+        if (Math.min(width, height) * factor < MIN_OBJECT_SIZE) break;
+        obj.width = width * factor;
+        obj.height = height * factor;
+        for (const fx of offsets) for (const fy of offsets) {
+          obj.x = area.x + (area.width - obj.width) * fx;
+          obj.y = area.y + (area.height - obj.height) * fy;
+          if (fits(g, obj)) break search;
+        }
       }
     }
-    if (!fits(g, obj)) throw new Error('No space clear of links or fields on this page.');
+    if (!fits(g, obj)) throw new Error('No space clear of links or fields here. Scroll or zoom out and try again.');
     if (!commitPageScene({ ...currentPageScene, objects: prev ? objects.map(o => o === prev ? obj : o) : [...objects, obj] })) return;
     assets.set(a.id, a);
     setPageSelection([obj.id]);
@@ -938,8 +981,17 @@ function Workspace({ session, close, onPreviewFailure }: EntryProps & { session:
     cancelDraft();
   }
 
-  function commitProps(id: string, patch: ObjectPropsPatch) {
-    const prev = objects.find((o) => o.id === id);
+  function finishAdjustment(cancel = false, issue = '') {
+    if (adjustment) dispatch(cancel ? { adjustment: null } : 'finish');
+    if (cancel || issue) setError(issue);
+  }
+
+  function commitProps(id: string, patch: ObjectPropsPatch, adjusting = false) {
+    if (busy || (adjusting && draft)) return;
+    // Recompute every intermediate size from the original geometry. This
+    // avoids cumulative rounding and retaining an intermediate text height.
+    const source = adjusting ? committedScene.pages.find(p => p.page === page)?.objects : objects;
+    const prev = source?.find(o => o.id === id);
     if (!prev) return;
     // A pasted draft may require a different face before it can be committed.
     // Change both in one history entry, retaining the draft on any failure.
@@ -1012,7 +1064,7 @@ function Workspace({ session, close, onPreviewFailure }: EntryProps & { session:
       if (patch.underline !== undefined) updated.underline = patch.underline;
       if (patch.strikeThrough !== undefined) updated.strikeThrough = patch.strikeThrough;
       if (patch.align && TEXT_ALIGNS.includes(patch.align)) updated.align = patch.align;
-      if (patch.letterSpacing !== undefined && Number.isFinite(patch.letterSpacing)) {
+      if (patch.letterSpacing !== undefined && patch.letterSpacing !== (updated.letterSpacing ?? 0) && Number.isFinite(patch.letterSpacing)) {
         updated.letterSpacing = Math.max(0, Math.min(12, patch.letterSpacing));
       }
       if (patch.lineHeight !== undefined && Number.isFinite(patch.lineHeight)) {
@@ -1023,16 +1075,26 @@ function Workspace({ session, close, onPreviewFailure }: EntryProps & { session:
       }
     }
 
-    if (patch.width !== undefined && patch.height !== undefined) {
+    if (patch.width !== undefined || patch.height !== undefined) {
       const locked = 'aspectLocked' in updated ? updated.aspectLocked : false;
+      if (updated.type === 'image') {
+        const minScale = MIN_OBJECT_SIZE / Math.min(updated.width, updated.height);
+        const axis = patch.changedAxis ?? 'width';
+        const minimum = locked ? updated[axis] * minScale : MIN_OBJECT_SIZE;
+        const value = patch[axis] ?? updated[axis];
+        if (!Number.isFinite(value) || value < minimum - 1e-6) {
+          setError(`Enter a ${axis} of at least ${Math.ceil((minimum - 1e-6) * 100) / 100} pt.`);
+          return;
+        }
+      }
       const minH =
         updated.type === 'text'
           ? minTextBoxHeight(updated.fontSize, updated.lineHeight)
           : MIN_OBJECT_SIZE;
       const sized = resizeBoxTopLeft(
         updated,
-        patch.width,
-        patch.height,
+        patch.width ?? updated.width,
+        patch.height ?? updated.height,
         locked,
         patch.changedAxis ?? 'width',
         MIN_OBJECT_SIZE,
@@ -1062,11 +1124,28 @@ function Workspace({ session, close, onPreviewFailure }: EntryProps & { session:
       updated.rotation = normalizeAngle(patch.rotation);
     }
 
-    if (JSON.stringify(updated) === JSON.stringify(prev)) return;
-    const committed = commitPageScene({
-      ...currentPageScene,
-      objects: objects.map((o) => (o.id === id ? updated : o)),
-    }, page, resolveDraft);
+    if (JSON.stringify(updated) === JSON.stringify(prev)) {
+      if (adjusting) finishAdjustment(true);
+      return;
+    }
+    const nextPage = { ...currentPageScene, objects: objects.map(o => o.id === id ? updated : o) };
+    if (adjusting) {
+      // Numeric edits affect just one object and never change asset ownership.
+      if (updated.type === 'text' && !textFits(updated)) {
+        setError(textFitMessage);
+        return;
+      }
+      if (!fits(g, updated)) {
+        setError('Stay inside the page and clear of links, annotations and fields.');
+        return;
+      }
+      setError('');
+      setNotice('');
+      setLastSavedDoc(null);
+      dispatch({ adjustment: { ...scene, pages: scene.pages.map(p => p.page === page ? nextPage : p) } });
+      return;
+    }
+    const committed = commitPageScene(nextPage, page, resolveDraft);
     if (committed && resolveDraft) cancelDraft();
   }
 
@@ -1192,7 +1271,7 @@ function Workspace({ session, close, onPreviewFailure }: EntryProps & { session:
   function step(action: 'undo' | 'redo') {
     if (draft || busy) return;
     setLastSavedDoc(null);
-    const target = action === 'undo' ? state.past.at(-1) : state.future[0];
+    const target = action === 'undo' ? (adjustment ? committedScene : past.at(-1)) : future[0];
     if (!target) return;
     const diffPage = changedPageBetween(scene, target);
     const targetPage = diffPage ?? page;
@@ -1260,6 +1339,7 @@ function Workspace({ session, close, onPreviewFailure }: EntryProps & { session:
     plain: boolean,
   ): Promise<ExportedCopy | null> {
     if (current.current || !ready || draft) return null;
+    if (adjustment) dispatch('finish');
     if (!confirmCloseOpen && blocker.state !== 'blocked') {
       restoreSaveFocus.current = moreOpen ? 'more' : plain ? 'export' : 'save';
     }
@@ -1378,6 +1458,22 @@ function Workspace({ session, close, onPreviewFailure }: EntryProps & { session:
   const effectiveKbOffset = hasBottomSheet ? keyboardOffset : 0;
   const kbOpen = effectiveKbOffset > 0;
 
+  const pageSelect = (
+    <select
+      aria-label="Page"
+      className="ed-select"
+      value={page}
+      disabled={!!busy}
+      onChange={(e) => goToPage(+e.target.value)}
+    >
+      {pages.map((_, i) => (
+        <option value={i} key={i}>
+          {i + 1} / {pages.length}
+        </option>
+      ))}
+    </select>
+  );
+
   return (
     <ImageContext.Provider value={urls}>
     <section
@@ -1389,7 +1485,7 @@ function Workspace({ session, close, onPreviewFailure }: EntryProps & { session:
         // React portal events bubble from the leave dialog to this workspace.
         if (
           !e.currentTarget.contains(e.target as Node) ||
-          busy || moreOpen || actions || mobileSheet === 'pages' || confirmCloseOpen || blocker.state === 'blocked' ||
+          busy || moreOpen || shapesOpen || actions || mobileSheet === 'pages' || confirmCloseOpen || blocker.state === 'blocked' ||
           e.nativeEvent.isComposing ||
           e.target instanceof HTMLInputElement ||
           e.target instanceof HTMLTextAreaElement ||
@@ -1511,7 +1607,7 @@ function Workspace({ session, close, onPreviewFailure }: EntryProps & { session:
             className="ed-btn ed-icon-btn"
             aria-label="Undo"
             title="Undo (Ctrl+Z)"
-            disabled={!!busy || !!draft?.issue || !state.past.length}
+            disabled={!!busy || !!draft?.issue || (!adjustment && !past.length)}
             onClick={() => step('undo')}
           >
             <Undo2 size={17} aria-hidden="true" />
@@ -1521,16 +1617,12 @@ function Workspace({ session, close, onPreviewFailure }: EntryProps & { session:
             className="ed-btn ed-icon-btn"
             aria-label="Redo"
             title="Redo (Ctrl+Shift+Z)"
-            disabled={!!busy || !!draft?.issue || !state.future.length}
+            disabled={!!busy || !!draft?.issue || !!adjustment || !future.length}
             onClick={() => step('redo')}
           >
             <Redo2 size={17} aria-hidden="true" />
           </button>
 
-          <button type="button" className="ed-btn ed-icon-btn ed-image-button" aria-label="Insert image" title="Insert image"
-            disabled={!!busy || !!draft || !ready || objects.length >= MAX_OBJECTS_PER_PAGE} onClick={() => setMedia({signature:false})}>
-            <ImagePlus size={17} />
-          </button>
           {busy ? (
             <div className="ed-busy-group">
               <span className="ed-busy-text" role="status">
@@ -1588,19 +1680,12 @@ function Workspace({ session, close, onPreviewFailure }: EntryProps & { session:
                     <div className="ed-more-filename" role="presentation" title={file.name}>
                       <bdi>{file.name}</bdi>
                     </div>
-                    {[false,true].map(signature => <button type="button" role="menuitem" key={String(signature)}
-                      disabled={!!draft || !ready || objects.length >= MAX_OBJECTS_PER_PAGE}
-                      onClick={() => { setMoreOpen(false); setMedia({signature}); }}>
-                      {signature ? <Signature size={16}/> : <ImagePlus size={16}/>}
-                      {signature ? 'Insert visual signature' : 'Insert image'}
-                    </button>)}
-                    {insertTools.slice(2).map(([kind, label, Icon]) => (
-                      <button key={kind} type="button" className="ed-shape-option" role="menuitem"
-                        disabled={!ready || !!draft || objects.length >= MAX_OBJECTS_PER_PAGE}
-                        onClick={() => { setMoreOpen(false); addObject(kind); }}>
-                        <Icon size={16} /> Add {label.toLowerCase()}
-                      </button>
-                    ))}
+                    <button type="button" role="menuitemcheckbox" className="ed-multi-option"
+                      aria-checked={multiSelectMode}
+                      onClick={() => { setMultiSelectMode(v => !v); setMoreOpen(false); }}>
+                      <SquareDashedMousePointer size={16} aria-hidden="true" />
+                      Multi-select: {multiSelectMode ? 'On' : 'Off'}
+                    </button>
                     <button
                       type="button"
                       role="menuitemcheckbox"
@@ -1718,17 +1803,56 @@ function Workspace({ session, close, onPreviewFailure }: EntryProps & { session:
             <span>Draw</span>
           </button>
           <span className="ed-tool-sep" aria-hidden="true" />
-          {insertTools.map(([kind, label, Icon]) => (
-            <button key={kind} type="button"
-              className={`ed-btn ed-insert ed-insert-${kind}`}
-              aria-label={`Add ${label.toLowerCase()}`}
-              title={`Add ${label.toLowerCase()}`}
-              disabled={!!busy || !ready || !!draft?.issue || objects.length >= MAX_OBJECTS_PER_PAGE}
-              onClick={() => addObject(kind)}>
-              <Icon size={16} aria-hidden="true" />
-              <span>{label}</span>
-            </button>
-          ))}
+          <button type="button" className="ed-btn ed-insert" aria-label="Add text" title="Add text"
+            disabled={!!busy || !ready || !!draft?.issue || objects.length >= MAX_OBJECTS_PER_PAGE}
+            onClick={() => addObject('text')}>
+            <Type size={16} aria-hidden="true" />
+            <span>Text</span>
+          </button>
+          <button type="button" className="ed-btn ed-insert ed-shapes" ref={shapeTrigger}
+            aria-haspopup="menu" aria-expanded={shapesOpen} aria-label="Shapes"
+            aria-description={`Selected shape: ${shapeLabel}`} title={`Shapes (${shapeLabel})`}
+            disabled={!!busy || !ready || !!draft?.issue || objects.length >= MAX_OBJECTS_PER_PAGE}
+            onClick={() => setShapesOpen(v => !v)}
+            onKeyDown={e => {
+              if (e.key === 'ArrowDown') {
+                e.preventDefault();
+                e.stopPropagation();
+                setShapesOpen(true);
+              }
+            }}>
+            <ShapeIcon size={16} aria-hidden="true" />
+            <span>Shapes</span>
+            <ChevronDown size={14} aria-hidden="true" />
+          </button>
+          {shapesOpen && (
+            <div ref={shapeMenu} className="ed-insert ed-more-menu ed-shapes-menu" role="menu" aria-label="Shapes">
+              {shapes.map(option => {
+                const [kind, label, Icon] = option;
+                return (
+                  <button key={kind} type="button" role="menuitemradio" tabIndex={-1}
+                    aria-checked={option === shape}
+                    onClick={() => { setShape(option); setShapesOpen(false); addObject(kind); }}>
+                    <Icon size={16} aria-hidden="true" />
+                    {label}
+                    {option === shape && <Check size={16} aria-hidden="true" />}
+                  </button>
+                );
+              })}
+            </div>
+          )}
+          <button type="button" className="ed-btn ed-insert" aria-label="Insert image" title="Insert image"
+            disabled={!!busy || !!draft || !ready || objects.length >= MAX_OBJECTS_PER_PAGE}
+            onClick={() => setMedia({ signature: false })}>
+            <ImagePlus size={16} aria-hidden="true" />
+            <span>Image</span>
+          </button>
+          <button type="button" className="ed-btn ed-insert" aria-label="Insert visual signature" title="Insert visual signature"
+            disabled={!!busy || !!draft || !ready || objects.length >= MAX_OBJECTS_PER_PAGE}
+            onClick={() => setMedia({ signature: true })}>
+            <Signature size={16} aria-hidden="true" />
+            <span>Signature</span>
+          </button>
           <span className="ed-tool-sep" aria-hidden="true" />
           <button
             type="button"
@@ -1754,7 +1878,7 @@ function Workspace({ session, close, onPreviewFailure }: EntryProps & { session:
           </button>
           <button
             type="button"
-            className="ed-btn ed-icon-btn ed-mobile-only"
+            className="ed-btn ed-icon-btn ed-mobile-only ed-multi"
             aria-label="Multi-select"
             aria-pressed={multiSelectMode}
             title="Tap multiple objects to select together"
@@ -1773,19 +1897,7 @@ function Workspace({ session, close, onPreviewFailure }: EntryProps & { session:
             >
               <ChevronLeft size={16} aria-hidden="true" />
             </button>
-            <select
-              aria-label="Page"
-              className="ed-select"
-              value={page}
-              disabled={!!busy}
-              onChange={(e) => goToPage(+e.target.value)}
-            >
-              {pages.map((_, i) => (
-                <option value={i} key={i}>
-                  {i + 1} / {pages.length}
-                </option>
-              ))}
-            </select>
+            {pageSelect}
             <button
               type="button"
               className="ed-btn ed-icon-btn"
@@ -1992,6 +2104,7 @@ function Workspace({ session, close, onPreviewFailure }: EntryProps & { session:
               onRotateSelection={rotateSelected}
               onPreview={setPreview}
               onCommitProps={commitProps}
+              onFinishAdjustment={finishAdjustment}
             />
           </aside>
         )}
@@ -2076,6 +2189,7 @@ function Workspace({ session, close, onPreviewFailure }: EntryProps & { session:
           <aside className="ed-mobile-drawer" aria-label="Page navigation">
             <div className="ed-panel-head">
               <span>Pages ({pages.length})</span>
+              {pageSelect}
               <button
                 type="button"
                 className="ed-panel-close"
@@ -2150,6 +2264,7 @@ function Workspace({ session, close, onPreviewFailure }: EntryProps & { session:
               onRotateSelection={rotateSelected}
               onPreview={setPreview}
               onCommitProps={commitProps}
+              onFinishAdjustment={finishAdjustment}
               textInputRef={inspectorTextRef}
             />
           </div>

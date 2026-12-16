@@ -1,6 +1,7 @@
 import type { PageScene, Scene } from '../core/editor/scene'
 
-export type History = { past: Scene[]; current: Scene; future: Scene[] }
+export type History = { past: Scene[]; current: Scene; future: Scene[]; adjustment?: Scene | null }
+type Action = Scene | 'undo' | 'redo' | 'finish' | { adjustment: Scene | null }
 
 function samePageScene(a: PageScene | undefined, b: PageScene | undefined): boolean {
   if (!a && !b) return true
@@ -20,7 +21,16 @@ export function changedPageBetween(prev: Scene, next: Scene): number | null {
   return null
 }
 
-export function history(state: History, action: Scene | 'undo' | 'redo'): History {
+export function history(state: History, action: Action): History {
+  // A focused inspector field replaces a single provisional revision. Keep
+  // both history stacks intact until the edit ends or another command runs.
+  if (typeof action === 'object' && 'adjustment' in action) {
+    return { ...state, adjustment: action.adjustment }
+  }
+  if (state.adjustment) {
+    state = { past: [...state.past.slice(-99), state.current], current: state.adjustment, future: [] }
+  }
+  if (action === 'finish') return state
   const { past, current, future } = state
   if (action === 'undo') {
     return past.length

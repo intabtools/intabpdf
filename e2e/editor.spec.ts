@@ -1,3 +1,4 @@
+import { addShape } from './editor-tools';
 import { execFileSync } from 'node:child_process'
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { readFile } from 'node:fs/promises'
@@ -15,8 +16,11 @@ async function start(page:Page){
   p.drawText('Preserve this text')
   await page.goto('/editor')
   await page.locator('.ed input[type=file]').setInputFiles({name:'fixture.pdf',mimeType:'application/pdf',buffer:Buffer.from(await d.save())})
-  await page.getByLabel('Page',{exact:true}).selectOption('1')
-  await page.getByRole('button',{name:'Add rectangle'}).first().click()
+  const selector = page.getByRole('combobox', { name: 'Page', exact: true })
+  await expect(page.getByRole('button', { name: 'Shapes', exact: true })).toBeEnabled()
+  if (!await selector.isVisible()) await page.getByRole('button', { name: 'Page thumbnails' }).click()
+  await selector.selectOption('1')
+  await addShape(page, 'Rectangle')
 }
 async function download(page:Page,plain=false){
   const event=page.waitForEvent('download')
@@ -25,7 +29,7 @@ async function download(page:Page,plain=false){
 }
 test('reopens saved rectangles, plain copy and final deletion in clean contexts',async({browser,page})=>{
   await start(page)
-  await page.getByRole('button',{name:'Add rectangle'}).first().click()
+  await addShape(page, 'Rectangle')
   await page.getByText('Position, size and rotation').click()
   await page.getByLabel('X (pt)').fill('140')
   await page.getByText('Apply').click()
@@ -49,7 +53,7 @@ test('reopens saved rectangles, plain copy and final deletion in clean contexts'
         const copy=await browser.newPage()
         await copy.goto('/editor')
         await copy.locator('.ed input[type=file]').setInputFiles(await download(p,true))
-        await expect(copy.getByRole('button',{name:'Add rectangle'}).first()).toBeEnabled()
+        await expect(copy.getByRole('button',{name:'Shapes'}).first()).toBeEnabled()
         await expect(copy.locator('.ed-layer-item[aria-pressed]')).toHaveCount(0)
         await copy.close()
       }
@@ -135,7 +139,7 @@ test('blank touch scrolls the zoomed page without moving a rectangle',async({bro
  try{
   await start(page)
   await page.getByLabel('Zoom',{exact:true}).selectOption('2')
-  await expect(page.getByRole('button',{name:'Add rectangle'}).first()).toBeEnabled()
+  await expect(page.getByRole('button',{name:'Shapes'}).first()).toBeEnabled()
   const viewport=page.locator('.ed-viewport')
   const box=(await viewport.boundingBox())!
   const cdp=await page.context().newCDPSession(page)
@@ -170,10 +174,10 @@ test('tap without drag keeps history clean, and file-read failures name the file
  await expect(page.getByText('unreadable-sample.pdf')).toBeVisible()
  await page.evaluate(()=>{(window as Window & {__restoreRead?:()=>void}).__restoreRead?.()})
  await page.getByRole('button',{name:'Try again'}).click()
- await expect(page.getByRole('button',{name:'Add rectangle'}).first()).toBeEnabled()
+ await expect(page.getByRole('button',{name:'Shapes'}).first()).toBeEnabled()
 
  // F4: tap on rectangle without movement does not push undo or mark dirty
- await page.getByRole('button',{name:'Add rectangle'}).first().click()
+ await addShape(page, 'Rectangle')
  const event=page.waitForEvent('download')
  await page.getByRole('button',{name:'Save PDF'}).click()
  const saved=await readFile(await (await event).path())
@@ -215,7 +219,7 @@ test('Phase 2A workspace: panels, thumbnails, pan mode and mobile sheets',async(
  const mob=await browser.newPage({viewport:{width:390,height:844},hasTouch:true,isMobile:true})
  try{
   await start(mob)
-  await mob.getByRole('button',{name:'Add rectangle'}).first().click()
+  await addShape(mob, 'Rectangle')
   await mob.getByRole('button',{name:'Multi-select'}).click()
   await expect(mob.locator('[data-handle]')).toHaveCount(0)
   await mob.getByRole('button',{name:'More actions'}).click()
@@ -263,7 +267,7 @@ test('Phase 2A refinements: contextual hints, filename access, sheet visibility 
   d.addPage([460,620])
   await mob.goto('/editor')
   await mob.locator('.ed input[type=file]').setInputFiles({name:'very-long-quarterly-financial-statement-2026-final.pdf',mimeType:'application/pdf',buffer:Buffer.from(await d.save())})
-  await mob.getByRole('button',{name:'Add rectangle'}).first().click()
+  await addShape(mob, 'Rectangle')
   // 3. Full filename accessible via title button popover
   await mob.getByRole('button',{name:/Document filename:/}).click()
   await expect(mob.locator('.ed-filename-popover')).toContainText('very-long-quarterly-financial-statement-2026-final.pdf')
@@ -356,7 +360,7 @@ test('Phase 2B transforms: resize, rotate, appearance, duplicate and persistence
    await plainPage.goto('/editor')
    await plainPage.locator('.ed input[type=file]').setInputFiles(plain)
    await expect(plainPage.locator('.ed-layer-item[aria-pressed]')).toHaveCount(0)
-   await expect(plainPage.getByRole('button',{name:'Add rectangle'}).first()).toBeEnabled()
+   await expect(plainPage.getByRole('button',{name:'Shapes'}).first()).toBeEnabled()
   }finally{await plainPage.close()}
  }finally{await reopened.close()}
 })
@@ -364,8 +368,8 @@ test('Phase 2B transforms: resize, rotate, appearance, duplicate and persistence
 test('Phase 2C multi-page, multi-select, group, layer order, align, snap and clipboard',async({browser,page})=>{
  await start(page)
  // Add 2 more rectangles on page 1 -> 3 total
- await page.getByRole('button',{name:'Add rectangle'}).first().click()
- await page.getByRole('button',{name:'Add rectangle'}).first().click()
+ await addShape(page, 'Rectangle')
+ await addShape(page, 'Rectangle')
  await expect(page.locator('.ed-layer-item[aria-pressed]')).toHaveCount(3)
 
  // Select first & third via Shift-click in Layers, then Group, then Rotate +15° -> Ungroup
@@ -457,7 +461,7 @@ test('Phase 3 UI workflows: Editor -> Merge -> Rotate -> Compress (preserve & st
 
   await page.goto('/editor')
   await page.locator('.ed input[type=file]').setInputFiles({name:'base.pdf',mimeType:'application/pdf',buffer:Buffer.from(await doc.save())})
-  await page.getByRole('button',{name:'Add rectangle'}).first().click()
+  await addShape(page, 'Rectangle')
   await page.getByLabel('Opacity (%)').fill('60')
   await page.getByText('Position, size and rotation').click()
   await page.getByRole('button',{name:'Rotate +15 degrees'}).click()
@@ -516,7 +520,7 @@ test('Phase 3 UI workflows: Editor -> Merge -> Rotate -> Compress (preserve & st
   await page.goto('/editor')
   await page.locator('.ed input[type=file]').setInputFiles(compressedStrip)
   await expect(page.locator('.ed-layer-item[aria-pressed]')).toHaveCount(0)
-  await expect(page.getByRole('button',{name:'Add rectangle'}).first()).toBeEnabled()
+  await expect(page.getByRole('button',{name:'Shapes'}).first()).toBeEnabled()
 })
 
 test('Phase 4A text box workflow: inline + inspector editing, WinAnsi guard, styling, save, reopen and searchable plain export',async({browser,page})=>{
@@ -612,9 +616,9 @@ test('Phase 4A vector shapes, freehand draw, endpoint handles, grouping and cros
   await page.locator('.ed input[type=file]').setInputFiles({name:'shapes-fixture.pdf',mimeType:'application/pdf',buffer:Buffer.from(await doc.save())})
 
   // Add ellipse, line and arrow via UI buttons
-  await page.getByRole('button',{name:'Add ellipse'}).first().click()
-  await page.getByRole('button',{name:'Add line'}).first().click()
-  await page.getByRole('button',{name:'Add arrow'}).first().click()
+  await addShape(page, 'Ellipse')
+  await addShape(page, 'Line')
+  await addShape(page, 'Arrow')
   await expect(page.locator('.ed-layer-item[aria-pressed]')).toHaveCount(3)
 
   // Customize arrow start head and drag endpoint handle on canvas
@@ -726,7 +730,7 @@ test('preserves live canvas frames on zoom/resize, retains Rotate +15 focus, and
   await page.waitForTimeout(250)
   expect(await page.evaluate(()=>(window as unknown as {__liveCanvasClears:number}).__liveCanvasClears)).toBe(0)
 
-  await page.getByRole('button',{name:'Add rectangle'}).first().click()
+  await addShape(page, 'Rectangle')
   await page.getByText('Position, size and rotation').click()
   const rotBtn=page.getByRole('button',{name:'Rotate +15 degrees'})
   await rotBtn.focus()
@@ -777,7 +781,7 @@ test('lazy-loads Editor from Viewer, supports non-destructive view rotation, sta
   expect(requestedUrls.some(u=>u.includes('/src/editor/EditorPage'))).toBe(true)
 
   // Make an unsaved edit, test Back to viewer -> Cancel -> Back to viewer -> Discard changes
-  await page.getByRole('button',{name:'Add rectangle'}).first().click()
+  await addShape(page, 'Rectangle')
   await page.getByRole('button',{name:'Back to viewer'}).click()
   await expect(page.getByRole('dialog')).toBeVisible()
   await page.getByRole('button',{name:'Cancel'}).click()
@@ -824,7 +828,7 @@ test('protects unsaved editor changes against simulated Electron OS file-open ev
 
   await page.goto('/editor')
   await page.locator('.ed input[type=file]').setInputFiles({name:'doc-a.pdf',mimeType:'application/pdf',buffer:Buffer.from(await docA.save())})
-  await page.getByRole('button',{name:'Add rectangle'}).first().click()
+  await addShape(page, 'Rectangle')
 
   // Simulate OS second-instance file open while dirty -> Cancel preserves Editor edits
   await page.evaluate((arr)=>{

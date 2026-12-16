@@ -753,7 +753,12 @@ export default function PageSurface({
 
   const handleSize = 10 / scale;
   const hitRadius = 14 / scale;
-  const rotateOffset = 24 / scale;
+  // Enlarge image targets on touch screens without covering the center of small stamps.
+  const touchImage = singleSelectedObj?.type === 'image' && window.matchMedia('(pointer: coarse)').matches;
+  const resizeRadius = touchImage
+    ? Math.min(22 / scale, Math.max(11 / scale, Math.min(singleSelectedObj.width, singleSelectedObj.height) / 4))
+    : 11 / scale;
+  const rotateOffset = touchImage ? resizeRadius + hitRadius + 4 / scale : 24 / scale;
   const rotateKnobRadius = 5.5 / scale;
   const hitStrokeWidth = 14 / scale;
 
@@ -1191,7 +1196,7 @@ export default function PageSurface({
                         style={{ cursor }}
                         onPointerDown={(e) => startResizeDrag(h.id, e)}
                       >
-                        <circle cx={hitCx} cy={hitCy} r={11 / scale} fill="transparent" />
+                        <circle cx={hitCx} cy={hitCy} r={resizeRadius} fill="transparent" />
                         <rect
                           x={cx - handleSize / 2}
                           y={cy - handleSize / 2}

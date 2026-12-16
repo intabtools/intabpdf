@@ -1,5 +1,5 @@
 import liberationLicense from '../core/editor/fonts/OFL.txt?raw';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import {
   AlignCenter,
   AlignCenterHorizontal,
@@ -38,7 +38,7 @@ import {
   type DistributeAxis,
   type LayerOrderOp,
 } from '../core/editor/actions';
-import { MAX_STROKE_WIDTH, MIN_OBJECT_SIZE, normalizeAngle, snapAngle } from '../core/editor/geometry';
+import { MAX_STROKE_WIDTH, MIN_OBJECT_SIZE, snapAngle } from '../core/editor/geometry';
 import {
   colors,
   fits,
@@ -106,6 +106,59 @@ export interface ObjectPropsPatch {
   lineHeight?: number;
   headStart?: boolean;
   headEnd?: boolean;
+}
+
+type NumericProperty = 'x' | 'y' | 'width' | 'height' | 'rotation' | 'strokeWidth' | 'fontSize' | 'letterSpacing' | 'lineHeight';
+type FinishAdjustment = (cancel?: boolean, issue?: string) => void;
+
+interface InspectorNumberProps {
+  name: NumericProperty;
+  amount: number;
+  min?: number;
+  max?: number;
+  step?: number;
+  disabled: boolean;
+  'aria-label'?: string;
+  onEdit: (value: number) => void;
+  onFinish: FinishAdjustment;
+}
+
+// Keep native editing (including a partial decimal, minus sign or empty field)
+// separate from the last valid scene. Never rewrite the focused input.
+function InspectorNumber({ amount, onEdit, onFinish, step, ...props }: InspectorNumberProps) {
+  const ref = useRef<HTMLInputElement>(null);
+  const cancelling = useRef(false);
+  useLayoutEffect(() => {
+    const input = ref.current;
+    if (input && document.activeElement !== input) input.value = fmt(amount);
+  }, [amount]);
+
+  return (
+    <input {...props} ref={ref} type="number" inputMode="decimal" step={step ?? 'any'} required
+      defaultValue={fmt(amount)}
+      onFocus={() => onFinish()}
+      onChange={e => {
+        const { valueAsNumber, validity } = e.currentTarget;
+        // Step controls arrow increments. Typed fractional points are valid.
+        if (Number.isFinite(valueAsNumber) && !validity.rangeUnderflow && !validity.rangeOverflow) {
+          onEdit(valueAsNumber);
+        }
+      }}
+      onKeyDown={e => {
+        if (e.nativeEvent.isComposing || (e.key !== 'Enter' && e.key !== 'Escape')) return;
+        e.preventDefault();
+        cancelling.current = e.key === 'Escape';
+        e.currentTarget.blur();
+      }}
+      onBlur={e => {
+        const input = e.currentTarget;
+        const invalid = !Number.isFinite(input.valueAsNumber) || input.validity.rangeUnderflow || input.validity.rangeOverflow;
+        onFinish(cancelling.current, !cancelling.current && invalid ? input.validationMessage : '');
+        cancelling.current = false;
+        input.value = fmt(amount);
+      }}
+    />
+  );
 }
 
 export interface DrawStyle {
@@ -186,7 +239,8 @@ interface EditorInspectorProps {
   onDistribute: (axis: DistributeAxis) => void;
   onRotateSelection: (deltaDeg: number) => void;
   onPreview: (next: SceneObject | null) => void;
-  onCommitProps: (id: string, patch: ObjectPropsPatch) => void;
+  onCommitProps: (id: string, patch: ObjectPropsPatch, adjusting?: boolean) => void;
+  onFinishAdjustment: FinishAdjustment;
   draft: { id: string; value: string; issue: string } | null;
   onDraft: (id: string, value: string, composing: boolean, commit?: boolean) => void;
   onCancelDraft: () => void;
@@ -219,6 +273,7 @@ export default function EditorInspector({
   onRotateSelection,
   onPreview,
   onCommitProps,
+  onFinishAdjustment,
   draft, onDraft, onCancelDraft, textInputRef,
 }: EditorInspectorProps) {
   const showProperties = section === 'all' || section === 'properties';
@@ -228,9 +283,6 @@ export default function EditorInspector({
       ? window.matchMedia('(hover: hover) and (pointer: fine)').matches
       : true,
   );
-  const [opacityDraft, setOpacityDraft] = useState<number | null>(null);
-  const scrubbingOpacity = useRef(false);
-  const transformFormRef = useRef<HTMLFormElement>(null);
   const textComposing = useRef(false);
 
   useEffect(() => {
@@ -253,24 +305,19 @@ export default function EditorInspector({
   );
   const singleItem = selectedMembers.length === 1 ? selectedMembers[0] : undefined;
 
-  useEffect(() => {
-    const form = transformFormRef.current;
-    if (!form || !singleItem) return;
-    const fields: Record<string, string> = {
-      x: fmt(singleItem.x),
-      y: fmt(singleItem.y),
-      width: fmt(singleItem.width),
-      height: fmt(singleItem.height),
-      rotation: fmt(singleItem.rotation),
-      strokeWidth: fmt('strokeWidth' in singleItem ? singleItem.strokeWidth : 0),
+  function numeric(name: NumericProperty, amount: number) {
+    return {
+      name, amount, disabled: !ready || !!draft?.issue,
+      onFinish: onFinishAdjustment,
+      onEdit: (value: number) => {
+        if (!singleItem) return;
+        const patch: ObjectPropsPatch = { [name]: value };
+        if (name === 'width' || name === 'height') patch.changedAxis = name;
+        onCommitProps(singleItem.id, patch, true);
+      },
     };
-    for (const [name, value] of Object.entries(fields)) {
-      const input = form.elements.namedItem(name);
-      if (input instanceof HTMLInputElement && document.activeElement !== input) {
-        input.value = value;
-      }
-    }
-  }, [singleItem]);
+  }
+
   const textDraft = singleItem?.type === 'text'
     ? draft?.id === singleItem.id ? draft.value : singleItem.text
     : '';
@@ -281,7 +328,7 @@ export default function EditorInspector({
   const canReorder = selectedUnits.length >= 1 && allUnits.length >= 2;
 
   const displayedOpacity =
-    opacityDraft !== null ? opacityDraft : singleItem ? Math.round(singleItem.opacity * 100) : 100;
+    singleItem ? Math.round(singleItem.opacity * 100) : 100;
 
   const normalizedTextDraft = singleItem?.type === 'text' ? normalizeTextContent(textDraft) : '';
   const unsupportedChars =
@@ -314,7 +361,7 @@ export default function EditorInspector({
           {singleItem ? (
             <>
               {singleItem.type === 'text' && (
-                <div className="ed-text-block">
+                <div className="ed-text-block" key={`text-${singleItem.id}`}>
                   <label className="ed-field">
                     <span>Text content</span>
                     <textarea
@@ -413,22 +460,8 @@ export default function EditorInspector({
                     </label>
                     <label className="ed-field">
                       <span>Size (pt)</span>
-                      <input
-                        aria-label="Font size (pt)"
-                        type="number"
-                        min={MIN_FONT_SIZE}
-                        max={MAX_FONT_SIZE}
-                        step={1}
-                        disabled={!ready}
-                        defaultValue={fmt(singleItem.fontSize)}
-                        key={`fs-${singleItem.id}-${singleItem.fontSize}`}
-                        onBlur={(e) => {
-                          const val = Number(e.currentTarget.value);
-                          if (Number.isFinite(val) && Math.abs(val - singleItem.fontSize) > 1e-6) {
-                            onCommitProps(singleItem.id, { fontSize: val });
-                          }
-                        }}
-                      />
+                      <InspectorNumber {...numeric('fontSize', singleItem.fontSize)}
+                        aria-label="Font size (pt)" min={MIN_FONT_SIZE} max={MAX_FONT_SIZE} step={1} />
                     </label>
                   </div>
 
@@ -558,100 +591,42 @@ export default function EditorInspector({
 
                   <label className="ed-inline-num">
                     <span>Character spacing (pt)</span>
-                    <input aria-label="Character spacing (pt)" type="number" min={0} max={12} step={0.25}
-                      disabled={!ready} key={`tracking-${singleItem.id}-${singleItem.letterSpacing}`}
-                      defaultValue={singleItem.letterSpacing ?? 0}
-                      onBlur={e => {
-                        const value = Math.max(0, Math.min(12, Number(e.currentTarget.value)));
-                        e.currentTarget.value = String(value);
-                        if (value !== (singleItem.letterSpacing ?? 0)) onCommitProps(singleItem.id, { letterSpacing: value });
-                      }} />
+                    <InspectorNumber {...numeric('letterSpacing', singleItem.letterSpacing ?? 0)}
+                      aria-label="Character spacing (pt)" min={0} max={12} step={0.25} />
                   </label>
                   <label className="ed-inline-num">
                     <span>Line spacing</span>
-                    <input
-                      aria-label="Line spacing"
-                      type="number"
-                      min={MIN_LINE_HEIGHT}
-                      max={MAX_LINE_HEIGHT}
-                      step={0.05}
-                      disabled={!ready}
-                      defaultValue={fmt(singleItem.lineHeight)}
-                      key={`lh-${singleItem.id}-${singleItem.lineHeight}`}
-                      onBlur={(e) => {
-                        const val = Number(e.currentTarget.value);
-                        if (Number.isFinite(val) && Math.abs(val - singleItem.lineHeight) > 1e-6) {
-                          onCommitProps(singleItem.id, { lineHeight: val });
-                        }
-                      }}
-                    />
+                    <InspectorNumber {...numeric('lineHeight', singleItem.lineHeight)}
+                      aria-label="Line spacing" min={MIN_LINE_HEIGHT} max={MAX_LINE_HEIGHT} step={0.05} />
                   </label>
                 </div>
               )}
 
-              <form
-                ref={transformFormRef}
-                className="ed-transform-form"
-                key={singleItem.id}
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  const data = new FormData(e.currentTarget);
-                  const nextX = Number(data.get('x'));
-                  const nextY = Number(data.get('y'));
-                  const nextW = Number(data.get('width'));
-                  const nextH = data.has('height') ? Number(data.get('height')) : singleItem.height;
-                  const nextRot = Number(data.get('rotation'));
-                  const nextSw = data.has('strokeWidth')
-                    ? Number(data.get('strokeWidth'))
-                    : 'strokeWidth' in singleItem
-                      ? singleItem.strokeWidth
-                      : 0;
-
-                  const patch: ObjectPropsPatch = {};
-                  if (Number.isFinite(nextX) && Math.abs(nextX - Number(fmt(singleItem.x))) > 1e-6) {
-                    patch.x = nextX;
-                  }
-                  if (Number.isFinite(nextY) && Math.abs(nextY - Number(fmt(singleItem.y))) > 1e-6) {
-                    patch.y = nextY;
-                  }
-                  const wChanged =
-                    Number.isFinite(nextW) &&
-                    Math.abs(nextW - Number(fmt(singleItem.width))) > 1e-6;
-                  const hChanged =
-                    data.has('height') &&
-                    Number.isFinite(nextH) &&
-                    Math.abs(nextH - Number(fmt(singleItem.height))) > 1e-6;
-                  if (wChanged || hChanged) {
-                    patch.width = nextW;
-                    patch.height = nextH;
-                    patch.changedAxis = wChanged ? 'width' : 'height';
-                  }
-                  if (
-                    Number.isFinite(nextRot) &&
-                    Math.abs(normalizeAngle(nextRot) - Number(fmt(singleItem.rotation))) > 1e-6
-                  ) {
-                    patch.rotation = normalizeAngle(nextRot);
-                  }
-                  if (
-                    'strokeWidth' in singleItem &&
-                    (singleItem.type === 'line' ||
-                      singleItem.type === 'arrow' ||
-                      singleItem.type === 'freehand' ||
-                      singleItem.strokeEnabled) &&
-                    Number.isFinite(nextSw) &&
-                    Math.abs(nextSw - Number(fmt(singleItem.strokeWidth))) > 1e-6
-                  ) {
-                    patch.strokeWidth = nextSw;
-                  }
-                  if (draft) return;
-                  if (Object.keys(patch).length > 0) {
-                    onCommitProps(singleItem.id, patch);
-                  }
-                }}
-              >
+              <form className="ed-transform-form" key={singleItem.id} noValidate
+                onSubmit={e => { e.preventDefault(); onFinishAdjustment(); }}>
                 <div className="ed-appearance-block">
-                  {singleItem.type === 'image' && <button className="ed-btn" type="button"
-                    onClick={() => onReplace(singleItem.id)}>Replace {singleItem.signature ? 'signature' : 'image'}</button>}
+                  {singleItem.type === 'image' && (
+                    <>
+                      <div className="ed-grid-2">
+                        {(['width', 'height'] as const).map(axis => (
+                          <label className="ed-field" key={axis}>
+                            <span>{axis === 'width' ? 'Width' : 'Height'} (pt)</span>
+                            <InspectorNumber {...numeric(axis, singleItem[axis])}
+                              min={MIN_OBJECT_SIZE} max={geometry && Math.hypot(geometry.width, geometry.height)} />
+                          </label>
+                        ))}
+                      </div>
+                      <button type="button" className="ed-btn" aria-label="Lock aspect ratio"
+                        aria-pressed={singleItem.aspectLocked} disabled={!ready}
+                        onClick={() => onCommitProps(singleItem.id, { aspectLocked: !singleItem.aspectLocked })}>
+                        {singleItem.aspectLocked ? <Link2 size={16} aria-hidden="true" /> : <Unlink2 size={16} aria-hidden="true" />}
+                        Aspect ratio {singleItem.aspectLocked ? 'locked' : 'unlocked'}
+                      </button>
+                      <button className="ed-btn" type="button" onClick={() => onReplace(singleItem.id)}>
+                        Replace {singleItem.signature ? 'signature' : 'image'}
+                      </button>
+                    </>
+                  )}
                   {(singleItem.type === 'rect' || singleItem.type === 'ellipse') && (
                     <>
                       <div className="ed-appear-row">
@@ -725,26 +700,9 @@ export default function EditorInspector({
                           />
                           <label className="ed-inline-num">
                             <span>Width</span>
-                            <input
-                              name="strokeWidth"
-                              aria-label="Stroke width (pt)"
-                              type="number"
-                              min={0.5}
-                              max={MAX_STROKE_WIDTH}
-                              step={0.5}
-                              disabled={!ready || !singleItem.strokeEnabled}
-                              defaultValue={fmt(singleItem.strokeWidth)}
-                              onBlur={(e) => {
-                                const val = Number(e.currentTarget.value);
-                                if (
-                                  singleItem.strokeEnabled &&
-                                  Number.isFinite(val) &&
-                                  Math.abs(val - singleItem.strokeWidth) > 1e-6
-                                ) {
-                                  onCommitProps(singleItem.id, { strokeWidth: val });
-                                }
-                              }}
-                            />
+                            <InspectorNumber {...numeric('strokeWidth', singleItem.strokeWidth)}
+                              aria-label="Stroke width (pt)" min={0.5} max={MAX_STROKE_WIDTH} step={0.5}
+                              disabled={!ready || !!draft?.issue || !singleItem.strokeEnabled} />
                           </label>
                         </div>
                       </div>
@@ -781,25 +739,8 @@ export default function EditorInspector({
                           />
                           <label className="ed-inline-num">
                             <span>Width</span>
-                            <input
-                              name="strokeWidth"
-                              aria-label="Stroke width (pt)"
-                              type="number"
-                              min={0.5}
-                              max={MAX_STROKE_WIDTH}
-                              step={0.5}
-                              disabled={!ready}
-                              defaultValue={fmt(singleItem.strokeWidth)}
-                              onBlur={(e) => {
-                                const val = Number(e.currentTarget.value);
-                                if (
-                                  Number.isFinite(val) &&
-                                  Math.abs(val - singleItem.strokeWidth) > 1e-6
-                                ) {
-                                  onCommitProps(singleItem.id, { strokeWidth: val });
-                                }
-                              }}
-                            />
+                            <InspectorNumber {...numeric('strokeWidth', singleItem.strokeWidth)}
+                              aria-label="Stroke width (pt)" min={0.5} max={MAX_STROKE_WIDTH} step={0.5} />
                           </label>
                         </div>
                       </div>
@@ -842,45 +783,18 @@ export default function EditorInspector({
                       max={100}
                       step={5}
                       value={displayedOpacity}
-                      disabled={!ready}
-                      onPointerDown={() => {
-                        scrubbingOpacity.current = true;
-                      }}
-                      onChange={(e) => {
-                        const pct = Number(e.currentTarget.value);
-                        const nextOpacity = normalizeOpacity(pct / 100);
-                        if (scrubbingOpacity.current) {
-                          setOpacityDraft(pct);
-                          onPreview({ ...singleItem, opacity: nextOpacity });
-                        } else {
-                          setOpacityDraft(null);
-                          onPreview(null);
-                          onCommitProps(singleItem.id, { opacity: nextOpacity });
-                        }
-                      }}
-                      onPointerUp={() => {
-                        if (!scrubbingOpacity.current) return;
-                        scrubbingOpacity.current = false;
-                        if (opacityDraft !== null) {
-                          const nextOpacity = normalizeOpacity(opacityDraft / 100);
-                          setOpacityDraft(null);
-                          onPreview(null);
-                          onCommitProps(singleItem.id, { opacity: nextOpacity });
-                        }
-                      }}
-                      onPointerCancel={() => {
-                        scrubbingOpacity.current = false;
-                        setOpacityDraft(null);
-                        onPreview(null);
-                      }}
-                      onBlur={() => {
-                        if (!scrubbingOpacity.current) return;
-                        scrubbingOpacity.current = false;
-                        if (opacityDraft !== null) {
-                          const nextOpacity = normalizeOpacity(opacityDraft / 100);
-                          setOpacityDraft(null);
-                          onPreview(null);
-                          onCommitProps(singleItem.id, { opacity: nextOpacity });
+                      disabled={!ready || !!draft?.issue}
+                      onFocus={() => onFinishAdjustment()}
+                      onChange={e => onCommitProps(singleItem.id, {
+                        opacity: normalizeOpacity(e.currentTarget.valueAsNumber / 100),
+                      }, true)}
+                      onPointerUp={() => onFinishAdjustment()}
+                      onPointerCancel={() => onFinishAdjustment(true)}
+                      onBlur={() => onFinishAdjustment()}
+                      onKeyDown={e => {
+                        if (e.key === 'Escape') {
+                          e.preventDefault();
+                          onFinishAdjustment(true);
                         }
                       }}
                     />
@@ -888,55 +802,29 @@ export default function EditorInspector({
                   </label>
                 </div>
                 <details className="ed-transform">
-                  <summary>Position, size and rotation</summary>
+                  <summary>{singleItem.type === 'image' ? 'Position and rotation' : 'Position, size and rotation'}</summary>
                   <div className="ed-transform-fields">
                     <div className="ed-grid-2">
                       <label className="ed-field">
                         <span>X (pt)</span>
-                        <input
-                          name="x"
-                          required
-                          type="number"
-                          step="any"
-                          defaultValue={fmt(singleItem.x)}
-                        />
+                        <InspectorNumber {...numeric('x', singleItem.x)} />
                       </label>
                       <label className="ed-field">
                         <span>Y (pt)</span>
-                        <input
-                          name="y"
-                          required
-                          type="number"
-                          step="any"
-                          defaultValue={fmt(singleItem.y)}
-                        />
+                        <InspectorNumber {...numeric('y', singleItem.y)} />
                       </label>
                     </div>
 
-                    {singleItem.type === 'line' || singleItem.type === 'arrow' ? (
+                    {singleItem.type === 'image' ? null : singleItem.type === 'line' || singleItem.type === 'arrow' ? (
                       <label className="ed-field">
                         <span>Length (pt)</span>
-                        <input
-                          name="width"
-                          required
-                          type="number"
-                          step="any"
-                          min={MIN_OBJECT_SIZE}
-                          defaultValue={fmt(singleItem.width)}
-                        />
+                        <InspectorNumber {...numeric('width', singleItem.width)} min={MIN_OBJECT_SIZE} />
                       </label>
                     ) : (
                       <div className="ed-size-row">
                         <label className="ed-field">
                           <span>W (pt)</span>
-                          <input
-                            name="width"
-                            required
-                            type="number"
-                            step="any"
-                            min={MIN_OBJECT_SIZE}
-                            defaultValue={fmt(singleItem.width)}
-                          />
+                          <InspectorNumber {...numeric('width', singleItem.width)} min={MIN_OBJECT_SIZE} />
                         </label>
                         {'aspectLocked' in singleItem && (
                           <button
@@ -959,18 +847,10 @@ export default function EditorInspector({
                         )}
                         <label className="ed-field">
                           <span>H (pt)</span>
-                          <input
-                            name="height"
-                            required
-                            type="number"
-                            step="any"
-                            min={
-                              singleItem.type === 'text'
-                                ? minTextBoxHeight(singleItem.fontSize, singleItem.lineHeight)
-                                : MIN_OBJECT_SIZE
-                            }
-                            defaultValue={fmt(singleItem.height)}
-                          />
+                          <InspectorNumber {...numeric('height', singleItem.height)}
+                            min={singleItem.type === 'text'
+                              ? minTextBoxHeight(singleItem.fontSize, singleItem.lineHeight)
+                              : MIN_OBJECT_SIZE} />
                         </label>
                       </div>
                     )}
@@ -978,15 +858,7 @@ export default function EditorInspector({
                     <div className="ed-rot-row">
                       <label className="ed-field">
                         <span>Rotation (°)</span>
-                        <input
-                          name="rotation"
-                          required
-                          type="number"
-                          step="any"
-                          min={-180}
-                          max={360}
-                          defaultValue={fmt(singleItem.rotation)}
-                        />
+                        <InspectorNumber {...numeric('rotation', singleItem.rotation)} min={-180} max={360} />
                       </label>
                       <button
                         type="button"
