@@ -294,12 +294,12 @@ describe('Viewer Controls & Navigation Logic', () => {
   });
 
   describe('Preservation of Working Web Flow', () => {
-    it('keeps embedded viewer route disabled on web and redirects to home', () => {
-      expect(isScreenEnabled('viewer', 'web')).toBe(false);
+    it('exposes embedded web Viewer only during development', () => {
+      expect(isScreenEnabled('viewer', 'web')).toBe(import.meta.env.DEV);
       expect(isScreenEnabled('viewer', 'electron')).toBe(true);
       expect(isScreenEnabled('viewer', 'android')).toBe(true);
 
-      expect(resolveDestination('/viewer', 'web')).toBe('/');
+      expect(resolveDestination('/viewer', 'web')).toBe(import.meta.env.DEV ? '/viewer' : '/');
       expect(resolveDestination('/viewer', 'electron')).toBe('/viewer');
       expect(resolveDestination('/viewer', 'android')).toBe('/viewer');
     });

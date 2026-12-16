@@ -14,8 +14,14 @@ export function loadFace(face: LiberationFace) {
   let pending = loaded.get(face)
   if (!pending) {
     const url = files[face]
-    const bytes = Uint8Array.from(atob(url.slice(url.indexOf(',') + 1)), (ch) => ch.charCodeAt(0))
-    pending = verifyFace(face, bytes).then(() => bytes)
+    // Decode directly into a bounded buffer without an intermediate array of characters.
+    const binary = atob(url.slice(url.indexOf(',') + 1))
+    const bytes = new Uint8Array(binary.length)
+    for (let i = 0; i < bytes.length; i++) bytes[i] = binary.charCodeAt(i)
+    pending = verifyFace(face, bytes).then(() => bytes).catch(error => {
+      loaded.delete(face)
+      throw error
+    })
     loaded.set(face, pending)
   }
   return pending

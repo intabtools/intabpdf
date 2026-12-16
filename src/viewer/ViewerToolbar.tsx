@@ -297,11 +297,11 @@ export default function ViewerToolbar({
               type="button"
               className="ib sm vtb-edit-btn"
               onClick={onEditPdf}
-              aria-label="Edit PDF"
-              title="Open current PDF in Editor"
+              aria-label="Open in Editor"
+              title="Open in Editor"
             >
               <PenLine size={15} strokeWidth={1.9} />
-              <span className="vtb-edit-label">Edit PDF</span>
+              <span className="vtb-edit-label">Open in Editor</span>
             </button>
           )}
 
@@ -469,7 +469,7 @@ export default function ViewerToolbar({
                   }}
                 >
                   <PenLine size={15} />
-                  <span>Edit PDF</span>
+                  <span>Open in Editor</span>
                 </button>
               )}
               <button type="button" role="menuitem" className="menu-phone" onClick={() => {

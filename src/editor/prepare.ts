@@ -16,6 +16,7 @@ export type Session = {
   restored: boolean;
   readonlyPages: number[];
   fromViewer: boolean;
+  borrowed: boolean;
   initialPage: number;
 };
 
@@ -32,39 +33,38 @@ async function loadPreviewFonts() {
   for (const font of fonts) document.fonts.add(font);
 }
 
-export async function prepareEditor(file: OpenedFile, signal: AbortSignal, initialPage?: number): Promise<Session> {
+export async function prepareEditor(file: OpenedFile, signal: AbortSignal, viewer?: { page: number; pdf: PdfDocument }): Promise<Session> {
   signal.throwIfAborted();
   const problem = editorEligibility(file.bytes);
   if (problem) throw new Error(problem);
-  const { pages, scene, background, assets, readonlyPages = [] } = await service.execute(
-    'editor-open',
-    { buffer: file.bytes },
-    { signal },
-  );
-  signal.throwIfAborted();
+  const inspection = service.execute('editor-open', { buffer: file.bytes }, { signal });
   previewFonts ??= loadPreviewFonts().catch((cause) => {
     previewFonts = undefined;
     throw new Error('The local Liberation Sans fonts could not be loaded.', { cause });
   });
-  await previewFonts;
+  const [{ pages, scene, background, assets, readonlyPages = [] }] =
+    await Promise.all([inspection, previewFonts]);
   signal.throwIfAborted();
-  const pdf = await loadPdf(background ?? file.bytes, {
+  // A restored scene requires a stripped PDF to avoid painting its artwork twice.
+  // Only ViewerProvider owns and destroys the original reader proxy.
+  const borrowed = !!viewer && !background;
+  const pdf = borrowed ? viewer.pdf : await loadPdf(background ?? file.bytes, {
     stopAtErrors: true,
     onLoadingTask: (task) => {
       signal.addEventListener('abort', () => void task.destroy().catch(() => {}), { once: true });
     },
   });
   if (signal.aborted || pdf.numPages !== pages.length) {
-    await destroyPdf(pdf);
+    if (!borrowed) await destroyPdf(pdf);
     throw new Error('The reader and editor disagree about page count.');
   }
   const targetPage = Math.max(
     0,
-    Math.min(pages.length - 1, initialPage ?? scene?.pages[0]?.page ?? 0),
+    Math.min(pages.length - 1, viewer?.page ?? scene?.pages[0]?.page ?? 0),
   );
 
   return {
     images: assets, file, pdf, pages, initial: scene ?? { id: newId(), pages: [] },
-    restored: !!scene, readonlyPages, fromViewer: initialPage !== undefined, initialPage: targetPage,
+    restored: !!scene, readonlyPages, borrowed, fromViewer: !!viewer, initialPage: targetPage,
   };
 }

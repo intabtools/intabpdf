@@ -162,7 +162,7 @@ for (const reason of ['pages', 'structure', 'cancel', 'back']) {
     });
     await expect.poll(async () => (await snapshot())[0]).toBe(340);
     const before = await snapshot();
-    const edit = button(page, 'Edit PDF');
+    const edit = button(page, 'Open in Editor');
     if (reason === 'cancel') {
       await page.route('**/src/editor/prepare.ts*', async route => {
         await new Promise(resolve => setTimeout(resolve, 500));
@@ -220,7 +220,7 @@ test.describe('Touch layouts', () => {
       await expect(page.locator('[role=menu] button:focus')).toBeInViewport();
       await page.keyboard.press('Escape');
       await expect(more).toBeFocused();
-      if (!editor) await button(page, 'Edit PDF').click();
+      if (!editor) await button(page, 'Open in Editor').click();
     }
   });
 });

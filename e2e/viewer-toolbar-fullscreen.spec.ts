@@ -70,7 +70,7 @@ test.describe('Viewer Toolbar Large Page Counts & Fullscreen Controls', () => {
         }
         const more = page.getByRole('button', { name: 'More document actions' });
         await more.click();
-        for (const name of [/Edit PDF/, /Zoom to 100%|Fit to width/, /Search tools/, /Rotate view left/]) {
+        for (const name of [/Open in Editor/, /Zoom to 100%|Fit to width/, /Search tools/, /Rotate view left/]) {
           await expect(page.getByRole('menuitem', { name })).toBeVisible();
         }
         await page.keyboard.press('End');

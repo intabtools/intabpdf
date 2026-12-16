@@ -174,7 +174,7 @@ export function ViewerProvider({ children }: { children: ReactNode }) {
       setSavedViewRotation(0);
       setIsLoading(true);
       setCurrentFile(file);
-      if (getPlatformType() !== 'web') {
+      if (import.meta.env.DEV || getPlatformType() !== 'web') {
         navigateToViewer(navigate);
       }
     },

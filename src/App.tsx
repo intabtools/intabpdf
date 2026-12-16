@@ -14,7 +14,8 @@ import { getInitialDestination, isScreenEnabled, resolveDestination } from './co
 import { getPlatformType } from './platform';
 import { setKeepScreenAwake } from './platform/screenAwake';
 
-import ProcessingLoadingScreen from './components/ProcessingLoadingScreen';
+import { useLoadingStage } from './hooks/useLoadingStage';
+import PaperOrbit from './components/PaperOrbit';
 import HomePage from './pages/HomePage';
 
 // On-demand lazy-loaded secondary screens; HomePage loads eagerly for instant initial paint
@@ -39,7 +40,7 @@ function DocumentWorkspace() {
     if (!adopted) setPrepared(null);
   }
   useEffect(() => () => {
-    if (prepared) void import('./viewer/renderPage').then(({ destroyPdf }) => destroyPdf(prepared.pdf));
+    if (prepared && !prepared.borrowed) void import('./viewer/renderPage').then(({ destroyPdf }) => destroyPdf(prepared.pdf));
   }, [prepared]);
   const rollback = useCallback((message: string) => {
     setFailure(message);
@@ -101,10 +102,15 @@ class ScreenErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySta
   }
 }
 
+function EditorFallback() {
+  const stage = useLoadingStage(true);
+  return stage === 'pending' ? null : <div className="cnt" role="status"><PaperOrbit size={24} /> Loading Editor…</div>;
+}
+
 function PageSuspenseFallback() {
   const location = useLocation();
   if (import.meta.env.DEV && location.pathname === '/editor') {
-    return <ProcessingLoadingScreen message="Loading Editor…" />;
+    return <EditorFallback />;
   }
   return (
     <div

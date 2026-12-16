@@ -24,6 +24,7 @@ import PasswordDialog from '../components/PasswordDialog';
 import { createPdfLinkService, notifyPdfExternalLinkOutcome } from './pdfLinks';
 import { useViewer } from '../hooks/useViewer';
 import { useViewerFullscreen } from './useViewerFullscreen';
+import { useLoadingStage } from '../hooks/useLoadingStage';
 import { useViewerWheelZoom } from './useViewerWheelZoom';
 import { useViewerZoom } from './useViewerZoom';
 import { useViewerSearch } from './useViewerSearch';
@@ -236,7 +237,7 @@ export default function ViewerPage({ onPrepared, failure, clearFailure }: {
   });
 
   useViewerWheelZoom({
-    doc: isElectron ? pdfDoc : null,
+    doc: isElectron || (import.meta.env.DEV && getPlatformType() === 'web') ? pdfDoc : null,
     scrollRootRef,
     pagesWrapperRef,
     effectiveScale,
@@ -334,6 +335,7 @@ export default function ViewerPage({ onPrepared, failure, clearFailure }: {
   const preparing = useRef<AbortController | null>(null);
   const [preparation, setPreparation] = useState('');
   const checking = preparation === 'Preparing Editor…';
+  const feedback = useLoadingStage(checking);
   const [preparingFile, setPreparingFile] = useState(activeDocFile);
   if (preparingFile !== activeDocFile) {
     setPreparingFile(activeDocFile);
@@ -378,10 +380,10 @@ export default function ViewerPage({ onPrepared, failure, clearFailure }: {
       try {
         const [{ prepareEditor }] = await Promise.all([import('../editor/prepare'), import('../editor/EditorPage')]);
         if (job.signal.aborted) return;
-        const session = await prepareEditor(activeDocFile, job.signal, currentPage - 1);
+        const session = await prepareEditor(activeDocFile, job.signal, { page: currentPage - 1, pdf: pdfDoc });
         if (job.signal.aborted) {
           const { destroyPdf } = await import('./renderPage');
-          await destroyPdf(session.pdf);
+          if (!session.borrowed) await destroyPdf(session.pdf);
           return;
         }
         preparing.current = null;
@@ -662,10 +664,11 @@ export default function ViewerPage({ onPrepared, failure, clearFailure }: {
         />
       )}
 
-      {import.meta.env.DEV && (failure || preparation) && (
+      {import.meta.env.DEV && (failure || preparation) && (!checking || feedback !== 'pending') && (
         <div className="viewer-edit-feedback" data-find-open={isSearchOpen}>
           {checking && <PaperOrbit size={32} />}
           <span role="status">{failure || preparation}{!checking && ' You can keep reading here.'}</span>
+          {!checking && <button type="button" className="btn btn-secondary" onClick={handleEditPdf}>Retry</button>}
           <button type="button" className="btn btn-secondary" onClick={cancelPreparation}>
             {checking ? 'Cancel' : 'Dismiss'}
           </button>

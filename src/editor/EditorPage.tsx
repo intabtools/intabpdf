@@ -4,6 +4,7 @@ import { ImageContext } from './imageContext';
 import { imagePreview } from './imageImport';
 import { checkAssetBudget, imageIds, type ImageAsset } from '../core/editor/assets';
 import type { ImageObject } from '../core/editor/scene';
+import { useLoadingStage } from '../hooks/useLoadingStage';
 import { useDrawerFocus } from '../hooks/useDrawerFocus';
 import { createPortal } from 'react-dom';
 import { useWorkspaceMenu } from '../hooks/useWorkspaceMenu';
@@ -156,6 +157,7 @@ function EditorSession({ close }: { close: () => void }) {
   const [readFailure, setReadFailure] = useState<ReadFailure | null>(null);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+  const preparing = useLoadingStage(busy);
   const current = useRef<AbortController | null>(null);
   const seq = useRef(0);
 
@@ -252,9 +254,9 @@ function EditorSession({ close }: { close: () => void }) {
 
       {shell !== 'web' && <h1 className="ed-sr-only">PDF Editor</h1>}
 
-      {busy ? (
+      {busy && preparing !== 'pending' ? (
         <div className="card busy" role="status" aria-live="polite">
-          <PaperOrbit size={44} />
+          <PaperOrbit size={preparing === 'inline' ? 24 : 44} />
           <div className="busy-text">
             <b>Preparing PDF…</b>
             <small>Verifying document compatibility and structure locally.</small>
@@ -304,22 +306,29 @@ function EditorSession({ close }: { close: () => void }) {
           <span id="ed-open-error">{error}</span>
           {failed && (
             <div className="ed-start-actions">
-            <button
-              type="button"
-              className="btn btn-secondary"
-              onClick={() => {
-                if (getPlatformType() === 'web') {
-                  if (!openPdfInNewTab(failed.bytes, failed.name)) {
-                    setError('Allow a new tab to view the original PDF.');
+              <button type="button" className="btn btn-secondary" onClick={() => {
+                current.current = new AbortController();
+                setError('');
+                setFailed(null);
+                setBusy(true);
+                void open(failed, ++seq.current);
+              }}>Retry</button>
+              <button
+                type="button"
+                className="btn btn-secondary"
+                onClick={() => {
+                  if (getPlatformType() === 'web') {
+                    if (!openPdfInNewTab(failed.bytes, failed.name)) {
+                      setError('Allow a new tab to view the original PDF.');
+                    }
+                  } else {
+                    viewer?.loadFile(failed);
                   }
-                } else {
-                  viewer?.loadFile(failed);
-                }
-              }}
-            >
-              <Eye size={16} aria-hidden="true" />
-              <span>View original PDF</span>
-            </button>
+                }}
+              >
+                <Eye size={16} aria-hidden="true" />
+                <span>View original PDF</span>
+              </button>
             </div>
           )}
         </NoticeBanner>
@@ -337,7 +346,7 @@ function EditorSession({ close }: { close: () => void }) {
           showToast('Coming soon');
         }}
       >
-        <section ref={entryRef} className="ed ed-start ed-start-web" aria-label="Open a PDF for editing">
+        <section ref={entryRef} inert={busy && preparing === 'pending'} className="ed ed-start ed-start-web" aria-label="Open a PDF for editing">
           {startBody}
         </section>
       </ToolWebLayout>
@@ -345,7 +354,7 @@ function EditorSession({ close }: { close: () => void }) {
   }
 
   return (
-    <section ref={entryRef} className="cnt ed ed-start" aria-label="Open a PDF for editing">
+    <section ref={entryRef} inert={busy && preparing === 'pending'} className="cnt ed ed-start" aria-label="Open a PDF for editing">
       {startBody}
     </section>
   );
@@ -387,6 +396,7 @@ function Workspace({ session, close, onPreviewFailure }: EntryProps & { session:
   const [draft, setDraft] = useState<{ id: string; value: string; issue: string; composing: boolean } | null>(null);
   const [editingTextId, setEditingTextId] = useState<string | null>(null);
   const [ready, setReady] = useState(false);
+  const [previewAttempt, retryPreview] = useReducer((i: number) => i + 1, 0);
   const [error, setError] = useState('');
   const previewVerified = useRef(false);
   const previewReady = useCallback((value: boolean) => {
@@ -1977,8 +1987,12 @@ function Workspace({ session, close, onPreviewFailure }: EntryProps & { session:
             </div>
           )}
           {error && (
-            <NoticeBanner role="alert" variant="danger" onDismiss={() => setError('')}>
+            <NoticeBanner role="alert" variant="danger" onDismiss={ready ? () => setError('') : undefined}>
               {error}
+              {!ready && <button type="button" className="ed-btn" onClick={() => {
+                setError('');
+                retryPreview();
+              }}>Retry</button>}
             </NoticeBanner>
           )}
           {pageReadonly && (
@@ -2042,7 +2056,7 @@ function Workspace({ session, close, onPreviewFailure }: EntryProps & { session:
         </div>}
         <div className="ed-canvas-wrap" inert={!!busy || !ready}>
           <PageSurface
-            key={String(page)}
+            key={`${page}:${previewAttempt}`}
             pdf={pdf}
             page={page}
             g={g}

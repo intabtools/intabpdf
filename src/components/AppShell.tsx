@@ -209,7 +209,8 @@ export default function AppShell({ children, onSwitchToWeb, showAppLayout = true
   useRouteScrollRestoration(mainScrollRef, { disabled: isViewerPage });
   const viewer = useContext(ViewerContext);
   const isViewerLoading = viewer?.isLoading ?? false;
-  const isFullScreenOverlay = isViewerLoading || isProcessingActive;
+  const feedback = processing?.feedback ?? 'full';
+  const isFullScreenOverlay = isViewerLoading || (isProcessingActive && feedback === 'full');
 
   useLayoutEffect(() => {
     const bridge = window.NativeIntent;
@@ -257,8 +258,9 @@ export default function AppShell({ children, onSwitchToWeb, showAppLayout = true
       } ${isProcessingActive ? 'is-loading-processing' : ''}`}
     >
       {isViewerLoading && <PdfLoadingScreen message="Opening PDF…" />}
-      {!isViewerLoading && isProcessingActive && (
+      {!isViewerLoading && isProcessingActive && feedback !== 'pending' && (
         <ProcessingLoadingScreen
+          compact={feedback === 'inline'}
           message={processing?.message || 'Processing PDF…'}
           description={processing?.description}
           progress={processing?.progress}
@@ -292,6 +294,7 @@ export default function AppShell({ children, onSwitchToWeb, showAppLayout = true
           className={`main ${isViewerPage || isDedicatedWorkspace ? 'flush' : ''}`}
           id="main-content"
           style={isFullScreenOverlay ? { display: 'none' } : undefined}
+          inert={isProcessingActive || undefined}
           aria-hidden={isFullScreenOverlay ? true : undefined}
         >
           <div className={`${animateMainWrap ? 'an' : ''} ${isViewerPage || isDedicatedWorkspace ? 'flush-wrap' : ''}`.trim()}>{children}</div>

@@ -62,7 +62,8 @@ export default function WebShell({
   const processing = useContext(ProcessingContext);
   const isViewerLoading = viewer?.isLoading ?? false;
   const isProcessingActive = processing?.isProcessing ?? false;
-  const isFullScreenOverlay = isViewerLoading || isProcessingActive;
+  const feedback = processing?.feedback ?? 'full';
+  const isFullScreenOverlay = isViewerLoading || (isProcessingActive && feedback === 'full');
   const isDedicatedWorkspace = activeWorkspace !== 'none';
   const showWebChrome = showAppLayout && !isFullScreenOverlay && !isDedicatedWorkspace;
   useWebHeader(webScrollRef, showWebChrome, location.key);
@@ -102,8 +103,9 @@ export default function WebShell({
       style={!showAppLayout || isDedicatedWorkspace ? { height: '100%', overflow: 'hidden' } : undefined}
     >
       {isViewerLoading && <PdfLoadingScreen message="Opening PDF…" />}
-      {!isViewerLoading && isProcessingActive && (
+      {!isViewerLoading && isProcessingActive && feedback !== 'pending' && (
         <ProcessingLoadingScreen
+          compact={feedback === 'inline'}
           message={processing?.message || 'Processing PDF…'}
           description={processing?.description}
           progress={processing?.progress}
@@ -122,6 +124,7 @@ export default function WebShell({
               ? { display: 'flex', flexDirection: 'column', height: '100%', overflow: 'hidden' }
               : undefined
         }
+        inert={isProcessingActive || undefined}
         aria-hidden={isFullScreenOverlay ? true : undefined}
       >
         {showWebChrome && (
@@ -141,6 +144,11 @@ export default function WebShell({
               >
                 Tools
               </Link>
+              {import.meta.env.DEV && (
+                <Link to="/viewer" aria-current={location.pathname === '/viewer' ? 'page' : undefined}>
+                  Viewer
+                </Link>
+              )}
               <Link
                 to="/about"
                 className={isAboutActive ? 'on' : ''}

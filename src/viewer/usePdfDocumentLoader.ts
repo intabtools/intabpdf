@@ -172,6 +172,8 @@ export function usePdfDocumentLoader(): UsePdfDocumentLoaderResult {
 
       try {
         doc = await loadPdf(file.bytes, {
+          // The development Editor borrows this proxy and requires strict previews.
+          stopAtErrors: import.meta.env.DEV || undefined,
           onLoadingTask(loadingTask) {
             if (requestId === loadRequestRef.current) {
               activeLoadingTaskRef.current = loadingTask;

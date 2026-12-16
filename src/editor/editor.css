@@ -1320,7 +1320,7 @@
   pointer-events: none;
 }
 @media (prefers-reduced-motion: no-preference) {
-  .ed-page-loading, .ed-start .busy .paper-orbit, .viewer-edit-feedback .paper-orbit {
+  .ed-page-loading {
     animation: ed-show-loading 100ms ease-out 160ms backwards;
   }
   @keyframes ed-show-loading { from { opacity: 0; } }

@@ -1,4 +1,5 @@
 // Provider managing global file-processing loading state, operation descriptors, and genuine progress.
+import { useLoadingStage } from '../hooks/useLoadingStage';
 import { useCallback, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { ProcessingContext, type ProcessingContextType } from './processingContextDef';
@@ -56,7 +57,7 @@ export function ProcessingProvider({ children }: { children: ReactNode }) {
       });
 
       try {
-        // Let the shell paint the loader before starting the operation.
+        // Yield once for input and cancellation before potentially synchronous work.
         await new Promise((resolve) => setTimeout(resolve, 0));
         controller.signal.throwIfAborted();
         const result = await task(
@@ -86,10 +87,12 @@ export function ProcessingProvider({ children }: { children: ReactNode }) {
   );
 
   const activeDescriptor = operationDescriptor ?? importDescriptor;
+  const feedback = useLoadingStage(activeDescriptor !== null);
   const activeProgress = operationDescriptor ? progress : null;
 
   const value = useMemo<ProcessingContextType>(() => ({
     isProcessing: activeDescriptor !== null,
+    feedback,
     isCancelling,
     message: activeDescriptor?.message ?? 'Processing PDF…',
     description: activeDescriptor?.description,
@@ -100,7 +103,7 @@ export function ProcessingProvider({ children }: { children: ReactNode }) {
     cancelProcessing,
     cancelHandler,
   }), [
-    activeDescriptor, activeProgress, isCancelling, startProcessing, stopProcessing,
+    activeDescriptor, activeProgress, feedback, isCancelling, startProcessing, stopProcessing,
     runWithProcessing, cancelProcessing, cancelHandler,
   ]);
 

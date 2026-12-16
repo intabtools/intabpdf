@@ -772,10 +772,10 @@ test('lazy-loads Editor from Viewer, supports non-destructive view rotation, sta
   expect(boxRotated.height).toBeLessThan(boxBefore.height*0.65)
   await page.getByRole('button',{name:'Rotate view counterclockwise'}).click()
 
-  // Jump to page 2, click Edit PDF -> opens page 2 directly in Editor without picking file again
+  // Jump to page 2, click Open in Editor -> opens page 2 directly in Editor without picking file again
   await page.getByRole('button',{name:'Next page'}).click()
   await expect(page.locator('.vtb-page-badge')).toHaveText('2 / 2')
-  await page.getByRole('button',{name:'Edit PDF'}).click()
+  await page.getByRole('button',{name:'Open in Editor'}).click()
   await expect(page).toHaveURL(/\/editor/)
   await expect(page.getByLabel('Page',{exact:true})).toHaveValue('1')
   expect(requestedUrls.some(u=>u.includes('/src/editor/EditorPage'))).toBe(true)
