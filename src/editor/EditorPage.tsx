@@ -98,11 +98,9 @@ import {
   createTextBox,
   fits,
   objectAabb, textFits, textFitMessage, textBoxIssue,
-  height,
   MAX_OBJECTS_PER_PAGE,
   normalizeOpacity,
   validHexColor,
-  width,
   type PageScene,
   type Scene,
   type SceneObject,
@@ -881,7 +879,7 @@ function Workspace({ session, close, onPreviewFailure }: EntryProps & { session:
   }
 
   function addObject(kind: 'text' | 'rect' | 'ellipse' | 'line' | 'arrow') {
-    if (draft || objects.length >= MAX_OBJECTS_PER_PAGE) return;
+    if (draft || !ready || busy || objects.length >= MAX_OBJECTS_PER_PAGE) return;
     setEditingTextId(null);
     const accent = objects.some(
       (o) => ('fillColor' in o && o.fillColor === colors.blue) || ('strokeColor' in o && o.strokeColor === colors.blue),
@@ -889,39 +887,40 @@ function Workspace({ session, close, onPreviewFailure }: EntryProps & { session:
       ? colors.orange
       : colors.blue;
 
-    const candidateId = newId();
-    const buildCandidate = (x: number, y: number): SceneObject => {
+    const id = newId();
+    const template = (): SceneObject => {
       switch (kind) {
-        case 'text': {
-          const obj = createTextBox(candidateId, x, y);
-          const maxW = Math.max(MIN_OBJECT_SIZE, g.width - 32);
-          return obj.width > maxW ? { ...obj, width: maxW } : obj;
-        }
+        case 'text':
+          return createTextBox(id, 0, 0);
         case 'rect':
         case 'ellipse': {
           const create = kind === 'rect' ? createRect : createEllipse;
-          const obj = create(candidateId, x, y, insertion.fillColor ?? accent);
+          const obj = create(id, 0, 0, insertion.fillColor ?? accent);
           return { ...obj, fillEnabled: insertion.fillEnabled, strokeEnabled: insertion.strokeEnabled,
             strokeColor: insertion.strokeColor ?? obj.strokeColor };
         }
-        case 'line': {
-          const obj = createLine(candidateId, x, y, insertion.strokeColor ?? accent);
-          const maxW = Math.max(MIN_OBJECT_SIZE, g.width - 32);
-          return obj.width > maxW ? { ...obj, width: maxW } : obj;
-        }
-        case 'arrow': {
-          const obj = createArrow(candidateId, x, y, insertion.strokeColor ?? accent);
-          const maxW = Math.max(MIN_OBJECT_SIZE, g.width - 32);
-          return obj.width > maxW ? { ...obj, width: maxW } : obj;
-        }
+        case 'line':
+          return createLine(id, 0, 0, insertion.strokeColor ?? accent);
+        case 'arrow':
+          return createArrow(id, 0, 0, insertion.strokeColor ?? accent);
       }
     };
 
+    // Search in visible page coordinates, using the selected object's actual size.
+    const area = visiblePageArea();
+    const inset = Math.max(0, Math.min(16, area.width / 10, area.height / 10));
+    const obj = template();
+    const width = Math.min(obj.width, area.width - 2 * inset);
+    const height = Math.min(obj.height, area.height - 2 * inset);
+    if (Math.min(width, height) < MIN_OBJECT_SIZE) {
+      setError('Scroll or zoom out to make room for this object.');
+      return;
+    }
     const bounds = objects.map(objectAabb);
     const place = (allowOverlap: boolean): SceneObject | null => {
-      for (let y = 16; y + height <= g.height; y += height + 12) {
-        for (let x = 16; x + width <= g.width; x += width + 12) {
-          const candidate = buildCandidate(x, y);
+      for (let y = inset; y + height <= area.height; y += height + 12) {
+        for (let x = inset; x + width <= area.width; x += width + 12) {
+          const candidate = { ...obj, x: area.x + x, y: area.y + y, width, height };
           if (!fits(g, candidate) || (candidate.type === 'text' && !textFits(candidate))) continue;
           const box = objectAabb(candidate);
           if (

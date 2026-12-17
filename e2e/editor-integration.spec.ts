@@ -420,3 +420,39 @@ test('touch properties set a transparent ellipse and custom stroke before insert
     await expect(ellipse).toHaveAttribute('stroke', '#000000');
   } finally { await page.close(); }
 });
+
+test('toolbar shapes and text stay inside the panned page at high zoom', async ({ page }) => {
+  await page.goto('/editor');
+  await page.locator('.ed-start input[type=file]').first().setInputFiles(await sample());
+  await expect(button(page, 'Shapes')).toBeEnabled();
+  await page.getByLabel('Zoom', { exact: true }).selectOption('4');
+  const view = page.locator('.ed-viewport');
+  await expect(page.locator('.ed-paper > svg')).toHaveCSS('width', '2000px');
+  for (const name of ['Rectangle', 'Ellipse', 'Line', 'Arrow', 'Text']) {
+    await view.evaluate(el => el.scrollTo(650, 720));
+    if (name === 'Text') {
+      await button(page, 'Add text').click();
+    } else {
+      await button(page, 'Shapes').click();
+      await page.getByRole('menuitemradio', { name, exact: true }).click();
+    }
+    const object = page.locator('[data-object-id]').first();
+    // A horizontal SVG line has a zero-height bounding box even with a visible stroke.
+    await expect(object).toBeAttached();
+    const bounds = await view.evaluate(el => {
+      const { left, top } = el.getBoundingClientRect();
+      return { left, top, right: left + el.clientWidth, bottom: top + el.clientHeight, pan: el.scrollTop };
+    });
+    expect(bounds.pan).toBeGreaterThan(600);
+    const box = (await object.boundingBox())!;
+    expect(box.width).toBeGreaterThan(0);
+    expect(box.x).toBeGreaterThanOrEqual(bounds.left);
+    expect(box.y).toBeGreaterThanOrEqual(bounds.top);
+    expect(box.x + box.width).toBeLessThanOrEqual(bounds.right);
+    expect(box.y + box.height).toBeLessThanOrEqual(bounds.bottom);
+    if (name !== 'Text') {
+      await button(page, 'Undo').click();
+      await expect(object).toHaveCount(0);
+    }
+  }
+});
