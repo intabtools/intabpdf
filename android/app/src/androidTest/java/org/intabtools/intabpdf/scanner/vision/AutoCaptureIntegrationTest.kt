@@ -201,6 +201,26 @@ class AutoCaptureIntegrationTest {
     }
 
     @Test
+    fun dimSensorNoiseAloneDoesNotPassFocusCheck() {
+        assertTrue(OpenCvRuntime.ensureInitialized())
+        val frame = Mat(480, 640, CvType.CV_8UC1)
+        val analyzer = FrameQualityAnalyzer()
+        try {
+            val random = kotlin.random.Random(42)
+            val pixels = ByteArray(frame.rows() * frame.cols()) { (80 + random.nextInt(-15, 16)).toByte() }
+            frame.put(0, 0, pixels)
+            val quality = analyzer.analyze(frame)
+            assertTrue(
+                "Noise without detail should not count as sharp: ${quality.sharpnessVariance}",
+                quality.sharpnessVariance < StabilizerConfig().minSharpnessVariance,
+            )
+        } finally {
+            frame.release()
+            analyzer.reset()
+        }
+    }
+
+    @Test
     fun automaticCaptureTriggersOnDimSparsePrintedTextGlyphsWithoutMedianErase() = runBlocking {
         assertTrue(OpenCvRuntime.ensureInitialized())
         val context = ApplicationProvider.getApplicationContext<android.content.Context>()

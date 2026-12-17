@@ -1130,6 +1130,7 @@ class OpenCvDocumentDetector : DocumentDetector {
                 )
 
                 var outerBandSum = 0.0
+                var shelfMidSum = 0.0
                 var innerBandSum = 0.0
                 var supportCount = 0
                 var stepSum = 0.0
@@ -1141,8 +1142,10 @@ class OpenCvDocumentDetector : DocumentDetector {
                     val baseX = ax + (bx - ax) * t
                     val baseY = ay + (by - ay) * t
 
-                    for (dOut in outerSamples) {
-                        outerBandSum += sampleGray(baseX + ux * dOut, baseY + uy * dOut)
+                    for ((index, dOut) in outerSamples.withIndex()) {
+                        val gray = sampleGray(baseX + ux * dOut, baseY + uy * dOut)
+                        outerBandSum += gray
+                        if (index == 1) shelfMidSum += gray
                     }
                     for (dIn in innerSamples) {
                         innerBandSum += sampleGray(baseX + ux * dIn, baseY + uy * dIn)
@@ -1194,7 +1197,10 @@ class OpenCvDocumentDetector : DocumentDetector {
                 val outerIsPaper = outerBandMean >= minOuterPaper
                 // Require both the outer clean shelf and the wider step across +/-5.5px to be strictly
                 // dimmer than the inner target page so an internal printed border on a uniform page does not trigger.
-                val stepsOntoBrighterTarget = innerBandMean >= outerBandMean + 4.0 && avgFarStep >= 2.5
+                // A dark printed line can bias the sample nearest it. The middle
+                // of a genuine underlying sheet must also be darker than the page.
+                val shelfMidMean = shelfMidSum / samplesPerSide
+                val stepsOntoBrighterTarget = innerBandMean >= max(outerBandMean, shelfMidMean) + 4.0 && avgFarStep >= 2.5
                 val validRidge = supportFraction >= 0.72 && (avgStep >= 3.0 || (avgCrease >= 6.5 && avgStep >= 0.5))
 
                 if (outerIsPaper && stepsOntoBrighterTarget && validRidge) {
