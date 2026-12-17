@@ -3,10 +3,12 @@ import type { MouseEvent as ReactMouseEvent, ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import ToolIcon from '../../components/ToolIcon';
 import { isToolImplemented } from '../../tools/registry';
+import type { ToolGuide } from '../../web/toolGuides';
 import type { ToolDefinition } from '../../tools/types';
 
 export interface ToolWebLayoutProps {
   toolName: string;
+  guide?: ToolGuide;
   children: ReactNode;
   otherTools: ToolDefinition[];
   onComingSoonClick: (e: ReactMouseEvent) => void;
@@ -14,6 +16,7 @@ export interface ToolWebLayoutProps {
 
 export default function ToolWebLayout({
   toolName,
+  guide,
   children,
   otherTools,
   onComingSoonClick,
@@ -45,6 +48,24 @@ export default function ToolWebLayout({
           </Link>
         ))}
       </nav>
+      {guide && (
+        <section className="faq tool-guide" aria-labelledby="tool-guide-title">
+          <h2 id="tool-guide-title">{toolName} step by step</h2>
+          <ol>
+            {guide.steps.map(step => <li key={step}>{step}</li>)}
+          </ol>
+          {guide.questions.map(([question, answer]) => (
+            <details key={question}>
+              <summary>{question}</summary>
+              <p>{answer}</p>
+            </details>
+          ))}
+          <p>
+            Files are processed in your browser without an account or document uploads. The website
+            may need a connection to load. <Link to="/about">Privacy and offline apps</Link>
+          </p>
+        </section>
+      )}
     </div>
   );
 }
