@@ -109,6 +109,7 @@
       ]
     },
     "nsis": {
+      "runAfterFinish": false,
       "artifactName": "${name}-${version}-windows-x64-setup.${ext}"
     },
     "linux": {
