@@ -97,7 +97,19 @@ class SaveToDeviceInstrumentationTest {
     }
 
     @Test
-    fun singleFileContentUriIntentParsesResolvesAndStreamsIdenticalBytesWithoutModifyingSource(): Unit = runBlocking {
+    fun singleFileContentUriIntentParsesResolvesAndStreamsIdenticalBytesWithoutModifyingSource() {
+        verifySingleFileCopy(Dispatchers.Default, Dispatchers.IO)
+    }
+
+    @Test
+    fun inlineCopyCanStartBeforeLaunchReturns() {
+        verifySingleFileCopy(Dispatchers.Unconfined, Dispatchers.Unconfined)
+    }
+
+    private fun verifySingleFileCopy(
+        main: kotlinx.coroutines.CoroutineDispatcher,
+        io: kotlinx.coroutines.CoroutineDispatcher,
+    ): Unit = runBlocking {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val cacheTestDir = File(context.cacheDir, "share_tmp/share_test_${UUID.randomUUID()}").apply { mkdirs() }
         val srcFile = File(cacheTestDir, "Quarterly Report.docx")
@@ -127,7 +139,8 @@ class SaveToDeviceInstrumentationTest {
             val gateway = AndroidShareSaveGateway(context)
             val coordinator = SaveToDeviceCoordinator(
                 gateway = gateway,
-                mainDispatcher = Dispatchers.Default,
+                mainDispatcher = main,
+                ioDispatcher = io,
             )
             try {
                 coordinator.initializeFromShare(parsed, shareIntent.type)
