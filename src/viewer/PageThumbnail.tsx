@@ -2,23 +2,25 @@
 import { useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { drawPageOnCanvas } from './renderPage';
-import type { PageThumbnailProps } from './types';
+import { rotatePageSize, type PageThumbnailProps } from './types';
 
 export default function PageThumbnail({
   doc,
   pageNumber,
   baseSize,
   isActive,
+  viewRotation = 0,
   onClick,
 }: PageThumbnailProps): ReactNode {
   const containerRef = useRef<HTMLButtonElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const [isVisible, setIsVisible] = useState(false);
 
+  const displaySize = rotatePageSize(baseSize, viewRotation);
   const thumbWidth = 84;
-  const aspectRatio = baseSize.height / baseSize.width;
+  const aspectRatio = displaySize.height / displaySize.width;
   const thumbHeight = Math.round(thumbWidth * aspectRatio);
-  const thumbScale = thumbWidth / baseSize.width;
+  const thumbScale = thumbWidth / displaySize.width;
 
   useEffect(() => {
     const element = containerRef.current;
@@ -38,13 +40,13 @@ export default function PageThumbnail({
     const canvas = canvasRef.current;
     if (!isVisible || !canvas) return;
 
-    const job = drawPageOnCanvas(doc, pageNumber, canvas, thumbScale);
+    const job = drawPageOnCanvas(doc, pageNumber, canvas, thumbScale, viewRotation);
     job.promise.catch(() => {
       // Ignored for thumbnails
     });
 
     return () => job.cancel();
-  }, [doc, pageNumber, thumbScale, isVisible]);
+  }, [doc, pageNumber, thumbScale, viewRotation, isVisible]);
 
   return (
     <button

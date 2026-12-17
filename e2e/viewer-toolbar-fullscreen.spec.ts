@@ -54,12 +54,29 @@ test.describe('Viewer Toolbar Large Page Counts & Fullscreen Controls', () => {
           return {
             overflow: Math.round(vtb.scrollWidth - vtb.clientWidth),
             clipped,
-            visibleCount: visibleControls.length,
+            small: visibleControls.filter(el => {
+              const r = el.getBoundingClientRect();
+              return r.width < 44 || r.height < 44;
+            }).map(el => el.getAttribute('aria-label')),
           };
         });
         expect(badgeCheck.overflow).toBeLessThanOrEqual(0);
         expect(badgeCheck.clipped).toEqual([]);
-        expect(badgeCheck.visibleCount).toBeGreaterThanOrEqual(10);
+        // A fixed minimum button count forced undersized controls. Check the
+        // primary actions and all displaced actions through the keyboard menu.
+        expect(badgeCheck.small).toEqual([]);
+        for (const selector of ['.vtb-close-btn', '[aria-label$="page thumbnails"]', '[aria-label^="Find text"]', '[aria-label^="Enter full screen"]', '.vtb-more-trigger']) {
+          await expect(page.locator('.vtb ' + selector)).toBeVisible();
+        }
+        const more = page.getByRole('button', { name: 'More document actions' });
+        await more.click();
+        for (const name of [/Open in Editor/, /Zoom to 100%|Fit to width/, /Search tools/, /Rotate view left/]) {
+          await expect(page.getByRole('menuitem', { name })).toBeVisible();
+        }
+        await page.keyboard.press('End');
+        await expect(page.getByRole('menuitemcheckbox', { name: /Distraction-free/ })).toBeFocused();
+        await page.keyboard.press('Escape');
+        await expect(more).toBeFocused();
 
         // Verify inline page-edit mode also stays within viewport without clipping controls
         await page.click('.vtb-page-badge');

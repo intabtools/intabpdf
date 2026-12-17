@@ -101,6 +101,7 @@ export default function Sidebar({ onCloseDrawer, isCollapsed }: SidebarProps): R
 
   const isHomeActive = location.pathname === '/';
   const isViewerActive = location.pathname.startsWith('/viewer');
+  const isEditorActive = location.pathname.startsWith('/editor');
   const isAboutActive = location.pathname === '/about';
 
   return (
@@ -171,6 +172,23 @@ export default function Sidebar({ onCloseDrawer, isCollapsed }: SidebarProps): R
             <Eye size={22} strokeWidth={1.8} />
             <span>Viewer</span>
           </Link>
+
+          {import.meta.env.DEV && (
+            <Link
+              to="/editor"
+              className={`si ${isEditorActive ? 'on' : ''}`}
+              onClick={handleNavClick}
+              onMouseEnter={(e) => handleTooltipShow(e, 'PDF Editor')}
+              onMouseLeave={handleTooltipHide}
+              onFocus={(e) => handleTooltipShow(e, 'PDF Editor')}
+              onBlur={handleTooltipHide}
+              title={isCollapsed ? 'PDF Editor' : undefined}
+              aria-label="PDF Editor"
+            >
+              <ToolIcon name="pen" size={22} />
+              <span>PDF Editor</span>
+            </Link>
+          )}
 
           {TOOL_CATEGORIES.map((category) => {
             const categoryTools = getToolsByCategory(category);

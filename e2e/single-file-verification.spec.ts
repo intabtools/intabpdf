@@ -23,6 +23,7 @@ test.describe('Section 3: Exhaustive Single-File and Multi-File Handling Verific
       // 2. Simulate selecting multiple files via input.files
       await page.evaluate(() => {
         const input = document.querySelector('input[type="file"]');
+        if (!(input instanceof HTMLInputElement)) throw new Error('Missing file picker');
         const dt = new DataTransfer();
         dt.items.add(new File(['f1'], 'sample1.pdf', { type: 'application/pdf' }));
         dt.items.add(new File(['f2'], 'sample2.pdf', { type: 'application/pdf' }));

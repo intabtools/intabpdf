@@ -1,0 +1,422 @@
+import { readFile } from 'node:fs/promises';
+import { expect, test, type Page } from '@playwright/test';
+import { PDFDocument } from 'pdf-lib';
+
+async function sample() {
+  const doc = await PDFDocument.create();
+  for (let i = 1; i <= 3; i++) doc.addPage([500, 640]).drawText('Page ' + i);
+  return {
+    name: 'sample.pdf',
+    mimeType: 'application/pdf',
+    buffer: Buffer.from(await doc.save()),
+  };
+}
+
+const button = (p: Page, name: string) => p.getByRole('button', { name, exact: true });
+
+test('web Home opens its single local Editor and Viewer returns to the same document', async ({ page }) => {
+  await page.goto('/?platform=web&shell=web');
+  const link = page.getByRole('link', { name: /^PDF Editor/ });
+  await expect(link).toHaveCount(1);
+  await link.click();
+  await expect(page).toHaveURL(/\/editor/);
+  await page
+    .locator('.ed-start input[type=file]')
+    .first()
+    .setInputFiles(await sample());
+  await expect(button(page, 'Add text')).toBeEnabled();
+  await button(page, 'Close').click();
+  await page.getByRole('link', { name: 'Viewer', exact: true }).click();
+  await page
+    .locator('.empty-card input[type=file]')
+    .first()
+    .setInputFiles(await sample());
+  await expect(page.locator('.pg-item canvas').first()).toBeVisible();
+  const workers = page.workers().filter((w) => w.url().includes('pdf.worker'));
+  await button(page, 'Open in Editor').click();
+  await expect(button(page, 'Shapes')).toBeEnabled();
+  expect(workers).toHaveLength(1);
+  expect(page.workers().filter((w) => w.url().includes('pdf.worker'))).toEqual(workers);
+  await button(page, 'Back to viewer').click();
+  await expect(page.locator('.pg-item canvas').first()).toBeVisible();
+  await button(page, 'Open in Editor').click();
+  await expect(button(page, 'Shapes')).toBeEnabled();
+});
+
+test('trackpad and Ctrl-wheel zoom around the cursor while ordinary wheel deltas scroll', async ({
+  page,
+}) => {
+  await page.goto('/editor');
+  await page
+    .locator('.ed-start input[type=file]')
+    .first()
+    .setInputFiles(await sample());
+  await expect(button(page, 'Shapes')).toBeEnabled();
+  const zoom = page.getByLabel('Zoom', { exact: true });
+  await zoom.selectOption('2');
+  const view = page.locator('.ed-viewport');
+  const box = (await view.boundingBox())!;
+  const cursor = { x: box.x + 220, y: box.y + 260 };
+  await page.mouse.move(cursor.x, cursor.y);
+  await page.mouse.wheel(80, 160);
+  await expect.poll(() => view.evaluate((e) => [e.scrollLeft, e.scrollTop])).toEqual([80, 160]);
+  await expect(zoom).toHaveValue('2');
+  const point = () =>
+    page.locator('.ed-paper').evaluate((el, c) => {
+      const r = el.getBoundingClientRect();
+      return [((c.x - r.left) * 500) / r.width, ((c.y - r.top) * 640) / r.height];
+    }, cursor);
+  const before = await point();
+  const wheel = (deltaY: number, deltaMode = 0) =>
+    view.dispatchEvent('wheel', {
+      clientX: cursor.x,
+      clientY: cursor.y,
+      ctrlKey: true,
+      deltaMode,
+      deltaY,
+    });
+  await wheel(-23);
+  await expect(zoom).toHaveValue('2.52');
+  (await point()).forEach((v, i) => expect(Math.abs(v - before[i])).toBeLessThan(1));
+  await wheel(1, 1);
+  await expect(zoom).toHaveValue('2.15');
+  await wheel(-800);
+  await expect(zoom).toHaveValue('4');
+  await wheel(800);
+  await expect(zoom).toHaveValue('0.25');
+  await zoom.selectOption({ label: 'Fit page' });
+  await expect(page.locator('.ed-paper')).toBeInViewport({ ratio: 1 });
+});
+
+test.describe('mobile navigation', () => {
+  test.use({
+    hasTouch: true,
+    isMobile: true,
+    viewport: { width: 390, height: 810 },
+  });
+  test('pinned Pages, drawer, sheet, landscape panel and Android Back', async ({ page }) => {
+    await page.goto('/editor?platform=android');
+    await page
+      .locator('.ed-start input[type=file]')
+      .first()
+      .setInputFiles(await sample());
+    await expect(button(page, 'Shapes')).toBeEnabled();
+    const pages = button(page, 'Page thumbnails');
+    const canvas = page.locator('.ed-viewport');
+    const before = await canvas.boundingBox();
+    await page.locator('.ed-tool-group').evaluate((e) => (e.scrollLeft = e.scrollWidth));
+    await expect(pages).toBeInViewport({ ratio: 1 });
+    await expect(page.locator('.ed-subbar button:visible').first()).toHaveAccessibleName('Page thumbnails');
+    await pages.tap();
+    await expect(pages).toHaveAttribute('aria-pressed', 'true');
+    await button(page, 'Page 2').tap();
+    await expect(page.locator('canvas[aria-label="Original PDF page 2"]')).toBeVisible();
+    await expect(pages).toHaveAttribute('aria-pressed', 'false');
+    await expect.poll(() => canvas.boundingBox()).toEqual(before);
+    for (const panel of ['Properties', 'Layers']) {
+      await button(page, panel).tap();
+      const sheet = page.locator('.ed-sheet');
+      await expect(sheet).toBeVisible();
+      const area = (await canvas.boundingBox())!;
+      const bounds = (await sheet.boundingBox())!;
+      expect(area.y + area.height <= bounds.y + 1 || area.x + area.width <= bounds.x + 1).toBe(true);
+      await page.evaluate(() =>
+        window.dispatchEvent(
+          new KeyboardEvent('keydown', {
+            key: 'Escape',
+            code: 'BrowserBack',
+            cancelable: true,
+          }),
+        ),
+      );
+      await expect(sheet).toBeHidden();
+      await page.setViewportSize({ width: 844, height: 390 });
+    }
+  });
+
+  test('pinch and pan preserve the page point, cancel cleanly and suppress ink', async ({ page }) => {
+    await page.goto('/editor?platform=android');
+    await page
+      .locator('.ed-start input[type=file]')
+      .first()
+      .setInputFiles(await sample());
+    await expect(button(page, 'Shapes')).toBeEnabled();
+    await button(page, 'Draw').tap();
+    const zoom = page.getByLabel('Zoom', { exact: true });
+    await zoom.selectOption('2');
+    const cdp = await page.context().newCDPSession(page);
+    const view = page.locator('.ed-viewport');
+    const box = (await view.boundingBox())!;
+    const send = (type: 'touchStart' | 'touchMove' | 'touchCancel' | 'touchEnd', radius = 0, offset = 0) =>
+      cdp.send('Input.dispatchTouchEvent', {
+        type,
+        touchPoints: radius
+          ? [-1, 1].map((sign, id) => ({
+              x: box.x + 180 + radius * sign + offset,
+              y: box.y + 200 + offset,
+              id,
+            }))
+          : [],
+      });
+    const scroll = () => view.evaluate((e) => [e.scrollLeft, e.scrollTop]);
+    await send('touchStart', 50);
+    await send('touchMove', 75);
+    await send('touchEnd');
+    await expect(zoom).toHaveValue('3');
+    expect(await scroll()).toEqual([85, 95]);
+    await send('touchStart', 50);
+    await send('touchMove', 50, -30);
+    await send('touchEnd');
+    expect(await scroll()).toEqual([115, 125]);
+    await send('touchStart', 75);
+    await send('touchMove', 50);
+    await send('touchCancel');
+    await expect(zoom).toHaveValue('3');
+    await expect(page.locator('.ed-paper')).toHaveCSS('transform', 'none');
+    await send('touchStart', 75);
+    await send('touchMove', 50);
+    await send('touchEnd');
+    await expect(zoom).toHaveValue('2');
+    await expect(page.locator('[data-object-id]')).toHaveCount(0);
+    await expect(button(page, 'Undo')).toBeDisabled();
+  });
+});
+
+test('web vector symbol edits stay live and survive history, download and reopen', async ({ page }) => {
+  await page.goto('/editor?platform=web&shell=web');
+  const input = page.locator('.ed-start input[type=file]').first();
+  await input.setInputFiles(await sample());
+  await expect(button(page, 'Symbols')).toBeEnabled();
+  await button(page, 'Symbols').press('ArrowDown');
+  await expect(page.getByRole('menuitem')).toHaveCount(9);
+  await page.keyboard.press('End');
+  await page.keyboard.press('Enter');
+  const symbol = page.locator('[data-symbol="question"]');
+  await expect(symbol).toHaveCount(1);
+  await button(page, 'Stroke color #16a34a').click();
+  await expect(symbol.locator('path')).toHaveAttribute('stroke', '#16a34a');
+  await page.getByLabel('Opacity (%)').fill('60');
+  await expect(symbol).toHaveAttribute('opacity', '0.6');
+  await page.getByText('Position, size and rotation').click();
+  await button(page, 'Rotate +15 degrees').click();
+  const width = page.getByLabel('W (pt)', { exact: true });
+  await width.fill('72');
+  await expect(width).toBeFocused();
+  await expect(symbol.locator('rect')).toHaveAttribute('height', '72');
+  await page.getByLabel('X (pt)').fill('105');
+  await expect(symbol).toHaveAttribute('transform', /translate\(141 .*rotate\(15\)/);
+  await symbol.click();
+  await page.keyboard.press('Control+d');
+  await expect(symbol).toHaveCount(2);
+  await page.keyboard.press('Delete');
+  await expect(symbol).toHaveCount(1);
+  await button(page, 'Undo').click();
+  await expect(symbol).toHaveCount(2);
+  await button(page, 'Redo').click();
+  await expect(symbol).toHaveCount(1);
+  for (const action of ['Export plain PDF', 'Save PDF']) {
+    const download = page.waitForEvent('download');
+    await button(page, action).click();
+    const buffer = await readFile(await (await download).path());
+    expect((await PDFDocument.load(buffer)).getPageCount()).toBe(3);
+    const copy = await page.context().newPage();
+    await copy.goto('/editor?platform=web&shell=web');
+    await copy
+      .locator('.ed-start input[type=file]')
+      .first()
+      .setInputFiles({ buffer, name: 'copy.pdf', mimeType: 'application/pdf' });
+    await expect(button(copy, 'Symbols')).toBeEnabled();
+    await expect(copy.locator('[data-symbol="question"]')).toHaveCount(action === 'Save PDF' ? 1 : 0);
+    await copy.close();
+  }
+});
+
+test('a failed local font load can be retried without choosing the document again', async ({ page }) => {
+  await page.addInitScript(() => {
+    const load = FontFace.prototype.load;
+    FontFace.prototype.load = function () {
+      if (this.family !== 'InTabLiberation215') return load.call(this);
+      FontFace.prototype.load = load;
+      return Promise.reject(new Error('test font unavailable'));
+    };
+  });
+  await page.goto('/editor');
+  await page
+    .locator('.ed-start input[type=file]')
+    .first()
+    .setInputFiles(await sample());
+  await expect(page.getByRole('alert')).toContainText('Liberation Sans');
+  await expect(button(page, 'Shapes')).toHaveCount(0);
+  await button(page, 'Retry').click();
+  await expect(button(page, 'Shapes')).toBeEnabled();
+  await expect(page.locator('.ed-page-loading,.ed-start .busy')).toHaveCount(0);
+});
+
+test('delayed document validation stays cancellable and never enables editing early', async ({ page }) => {
+  await page.addInitScript(() => {
+    const post = Worker.prototype.postMessage;
+    Worker.prototype.postMessage = function (message, options?: StructuredSerializeOptions | Transferable[]) {
+      if (message.operation === 'editor-open') {
+        Worker.prototype.postMessage = post;
+        return;
+      }
+      return Reflect.apply(post, this, [message, options]);
+    };
+  });
+  await page.goto('/editor');
+  const input = page.locator('.ed-start input[type=file]').first();
+  await input.setInputFiles(await sample());
+  await expect(page.locator('.ed-start .busy')).toBeVisible();
+  await expect(button(page, 'Shapes')).toHaveCount(0);
+  await button(page, 'Cancel').click();
+  await input.setInputFiles(await sample());
+  await expect(button(page, 'Shapes')).toBeEnabled();
+});
+
+test('pinching from an image handle cancels the transform and keeps selection', async ({ browser }) => {
+  const page = await browser.newPage({
+    hasTouch: true,
+    isMobile: true,
+    viewport: { width: 390, height: 810 },
+  });
+  try {
+    await page.goto('/editor?platform=web&shell=web');
+    await page
+      .locator('.ed-start input[type=file]')
+      .first()
+      .setInputFiles(await sample());
+    await button(page, 'Insert image').tap();
+    await page.locator('.ed-media input[type=file]').evaluate(async (input) => {
+      const canvas = document.createElement('canvas');
+      canvas.width = 120;
+      canvas.height = 60;
+      canvas.getContext('2d')!.fillRect(0, 0, 120, 60);
+      const blob = await new Promise<Blob>((resolve) => canvas.toBlob((b) => resolve(b!)));
+      const transfer = new DataTransfer();
+      transfer.items.add(new File([blob], 'image.png', { type: 'image/png' }));
+      (input as HTMLInputElement).files = transfer.files;
+      input.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+    const handle = page.locator('[data-handle=e] rect');
+    const initialWidth = await page.locator('image[data-object-id]').getAttribute('width');
+    await expect(handle).toBeVisible();
+    const box = (await handle.boundingBox())!;
+    const x = box.x + box.width / 2,
+      y = box.y + box.height / 2;
+    const cdp = await page.context().newCDPSession(page);
+    const send = (
+      type: 'touchStart' | 'touchMove' | 'touchEnd',
+      touchPoints: { x: number; y: number; id: number }[],
+    ) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints });
+    await send('touchStart', [{ x, y, id: 0 }]);
+    await send('touchMove', [{ x: x - 12, y, id: 0 }]);
+    await send('touchStart', [
+      { x: x - 12, y, id: 0 },
+      { x: x - 100, y, id: 1 },
+    ]);
+    await send('touchMove', [
+      { x: x + 10, y, id: 0 },
+      { x: x - 122, y, id: 1 },
+    ]);
+    await send('touchEnd', []);
+    await expect(page.getByLabel('Zoom', { exact: true })).toHaveValue('1.11');
+    await expect(handle).toBeVisible();
+    await expect(page.locator('image[data-object-id]')).toHaveAttribute('width', initialWidth!);
+    await button(page, 'Undo').tap();
+    await expect(page.locator('image[data-object-id]')).toHaveCount(0);
+    await button(page, 'Insert visual signature').tap();
+    await page.getByLabel('Type a signature').fill('Local');
+    await button(page, 'Insert typed signature').tap();
+    await expect(page.locator('image[data-object-id]')).toHaveCount(1);
+  } finally {
+    await page.close();
+  }
+});
+
+test('insertion colors, live previews, duplication and transparency survive editable download', async ({ page }) => {
+  await page.goto('/editor?platform=web&shell=web');
+  await page.locator('.ed-start input[type=file]').first().setInputFiles(await sample());
+  const press = (name: string) => button(page, name).click();
+  const symbol = async (name: string) => {
+    await press('Symbols');
+    await page.getByRole('menuitem', { name, exact: true }).click();
+  };
+  const shape = async (name: string) => {
+    await press('Shapes');
+    await page.getByRole('menuitemradio', { name }).click();
+  };
+  await press('Fill color #facc15');
+  await page.getByLabel('Add border').check();
+  await press('Stroke color #16a34a');
+  await expect(button(page, 'Undo')).toBeDisabled();
+  await symbol('Check mark');
+  await expect(page.locator('[data-symbol="check"] path')).toHaveAttribute('stroke', '#16a34a');
+  await expect(button(page, 'Fill color')).toHaveCount(0);
+  await symbol('Cross');
+  await press('Stroke color #dc2626');
+  await page.keyboard.press('Control+d');
+  await expect(page.locator('[data-symbol="cross"] path[stroke="#dc2626"]')).toHaveCount(2);
+  await symbol('Star');
+  await press('Stroke color #facc15');
+  await shape('Arrow');
+  const head = page.locator('[data-object-id] polygon').first();
+  await press('Stroke color');
+  for (const color of ['#123456', '#8653b9']) {
+    await page.getByLabel('Hex color').fill(color);
+    await expect(head).toHaveAttribute('fill', color);
+  }
+  await press('Apply color');
+  await press('Undo');
+  await expect(head).toHaveAttribute('fill', '#16a34a');
+  await press('Redo');
+  await expect(head).toHaveAttribute('fill', '#8653b9');
+  await shape('Rectangle');
+  const rect = page.locator('rect[data-object-id]');
+  await expect(rect).toHaveAttribute('fill', '#facc15');
+  await expect(rect).toHaveAttribute('stroke', '#16a34a');
+  await press('Stroke color #2556cb');
+  await press('Fill color #ffffff');
+  await page.getByLabel('Fill', { exact: true }).uncheck();
+  await expect(rect).toHaveAttribute('fill', 'none');
+  await press('Undo');
+  await expect(rect).toHaveAttribute('fill', '#ffffff');
+  await press('Redo');
+  await expect(rect).toHaveAttribute('stroke', '#2556cb');
+  const download = page.waitForEvent('download');
+  await press('Save PDF');
+  const buffer = await readFile(await (await download).path());
+  const copy = await page.context().newPage();
+  await copy.goto('/editor?platform=web&shell=web');
+  await copy.locator('.ed-start input[type=file]').first()
+    .setInputFiles({ buffer, name: 'colors.pdf', mimeType: 'application/pdf' });
+  await expect(copy.locator('[data-symbol="cross"] path[stroke="#dc2626"]')).toHaveCount(2);
+  await expect(copy.locator('[data-symbol="star"] path')).toHaveAttribute('stroke', '#facc15');
+  await expect(copy.locator('[data-object-id] polygon').first()).toHaveAttribute('fill', '#8653b9');
+  await expect(copy.locator('rect[data-object-id][stroke="#2556cb"]')).toHaveAttribute('fill', 'none');
+  await copy.close();
+});
+
+test('touch properties set a transparent ellipse and custom stroke before insertion', async ({ browser }) => {
+  const page = await browser.newPage({ hasTouch: true, isMobile: true, viewport: { width: 360, height: 740 } });
+  try {
+    await page.goto('/editor?platform=android');
+    await page.locator('.ed-start input[type=file]').first().setInputFiles(await sample());
+    const tap = (name: string) => button(page, name).tap();
+    await tap('Properties');
+    await page.getByLabel('Fill', { exact: true }).uncheck();
+    await tap('Stroke color');
+    await page.getByLabel('Hex color').fill('#531298');
+    await tap('Apply color');
+    await tap('Done');
+    await tap('Shapes');
+    await page.getByRole('menuitemradio', { name: 'Ellipse' }).tap();
+    const ellipse = page.locator('ellipse[data-object-id]');
+    await expect(ellipse).toHaveAttribute('fill', 'none');
+    await expect(ellipse).toHaveAttribute('stroke', '#531298');
+    await tap('Properties');
+    await tap('Fill color #ffffff');
+    await tap('Stroke color #000000');
+    await expect(ellipse).toHaveAttribute('fill', '#ffffff');
+    await expect(ellipse).toHaveAttribute('stroke', '#000000');
+  } finally { await page.close(); }
+});

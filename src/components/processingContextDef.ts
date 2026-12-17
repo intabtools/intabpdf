@@ -4,6 +4,7 @@ import type { LoadingOperationDescriptor, LoadingProgress } from './loadingOpera
 
 export interface ProcessingContextType {
   isProcessing: boolean;
+  feedback?: 'pending' | 'inline' | 'full';
   isCancelling?: boolean;
   message: string;
   description?: string;

@@ -35,13 +35,13 @@ interface AppShellProps {
 export default function AppShell({ children, onSwitchToWeb, showAppLayout = true }: AppShellProps): ReactNode {
   const location = useLocation();
   const navigate = useNavigate();
-  const { setShowAppLayout } = useShell();
+  const { setShowAppLayout, activeWorkspace = 'none', isDark: ctxDark, toggleTheme: ctxToggleTheme } = useShell();
   const processing = useContext(ProcessingContext);
   const isProcessingActive = processing?.isProcessing ?? false;
   const isAndroid = getPlatformType() === 'android';
 
-  // Dark mode state with persistence in localStorage (permitted by privacy rules)
-  const [isDark, setIsDark] = useState<boolean>(() => {
+  // Fallback local theme state only when rendered standalone in unit tests without ShellContainer.
+  const [localDark, setLocalDark] = useState<boolean>(() => {
     try {
       const saved = localStorage.getItem('intab.theme');
       if (saved) return saved === 'dark';
@@ -54,6 +54,7 @@ export default function AppShell({ children, onSwitchToWeb, showAppLayout = true
       window.matchMedia('(prefers-color-scheme: dark)').matches
     );
   });
+  const isDark = ctxDark ?? localDark;
 
   // Collapsed sidebar state for desktop
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState<boolean>(() => {
@@ -70,19 +71,21 @@ export default function AppShell({ children, onSwitchToWeb, showAppLayout = true
   // Command palette state
   const [isPaletteOpen, setIsPaletteOpen] = useState(false);
 
-  // Publish the selected theme before the next paint.
+  // Publish the selected theme before the next paint when running standalone without ShellContainer.
   useLayoutEffect(() => {
-    document.documentElement.dataset.theme = isDark ? 'dark' : 'light';
+    if (ctxDark !== undefined) return;
+    document.documentElement.dataset.theme = localDark ? 'dark' : 'light';
     try {
-      localStorage.setItem('intab.theme', isDark ? 'dark' : 'light');
+      localStorage.setItem('intab.theme', localDark ? 'dark' : 'light');
     } catch {
       // Ignore
     }
-  }, [isDark]);
+  }, [ctxDark, localDark]);
 
   const toggleTheme = useCallback(() => {
-    setIsDark((prev) => !prev);
-  }, []);
+    if (ctxToggleTheme) ctxToggleTheme();
+    else setLocalDark((prev) => !prev);
+  }, [ctxToggleTheme]);
 
   const toggleSidebarCollapse = useCallback(() => {
     setIsSidebarCollapsed((prev) => {
@@ -117,9 +120,14 @@ export default function AppShell({ children, onSwitchToWeb, showAppLayout = true
         e.preventDefault();
         setIsPaletteOpen((prev) => !prev);
       } else if (isMod && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'b') {
-        if (typeof window !== 'undefined' && window.innerWidth >= 900) {
-          e.preventDefault();
-          toggleSidebarCollapse();
+        if (typeof window !== 'undefined') {
+          if (window.innerWidth >= 900) {
+            e.preventDefault();
+            toggleSidebarCollapse();
+          } else if (getPlatformType() === 'electron') {
+            e.preventDefault();
+            setIsDrawerOpen((prev) => !prev);
+          }
         }
       } else if (e.key === 'Escape') {
         if (!showAppLayout) {
@@ -201,7 +209,8 @@ export default function AppShell({ children, onSwitchToWeb, showAppLayout = true
   useRouteScrollRestoration(mainScrollRef, { disabled: isViewerPage });
   const viewer = useContext(ViewerContext);
   const isViewerLoading = viewer?.isLoading ?? false;
-  const isFullScreenOverlay = isViewerLoading || isProcessingActive;
+  const feedback = processing?.feedback ?? 'full';
+  const isFullScreenOverlay = isViewerLoading || (isProcessingActive && feedback === 'full');
 
   useLayoutEffect(() => {
     const bridge = window.NativeIntent;
@@ -221,8 +230,13 @@ export default function AppShell({ children, onSwitchToWeb, showAppLayout = true
 
   // Derive page title for breadcrumb
   let subTitle: string | undefined;
+  const isEditorPage = location.pathname === '/editor' || location.pathname.startsWith('/editor/');
+  const isDedicatedWorkspace = activeWorkspace !== 'none';
+  const showShellChrome = showAppLayout && !isFullScreenOverlay && !isDedicatedWorkspace;
   if (location.pathname === '/viewer' || location.pathname.startsWith('/viewer')) {
     subTitle = undefined;
+  } else if (import.meta.env.DEV && isEditorPage) {
+    subTitle = 'PDF Editor';
   } else if (location.pathname === '/about') {
     subTitle = 'About';
   } else if (location.pathname.startsWith('/tool/')) {
@@ -237,13 +251,16 @@ export default function AppShell({ children, onSwitchToWeb, showAppLayout = true
     <div
       className={`app ${isSubPage ? 'sub' : ''} ${isDrawerOpen ? 'dr' : ''} ${
         isSidebarCollapsed ? 'sc' : ''
-      } ${!showAppLayout || isFullScreenOverlay ? 'full-bleed' : ''} ${isViewerPage ? 'is-viewer' : ''} ${
+      } ${!showAppLayout || isFullScreenOverlay || isDedicatedWorkspace ? 'full-bleed' : ''} ${
+        isViewerPage ? 'is-viewer' : ''
+      } ${isDedicatedWorkspace ? 'is-workspace' : ''} ${
         isViewerLoading ? 'is-loading-pdf' : ''
       } ${isProcessingActive ? 'is-loading-processing' : ''}`}
     >
       {isViewerLoading && <PdfLoadingScreen message="Opening PDF…" />}
-      {!isViewerLoading && isProcessingActive && (
+      {!isViewerLoading && isProcessingActive && feedback !== 'pending' && (
         <ProcessingLoadingScreen
+          compact={feedback === 'inline'}
           message={processing?.message || 'Processing PDF…'}
           description={processing?.description}
           progress={processing?.progress}
@@ -251,7 +268,7 @@ export default function AppShell({ children, onSwitchToWeb, showAppLayout = true
         />
       )}
 
-      {showAppLayout && !isFullScreenOverlay && (
+      {showShellChrome && (
         <AppHeader
           onToggleSidebar={handleToggleMenu}
           onOpenPalette={() => setIsPaletteOpen(true)}
@@ -265,8 +282,8 @@ export default function AppShell({ children, onSwitchToWeb, showAppLayout = true
       )}
 
       <div className="body">
-        {showAppLayout && !isViewerPage && !isFullScreenOverlay && <NavigationRail />}
-        {showAppLayout && !isViewerPage && !isFullScreenOverlay && (
+        {showShellChrome && !isViewerPage && <NavigationRail />}
+        {showShellChrome && !isViewerPage && (
           <Sidebar
             onCloseDrawer={() => setIsDrawerOpen(false)}
             isCollapsed={isSidebarCollapsed}
@@ -274,17 +291,18 @@ export default function AppShell({ children, onSwitchToWeb, showAppLayout = true
         )}
         <main
           ref={mainScrollRef}
-          className={`main ${isViewerPage ? 'flush' : ''}`}
+          className={`main ${isViewerPage || isDedicatedWorkspace ? 'flush' : ''}`}
           id="main-content"
           style={isFullScreenOverlay ? { display: 'none' } : undefined}
+          inert={isProcessingActive || undefined}
           aria-hidden={isFullScreenOverlay ? true : undefined}
         >
-          <div className={`${animateMainWrap ? 'an' : ''} ${isViewerPage ? 'flush-wrap' : ''}`.trim()}>{children}</div>
+          <div className={`${animateMainWrap ? 'an' : ''} ${isViewerPage || isDedicatedWorkspace ? 'flush-wrap' : ''}`.trim()}>{children}</div>
         </main>
       </div>
 
-      {showAppLayout && !isFullScreenOverlay && <BottomNav />}
-      {showAppLayout && !isFullScreenOverlay && !isAndroid && (
+      {showShellChrome && <BottomNav />}
+      {showShellChrome && !isAndroid && (
         <StatusBar onSwitchToWeb={onSwitchToWeb} />
       )}
 

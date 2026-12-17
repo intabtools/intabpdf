@@ -1,11 +1,16 @@
+import { printDocument } from './printDocument';
+import PaperOrbit from '../components/PaperOrbit';
+import { useDocumentTitle } from '../platform/useDocumentTitle';
 // Screen component coordinating PDF viewer lifecycle, platform integrations, and sub-views.
+import type { Session } from '../editor/prepare';
+import { editorEligibility } from '../core/editor/limits';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { ClipboardEvent as ReactClipboardEvent, ReactNode } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { ShieldAlert } from 'lucide-react';
 import { useShell } from '../hooks/useShell';
 import { useToast } from '../hooks/useToast';
-import { getPlatformType } from '../platform';
+import { getPlatformType, platform } from '../platform';
 import { sharePdfDocument } from '../platform/share';
 import './viewer.css';
 
@@ -19,12 +24,14 @@ import PasswordDialog from '../components/PasswordDialog';
 import { createPdfLinkService, notifyPdfExternalLinkOutcome } from './pdfLinks';
 import { useViewer } from '../hooks/useViewer';
 import { useViewerFullscreen } from './useViewerFullscreen';
+import { useLoadingStage } from '../hooks/useLoadingStage';
 import { useViewerWheelZoom } from './useViewerWheelZoom';
 import { useViewerZoom } from './useViewerZoom';
 import { useViewerSearch } from './useViewerSearch';
 import { useViewerShortcuts } from './useViewerShortcuts';
 import { usePdfDocumentLoader } from './usePdfDocumentLoader';
-import { useViewerScrollSync } from './useViewerScrollSync';
+import { getReadingPosition, restoreReadingPosition, useViewerScrollSync } from './useViewerScrollSync';
+import { rotatePageSize, type ViewRotation } from './types';
 import {
   clampSelectionToPdfTextLayers,
   isSelectionInsidePdfTextLayer,
@@ -35,9 +42,11 @@ import {
 
 export type { SearchMatch } from './types';
 
-export default function ViewerPage(): ReactNode {
+export default function ViewerPage({ onPrepared, failure, clearFailure }: {
+  onPrepared?: (session: Session) => void; failure?: string; clearFailure?: () => void;
+} = {}): ReactNode {
   const navigate = useNavigate();
-  const { showAppLayout, setShowAppLayout } = useShell();
+  const { showAppLayout, setShowAppLayout, setActiveWorkspace, isDark = false, toggleTheme } = useShell();
 
   const [showThumbnails, setShowThumbnails] = useState(true);
   const [mobileThumbnailsOpen, setMobileThumbnailsOpen] = useState(false);
@@ -86,10 +95,24 @@ export default function ViewerPage(): ReactNode {
     activeDocFile = null,
     zoom: savedZoom = 100,
     isFitToWidth: savedIsFitToWidth = true,
+    viewRotation: savedViewRotation = 0,
     updateReadingState,
   } = useViewer();
   const { showToast } = useToast();
+  useDocumentTitle('viewer', pdfDoc && !error ? fileName : '');
   const isElectron = getPlatformType() === 'electron';
+  const [localViewRotation, setLocalViewRotation] = useState<ViewRotation>(0);
+  const viewRotation = updateReadingState ? savedViewRotation : localViewRotation;
+
+  useEffect(() => {
+    setActiveWorkspace?.(pdfDoc && !error ? 'viewer' : 'none');
+    return () => setActiveWorkspace?.('none');
+  }, [pdfDoc, error, setActiveWorkspace]);
+
+  const rotatedPageSizes = useMemo(
+    () => pageSizes.map((s) => rotatePageSize(s, viewRotation)),
+    [pageSizes, viewRotation],
+  );
 
   const handlePageChange = useCallback(
     (page: number) => {
@@ -162,7 +185,7 @@ export default function ViewerPage(): ReactNode {
   } = useViewerScrollSync({
     cancelSearchReveal,
     pdfDoc,
-    pageSizes,
+    pageSizes: rotatedPageSizes,
     currentPage,
     setCurrentPage: handlePageChange,
     numPages,
@@ -202,7 +225,7 @@ export default function ViewerPage(): ReactNode {
     zoomOut,
     toggleFitOrZoom,
   } = useViewerZoom({
-    pageSizes,
+    pageSizes: rotatedPageSizes,
     cvsWidth,
     scrollRootRef,
     pagesWrapperRef,
@@ -214,7 +237,7 @@ export default function ViewerPage(): ReactNode {
   });
 
   useViewerWheelZoom({
-    doc: isElectron ? pdfDoc : null,
+    doc: isElectron || (import.meta.env.DEV && getPlatformType() === 'web') ? pdfDoc : null,
     scrollRootRef,
     pagesWrapperRef,
     effectiveScale,
@@ -270,6 +293,110 @@ export default function ViewerPage(): ReactNode {
       showToast(`Selected text on page ${targetPage} of ${numPages}`);
     }
   }, [allowCopying, currentPage, numPages, showToast]);
+
+  const handleRotateView = useCallback(
+    (delta: 90 | 270) => {
+      const root = scrollRootRef.current;
+      const anchor = root ? getReadingPosition(root) : null;
+      const next = (((viewRotation + delta) % 360) as ViewRotation);
+      if (updateReadingState) {
+        updateReadingState({ viewRotation: next });
+      } else {
+        setLocalViewRotation(next);
+      }
+      if (root && anchor) {
+        requestAnimationFrame(() => {
+          if (scrollRootRef.current === root) restoreReadingPosition(root, anchor);
+        });
+      }
+    },
+    [viewRotation, updateReadingState],
+  );
+
+  const handleSaveCopy = useCallback(async () => {
+    if (!activeDocFile || !platform.saveFile) return;
+    try {
+      const result = await platform.saveFile(
+        activeDocFile.bytes,
+        fileName || activeDocFile.name || 'document.pdf',
+        'application/pdf',
+      );
+      if (result?.saved) {
+        showToast(result.cleanupWarning?.message || (result.outcome === 'saved' || result.outcome === 'replaced'
+          ? 'PDF copy saved.' : 'Download started. Check your downloads.'));
+      } else if (result?.outcome !== 'cancelled') {
+        showToast('Could not save a copy of this PDF.');
+      }
+    } catch {
+      showToast('Could not save a copy of this PDF.');
+    }
+  }, [activeDocFile, fileName, showToast]);
+
+  const preparing = useRef<AbortController | null>(null);
+  const [preparation, setPreparation] = useState('');
+  const checking = preparation === 'Preparing Editor…';
+  const feedback = useLoadingStage(checking);
+  const [preparingFile, setPreparingFile] = useState(activeDocFile);
+  if (preparingFile !== activeDocFile) {
+    setPreparingFile(activeDocFile);
+    setPreparation('');
+  }
+  const restoreEditFocus = useCallback(() => {
+    requestAnimationFrame(() => {
+      const button = shellRef.current?.querySelector<HTMLButtonElement>('.vtb-edit-btn');
+      const target = button?.offsetWidth ? button : shellRef.current?.querySelector<HTMLButtonElement>('.vtb-more-trigger');
+      target?.focus({ preventScroll: true });
+    });
+  }, []);
+  useEffect(() => {
+    return () => {
+      preparing.current?.abort();
+      preparing.current = null;
+    };
+  }, [activeDocFile, pdfDoc]);
+  useEffect(() => {
+    if (failure) restoreEditFocus();
+  }, [failure, restoreEditFocus]);
+  const cancelPreparation = () => {
+    preparing.current?.abort();
+    preparing.current = null;
+    clearFailure?.();
+    setPreparation('');
+    restoreEditFocus();
+  };
+  const handleEditPdf = import.meta.env.DEV && onPrepared && activeDocFile && pdfDoc && !isLoading
+    ? async () => {
+      if (preparing.current) return;
+      clearFailure?.();
+      const problem = editorEligibility(activeDocFile.bytes, pdfDoc.numPages);
+      if (problem) {
+        setPreparation(problem);
+        restoreEditFocus();
+        return;
+      }
+      const job = new AbortController();
+      preparing.current = job;
+      setPreparation('Preparing Editor…');
+      try {
+        const [{ prepareEditor }] = await Promise.all([import('../editor/prepare'), import('../editor/EditorPage')]);
+        if (job.signal.aborted) return;
+        const session = await prepareEditor(activeDocFile, job.signal, { page: currentPage - 1, pdf: pdfDoc });
+        if (job.signal.aborted) {
+          const { destroyPdf } = await import('./renderPage');
+          if (!session.borrowed) await destroyPdf(session.pdf);
+          return;
+        }
+        preparing.current = null;
+        setPreparation('');
+        onPrepared(session);
+        navigate({ pathname: '/editor', search: window.location.search }, { state: { fromViewer: true } });
+      } catch (e) {
+        if (job.signal.aborted) return;
+        preparing.current = null;
+        setPreparation(e instanceof Error ? e.message : 'Could not prepare this PDF for editing.');
+        restoreEditFocus();
+      }
+    } : undefined;
 
   const handleSharePdf = useCallback(async () => {
     const outcome = await sharePdfDocument({
@@ -354,7 +481,27 @@ export default function ViewerPage(): ReactNode {
     };
   }, [pdfDoc, allowCopying, currentPage, selectCurrentPageText, showToast]);
 
+  const printing = useRef<AbortController | null>(null);
+  useEffect(() => () => {
+    printing.current?.abort();
+    printing.current = null;
+  }, [pdfDoc, activeDocFile]);
+  const handlePrint = useCallback(async () => {
+    if (!pdfDoc || !activeDocFile || isLoading || printing.current || document.querySelector('[aria-modal="true"]')) return;
+    const job = new AbortController();
+    printing.current = job;
+    try {
+      const feedback = await printDocument(pdfDoc, activeDocFile, job.signal);
+      if (feedback && !job.signal.aborted) showToast(feedback);
+    } catch {
+      if (!job.signal.aborted) showToast('Unable to open printing for this PDF.');
+    } finally {
+      if (printing.current === job) printing.current = null;
+    }
+  }, [pdfDoc, activeDocFile, isLoading, showToast]);
+
   useViewerShortcuts({
+    onPrint: handlePrint,
     isSearchOpen,
     setIsSearchOpen,
     searchInputRef,
@@ -426,10 +573,18 @@ export default function ViewerPage(): ReactNode {
       {!isFullscreen && (
         <ViewerToolbar
           pdfDoc={pdfDoc}
+          fileName={fileName}
           isLoading={isLoading}
           onOpenClick={() => void handleOpenClick()}
           onOpenPalette={handleOpenPalette}
           onCloseDocument={() => void handleCloseDocument()}
+          onSaveCopy={activeDocFile ? () => void handleSaveCopy() : undefined}
+          onEditPdf={handleEditPdf}
+          viewRotation={viewRotation}
+          onRotateViewCw={() => handleRotateView(90)}
+          onRotateViewCcw={() => handleRotateView(270)}
+          isDark={isDark}
+          onToggleTheme={toggleTheme}
           showThumbnails={railVisible}
           usesThumbnailDrawer={usesThumbnailDrawer}
           mobileThumbnailsOpen={mobileThumbnailsOpen}
@@ -464,6 +619,7 @@ export default function ViewerPage(): ReactNode {
           onToggleFitOrZoom={toggleFitOrZoom}
           isSearchOpen={isSearchOpen}
           onToggleSearch={handleToggleSearch}
+          onPrint={pdfDoc && activeDocFile && !isLoading ? handlePrint : undefined}
           onSharePdf={!isElectron && pdfDoc ? () => void handleSharePdf() : undefined}
           isFullscreen={isFullscreen}
           onToggleFullscreen={() => void toggleFullscreen()}
@@ -508,6 +664,16 @@ export default function ViewerPage(): ReactNode {
         />
       )}
 
+      {import.meta.env.DEV && (failure || preparation) && (!checking || feedback !== 'pending') && (
+        <div className="viewer-edit-feedback" data-find-open={isSearchOpen}>
+          {checking && <PaperOrbit size={32} />}
+          <span role="status">{failure || preparation}{!checking && ' You can keep reading here.'}</span>
+          {!checking && <button type="button" className="btn btn-secondary" onClick={handleEditPdf}>Retry</button>}
+          <button type="button" className="btn btn-secondary" onClick={cancelPreparation}>
+            {checking ? 'Cancel' : 'Dismiss'}
+          </button>
+        </div>
+      )}
       {pdfDoc && !error && !allowCopying && (
         <div className="viewer-permission-banner" role="status" aria-live="polite">
           <ShieldAlert size={14} aria-hidden="true" />
@@ -539,6 +705,7 @@ export default function ViewerPage(): ReactNode {
             numPages={numPages}
             pageSizes={pageSizes}
             currentPage={currentPage}
+            viewRotation={viewRotation}
             showThumbnails={railVisible}
             mobileThumbnailsOpen={mobileThumbnailsOpen}
             setMobileThumbnailsOpen={setMobileThumbnailsOpen}
@@ -560,6 +727,7 @@ export default function ViewerPage(): ReactNode {
           fileName={fileName}
           numPages={numPages}
           pageSizes={pageSizes}
+          viewRotation={viewRotation}
           isLoading={isLoading}
           error={error}
           scrollRootRef={scrollRootRef}

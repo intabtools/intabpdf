@@ -11,7 +11,13 @@ import type { SignOptions } from '../sign';
 import type { ProtectPdfOptions } from '../protect';
 import type { UnlockPdfOptions } from '../unlock';
 
+import type { EditorRequest, OpenResult } from '../editor/scene';
+
+type Result = Uint8Array | OpenResult;
+
 export type PdfOperation =
+  | 'editor-open'
+  | 'editor-save'
   | 'merge'
   | 'rotate'
   | 'remove-pages'
@@ -25,6 +31,8 @@ export type PdfOperation =
   | 'unlock';
 
 export interface OperationPayloads {
+  'editor-open': { buffer: Uint8Array };
+  'editor-save': EditorRequest;
   merge: { buffers: Uint8Array[]; options?: MergeOptions };
   rotate: { buffer: Uint8Array; options?: RotateOptions };
   'remove-pages': { buffer: Uint8Array; pageIndices: number[] };
@@ -55,7 +63,7 @@ interface InternalRequest<T extends PdfOperation = PdfOperation> {
   state: 'queued' | 'active' | 'settled';
   terminalReason: TerminalReason | null;
   settled: boolean;
-  resolve: (result: Uint8Array) => void;
+  resolve: (result: Result) => void;
   reject: (error: Error) => void;
   timer: ReturnType<typeof setTimeout> | null;
   cleanupCallerAbortListener: (() => void) | null;
@@ -97,11 +105,13 @@ class PdfProcessingService {
    * Public entrypoint: queues request and returns Promise.
    * Supports both execute(op, payload, options) and legacy execute(op, payload, timeoutMs).
    */
+  public execute(operation: 'editor-open', payload: OperationPayloads['editor-open'], options?: ExecuteOptions): Promise<OpenResult>;
+  public execute<T extends Exclude<PdfOperation, 'editor-open'>>(operation: T, payload: OperationPayloads[T], options?: ExecuteOptions | number): Promise<Uint8Array>;
   public execute<T extends PdfOperation>(
     operation: T,
     payload: OperationPayloads[T],
     optionsOrTimeout?: ExecuteOptions | number
-  ): Promise<Uint8Array> {
+  ): Promise<Result> {
     let timeoutMs: number | undefined;
     let callerSignal: AbortSignal | undefined;
 
@@ -122,7 +132,7 @@ class PdfProcessingService {
     const effectiveTimeoutMs = timeoutMs ?? this.getDefaultTimeout(operation);
     const internalController = new AbortController();
 
-    return new Promise<Uint8Array>((resolve, reject) => {
+    return new Promise<Result>((resolve, reject) => {
       const req: InternalRequest<T> = {
         id,
         operation,
@@ -168,7 +178,7 @@ class PdfProcessingService {
   private settleQueuedRequest(
     req: InternalRequest,
     action: 'resolve' | 'reject',
-    value: Uint8Array | Error
+    value: Result | Error
   ): void {
     if (req.state !== 'queued' || this.activeRequest === req || req.settled) {
       return;
@@ -188,7 +198,7 @@ class PdfProcessingService {
     }
 
     if (action === 'resolve') {
-      req.resolve(value as Uint8Array);
+      req.resolve(value as Result);
     } else {
       req.reject(value as Error);
     }
@@ -311,7 +321,7 @@ class PdfProcessingService {
     req.dispatchedWorker = worker;
 
     worker.onmessage = (
-      e: MessageEvent<{ id: string; ok: boolean; result?: Uint8Array; error?: string }>
+      e: MessageEvent<{ id: string; ok: boolean; result?: Result; error?: string }>
     ) => {
       // 1. Validate active request identity, worker instance, and settlement
       if (this.activeRequest !== req || req.dispatchedWorker !== worker || req.settled) {
@@ -435,7 +445,7 @@ class PdfProcessingService {
   private settleActiveRequest(
     expectedActiveReq: InternalRequest,
     action: 'resolve' | 'reject',
-    value: Uint8Array | Error
+    value: Result | Error
   ): void {
     if (this.activeRequest !== expectedActiveReq || expectedActiveReq.settled) {
       return;
@@ -462,7 +472,7 @@ class PdfProcessingService {
     this.activeRequest = null;
 
     if (action === 'resolve') {
-      expectedActiveReq.resolve(value as Uint8Array);
+      expectedActiveReq.resolve(value as Result);
     } else {
       expectedActiveReq.reject(value as Error);
     }
@@ -534,6 +544,10 @@ class PdfProcessingService {
       throw signal.reason || new DOMException('Operation was aborted.', 'AbortError');
     }
 
+    // Parsing editor input requires a terminable worker.
+    if (import.meta.env.DEV && (operation === 'editor-open' || operation === 'editor-save')) {
+      throw new Error('The editor needs a working PDF worker. Reload and try again.');
+    }
     switch (operation) {
       case 'merge': {
         const { mergePdfs } = await import('../merge');

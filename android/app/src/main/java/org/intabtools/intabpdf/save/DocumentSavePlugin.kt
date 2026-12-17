@@ -3,6 +3,7 @@ package org.intabtools.intabpdf.save
 import android.app.Activity
 import android.content.Intent
 import android.net.Uri
+import android.print.PrintManager
 import android.os.Build
 import android.provider.DocumentsContract
 import android.provider.OpenableColumns
@@ -17,6 +18,7 @@ import com.getcapacitor.PluginMethod
 import com.getcapacitor.annotation.ActivityCallback
 import com.getcapacitor.annotation.CapacitorPlugin
 import java.io.File
+import java.io.FileInputStream
 import java.util.Collections
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
@@ -238,6 +240,42 @@ class DocumentSavePlugin : Plugin() {
             } finally {
                 if (releaseOnExit) {
                     transferManager.releaseTransfer(transferId)
+                }
+            }
+        }
+    }
+
+    @PluginMethod
+    fun printStagedPdf(call: PluginCall) {
+        val id = call.getString("transferId").orEmpty()
+        val pages = call.data.optInt("pageCount", 0)
+        if (id.isBlank() || pages <= 0) {
+            call.reject("Invalid print request.")
+            return
+        }
+        submitIo(call) {
+            val input = try {
+                val file = transferManager.getVerifiedCompletedFile(id, TransferPurpose.SHARE)
+                check(file.name == "document.pdf")
+                FileInputStream(file)
+            } catch (_: Exception) {
+                call.reject("Could not prepare PDF for printing.")
+                return@submitIo
+            }
+            // Unlink private staging immediately. Only the open descriptor
+            // survives until the print service finishes or cancels.
+            transferManager.releaseTransfer(id)
+            val adapter = PdfPrintAdapter(input, pages, ioExecutor)
+            activity.runOnUiThread {
+                try {
+                    val host = activity
+                    check(!host.isFinishing && !host.isDestroyed && !ioExecutor.isShutdown)
+                    val manager = host.getSystemService(PrintManager::class.java)
+                    checkNotNull(manager?.print("InTabPDF", adapter, null))
+                    call.resolve()
+                } catch (_: Exception) {
+                    adapter.onFinish()
+                    call.reject("System printing is unavailable.")
                 }
             }
         }

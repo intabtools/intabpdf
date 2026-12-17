@@ -330,6 +330,11 @@ export function notifyFileOpenError(message: string): void {
 let lastDispatchedName: string | null = null;
 let lastDispatchedTime = 0;
 
+// A declined OS open may be retried immediately. Leave the launch queue alone.
+export function allowOpenRetry(file: OpenedFile) {
+    if (lastDispatchedName === file.name) lastDispatchedName = null;
+}
+
 function dispatchFile(file: OpenedFile) {
     const now = Date.now();
     // Guard against identical file event dispatched within 500ms

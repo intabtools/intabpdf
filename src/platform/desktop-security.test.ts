@@ -3,6 +3,7 @@ import { createRequire } from 'node:module';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { runInNewContext } from 'node:vm';
+import { documentBasename } from './useDocumentTitle';
 import { expect, it, vi } from 'vitest';
 
 const dir = resolve(__dirname, '../../electron');
@@ -14,15 +15,20 @@ async function start(isPackaged: boolean, dev: boolean) {
   const mainFrame = { url: pathToFileURL(bundled).href };
   const webContents = { mainFrame, on: vi.fn(), setWindowOpenHandler: vi.fn(), send: vi.fn() };
   const loadFile = vi.fn(), loadURL = vi.fn(), log = vi.fn();
-  const ipc = new Map<string, (event: unknown) => void>();
+  const ipc = new Map<string, (event: unknown, state?: unknown) => void>();
+  const handlers = new Map<string, (event: unknown, data: unknown) => unknown>();
+  const owners = new Map<unknown, unknown>();
+  const setTitle = vi.fn();
   const onBeforeRequest = vi.fn();
   const electron = {
     app: { isPackaged, requestSingleInstanceLock: () => true, whenReady: () => Promise.resolve(), on: vi.fn() },
-    ipcMain: { on: ipc.set.bind(ipc), handle: vi.fn() },
+    ipcMain: { on: ipc.set.bind(ipc), handle: handlers.set.bind(handlers) },
     session: { defaultSession: {
       webRequest: { onBeforeRequest }, setPermissionRequestHandler: vi.fn(), setPermissionCheckHandler: vi.fn(),
     } },
     BrowserWindow: class {
+      constructor() { owners.set(webContents, this); }
+      static fromWebContents = (sender: unknown) => owners.get(sender) ?? null;
       webContents = webContents;
       loadFile = loadFile;
       loadURL = loadURL;
@@ -30,18 +36,18 @@ async function start(isPackaged: boolean, dev: boolean) {
       on = vi.fn();
       setMenuBarVisibility = vi.fn();
       removeMenu = vi.fn();
-      setTitle = vi.fn();
+      setTitle = setTitle;
     },
   };
   const fs = { promises: { stat: vi.fn().mockRejectedValue(new Error('private-fixture.pdf')) } };
   runInNewContext(readFileSync(entry, 'utf8'), {
-    __dirname: dir, URL, console: { error: log }, queueMicrotask,
+    __dirname: dir, URL, Uint8Array, Buffer, console: { error: log }, queueMicrotask,
     process: { argv: ['reader', ...(dev ? ['--dev'] : []), 'private-fixture.pdf'], env: { INTAB_TEST_DIST: 'fixture' } },
     require: (id: string) => id === 'electron' ? electron : id === 'fs' ? fs : localRequire(id),
   });
   await Promise.resolve();
   const event = { sender: webContents, senderFrame: mainFrame, returnValue: false };
-  return { loadFile, loadURL, event, ipc, log, onBeforeRequest };
+  return { loadFile, loadURL, event, ipc, handlers, log, onBeforeRequest, setTitle };
 }
 
 it('uses the bundled frontend and rejects dev requests in packaged builds even with --dev', async () => {
@@ -73,4 +79,53 @@ it('keeps local paths and raw errors out of desktop logs on read failure', async
   ipc.get('renderer-ready')!(event);
   await vi.waitFor(() => expect(event.sender.send).toHaveBeenCalledWith('open-pdf-error', expect.anything()));
   expect(log.mock.calls.flat().join(' ')).not.toContain('private-fixture');
+});
+
+it('restricts native window state to the trusted sending frame and bounded document basenames', async () => {
+  const { ipc, event, setTitle } = await start(true, false);
+  const update = ipc.get('document-state')!;
+  const name = '訂正 & café — (A) 😀.pdf';
+  expect(documentBasename('C:\\private\\' + name)).toBe(name);
+  expect(documentBasename('/private/\u202e' + name)).toBe(name);
+  const long = documentBasename('😀'.repeat(500) + '.pdf');
+  expect(long.length).toBeLessThanOrEqual(512);
+  expect(long.endsWith('.pdf')).toBe(true);
+  const viewer = { workspace: 'viewer', name };
+  const editor = { workspace: 'editor', name, dirty: false };
+  update(event, viewer);
+  expect(setTitle).toHaveBeenLastCalledWith(name + ' — InTabPDF');
+  update(event, editor);
+  expect(setTitle).toHaveBeenLastCalledWith(name + ' — InTabPDF Editor');
+  update(event, { ...editor, dirty: true });
+  expect(setTitle).toHaveBeenLastCalledWith('* ' + name + ' — InTabPDF Editor');
+  setTitle.mockClear();
+  update({ ...event, sender: {} }, viewer);
+  update({ ...event, senderFrame: { ...event.senderFrame } }, viewer);
+  for (const bad of [null, [], { workspace: 'none', name }, { ...viewer, windowId: 1 },
+    { ...viewer, dirty: true }, { ...editor, dirty: 1 }, { workspace: 'custom', name },
+    ...['', 'x'.repeat(513), 'a/b.pdf', 'c:\\b.pdf', 'a\nb.pdf', 'a\u202eb.pdf'].map(name => ({ ...viewer, name }))]) {
+    update(event, bad);
+  }
+  expect(setTitle).not.toHaveBeenCalled();
+  update(event, { workspace: 'none' });
+  expect(setTitle).toHaveBeenCalledWith('InTabPDF');
+  event.senderFrame.url = 'https://example.invalid/';
+  update(event, viewer);
+  expect(setTitle).toHaveBeenCalledTimes(1);
+  const navigation = event.sender.on.mock.calls.find(([key]) => key === 'did-start-navigation')![1];
+  navigation({}, '', false, true);
+  expect(setTitle).toHaveBeenLastCalledWith('InTabPDF');
+});
+
+it('accepts print IPC only on trusted Viewer main frames with a bounded PDF payload', async () => {
+  const { handlers, event } = await start(true, false);
+  const preview = handlers.get('preview-print-pdf')!;
+  const bytes = Buffer.from('%PDF-1.7');
+  expect(preview(event, bytes)).toBe(false);
+  event.senderFrame.url += '#/viewer';
+  expect(preview({ ...event, senderFrame: { ...event.senderFrame } }, bytes)).toBe(false);
+  expect(preview({ ...event, sender: {} }, bytes)).toBe(false);
+  for (const payload of [null, 'file:///document.pdf', new Uint8Array(0), Buffer.from('HTML text')]) {
+    expect(preview(event, payload)).toBe(false);
+  }
 });

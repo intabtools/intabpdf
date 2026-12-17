@@ -96,6 +96,21 @@ export default function HomePage(): ReactNode {
             <div key={category}>
               <h3 className="wgl">{category}</h3>
               <div className="wgrid">
+                {import.meta.env.DEV && category === 'Sign and convert' && (
+                  <Link
+                    to="/editor"
+                    className="tc"
+                    aria-label="PDF Editor: Add text boxes, shapes and drawings locally"
+                  >
+                    <span className="tci">
+                      <ToolIcon name="pen" size={22} />
+                    </span>
+                    <span>
+                      <b>PDF Editor</b>
+                      <small>Add text boxes, shapes and drawings locally</small>
+                    </span>
+                  </Link>
+                )}
                 {tools.map((tool) => (
                   <Link
                     key={tool.id}
@@ -232,6 +247,19 @@ export default function HomePage(): ReactNode {
                       <small>Turn paper pages into a PDF</small>
                     </span>
                   </button>
+                )}
+                {import.meta.env.DEV && category === 'Sign and convert' && (
+                  <Link
+                    to="/editor"
+                    className="cell"
+                    aria-label="PDF Editor: Add text boxes, shapes and drawings locally"
+                  >
+                    <ToolIcon name="pen" size={24} />
+                    <span>
+                      <b>PDF Editor</b>
+                      <small>Add text boxes, shapes and drawings locally</small>
+                    </span>
+                  </Link>
                 )}
                 {categoryTools.map((tool) => (
                   <Link

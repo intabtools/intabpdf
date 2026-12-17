@@ -66,6 +66,9 @@ ipcRenderer.on('context-select-all', () => {
 });
 
 contextBridge.exposeInMainWorld('intab', {
+  previewPrintPdf: (bytes) => bytes instanceof Uint8Array && bytes.byteLength <= 200 * 1024 * 1024
+    ? ipcRenderer.invoke('preview-print-pdf', bytes) : Promise.resolve(false),
+  setDocumentState: (state) => ipcRenderer.send('document-state', state),
   hasPendingPdf: () => {
     try {
       if (backlog.length > 0 || errorBacklog.length > 0) return true;

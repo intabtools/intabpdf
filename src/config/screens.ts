@@ -32,10 +32,10 @@ export const APP_CONFIG: AppConfiguration = {
 
 /**
  * Checks whether a particular screen is enabled in configuration.
- * On web, the in-app embedded viewer screen is disabled in favor of native browser viewing in a new tab.
+ * The development web Viewer supports local Editor handoff. Public web previews use a new tab.
  */
 export function isScreenEnabled(screenId: ScreenId, platform: PlatformType = getPlatformType()): boolean {
-  if (screenId === 'viewer' && platform === 'web') {
+  if (screenId === 'viewer' && platform === 'web' && !import.meta.env.DEV) {
     return false;
   }
   return APP_CONFIG.enabledScreens[screenId] ?? false;

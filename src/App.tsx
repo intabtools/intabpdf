@@ -1,6 +1,7 @@
-import { Component, Suspense, lazy, useContext, useEffect } from 'react';
+import { Activity, Component, Suspense, lazy, useCallback, useContext, useEffect, useState } from 'react';
+import type { Session } from './editor/prepare';
 import type { ReactNode } from 'react';
-import { Navigate, Route, Routes, useLocation } from 'react-router-dom';
+import { Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 import ShellContainer from './components/ShellContainer';
 import { ToastProvider } from './components/ToastContext';
 import { ProcessingProvider } from './components/ProcessingContext';
@@ -13,12 +14,47 @@ import { getInitialDestination, isScreenEnabled, resolveDestination } from './co
 import { getPlatformType } from './platform';
 import { setKeepScreenAwake } from './platform/screenAwake';
 
+import { useLoadingStage } from './hooks/useLoadingStage';
+import PaperOrbit from './components/PaperOrbit';
 import HomePage from './pages/HomePage';
 
 // On-demand lazy-loaded secondary screens; HomePage loads eagerly for instant initial paint
+const EditorPage = import.meta.env.DEV ? lazy(() => import('./editor/EditorPage')) : null;
 const ViewerPage = lazy(() => import('./viewer/ViewerPage'));
 const AboutPage = lazy(() => import('./pages/AboutPage'));
 const ToolPage = lazy(() => import('./pages/ToolPage'));
+
+// A Viewer-initiated edit keeps the reader's DOM and React state, while
+// Activity disconnects shortcuts, subscriptions and rendering effects.
+// Only a route token crosses history. The prepared proxy stays in this window.
+function DocumentWorkspace() {
+  const location = useLocation();
+  const navigate = useNavigate();
+  const [prepared, setPrepared] = useState<Session | null>(null);
+  const [failure, setFailure] = useState('');
+  const editing = location.pathname === '/editor';
+  const adopted = editing && location.state?.fromViewer && prepared;
+  const [previousKey, setPreviousKey] = useState(location.key);
+  if (previousKey !== location.key) {
+    setPreviousKey(location.key);
+    if (!adopted) setPrepared(null);
+  }
+  useEffect(() => () => {
+    if (prepared && !prepared.borrowed) void import('./viewer/renderPage').then(({ destroyPdf }) => destroyPdf(prepared.pdf));
+  }, [prepared]);
+  const rollback = useCallback((message: string) => {
+    setFailure(message);
+    navigate(-1);
+  }, [navigate]);
+  return <>
+    {(!editing || adopted) && (
+      <Activity mode={editing ? 'hidden' : 'visible'}>
+        <ViewerPage onPrepared={setPrepared} failure={failure} clearFailure={() => setFailure('')} />
+      </Activity>
+    )}
+    {editing && EditorPage && <EditorPage prepared={adopted || null} onPreviewFailure={rollback} />}
+  </>;
+}
 
 interface ErrorBoundaryProps {
   children: ReactNode;
@@ -66,7 +102,16 @@ class ScreenErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySta
   }
 }
 
+function EditorFallback() {
+  const stage = useLoadingStage(true);
+  return stage === 'pending' ? null : <div className="cnt" role="status"><PaperOrbit size={24} /> Loading Editor…</div>;
+}
+
 function PageSuspenseFallback() {
+  const location = useLocation();
+  if (import.meta.env.DEV && location.pathname === '/editor') {
+    return <EditorFallback />;
+  }
   return (
     <div
       className="cnt"
@@ -141,6 +186,7 @@ export default function App(): ReactNode {
               <ScreenErrorBoundary>
                 <Suspense fallback={<PageSuspenseFallback />}>
                   <Routes>
+                    {EditorPage && <Route path="/editor" element={<DocumentWorkspace />} />}
                     <Route
                       path="/"
                       element={
@@ -157,7 +203,7 @@ export default function App(): ReactNode {
                       path="/viewer"
                       element={
                         isScreenEnabled('viewer', platform) ? (
-                          <ViewerPage />
+                          import.meta.env.DEV ? <DocumentWorkspace /> : <ViewerPage />
                         ) : (
                           <Navigate to={initialDest} replace />
                         )

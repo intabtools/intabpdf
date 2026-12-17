@@ -104,6 +104,34 @@ describe('Navigation Dev Buttons ("App view" and "Desktop view")', () => {
     expect(prodHtml).not.toContain('Switch to Website view');
   });
 
+  it('uses Electron verification build identification instead of "Website view" on desktop verification builds', () => {
+    (import.meta.env as { DEV: boolean }).DEV = true;
+    vi.stubGlobal('window', { location: { search: '' }, intab: { onOpenPdf: () => () => {} } });
+    try {
+      const electronHeaderHtml = renderToString(
+        <MemoryRouter>
+          <AppHeader
+            onToggleSidebar={() => {}}
+            onOpenPalette={() => {}}
+            isDark={false}
+            onToggleTheme={() => {}}
+            isSidebarCollapsed={false}
+            isDrawerOpen={false}
+            onSwitchToWeb={() => {}}
+          />
+        </MemoryRouter>
+      );
+      expect(electronHeaderHtml).not.toContain('Website view');
+      expect(electronHeaderHtml).toContain('Verification build');
+
+      const electronStatusHtml = renderToString(<StatusBar onSwitchToWeb={() => {}} />);
+      expect(electronStatusHtml).not.toContain('Website view');
+      expect(electronStatusHtml).toContain('Electron · Verification');
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it('supports onSwitchToDesktop callback and handles button click behaviors', () => {
     let appSwitched = false;
     let desktopSwitched = false;

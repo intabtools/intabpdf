@@ -33,16 +33,16 @@ describe('config/screens', () => {
     expect(isScreenEnabled('home')).toBe(true);
     expect(isScreenEnabled('about')).toBe(true);
     expect(isScreenEnabled('tool')).toBe(true);
-    // On web, embedded viewer screen is disabled in favor of native browser viewing
-    expect(isScreenEnabled('viewer', 'web')).toBe(false);
+    // Web Viewer handoff is development-only
+    expect(isScreenEnabled('viewer', 'web')).toBe(import.meta.env.DEV);
     expect(isScreenEnabled('viewer', 'electron')).toBe(true);
     expect(isScreenEnabled('viewer', 'android')).toBe(true);
   });
 
   it('resolves valid destinations', () => {
     expect(resolveDestination('/', 'web')).toBe('/');
-    // Web falls back to home when attempting to navigate to embedded /viewer
-    expect(resolveDestination('/viewer', 'web')).toBe('/');
+    // Public web keeps its Home fallback
+    expect(resolveDestination('/viewer', 'web')).toBe(import.meta.env.DEV ? '/viewer' : '/');
     expect(resolveDestination('/viewer', 'electron')).toBe('/viewer');
     expect(resolveDestination('/viewer', 'android')).toBe('/viewer');
     expect(resolveDestination('/about', 'android')).toBe('/about');
