@@ -1101,8 +1101,10 @@ html[data-platform="android"] .cell svg {
   transition: transform 0.15s, box-shadow 0.15s;
 }
 
-.pg-thumb-btn:hover {
-  transform: scale(1.06);
+@media (hover: hover) and (pointer: fine) {
+  .pg-thumb-btn:hover {
+    transform: scale(1.06);
+  }
 }
 
 .pg-thumb-btn:focus-visible {

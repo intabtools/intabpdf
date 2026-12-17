@@ -84,3 +84,16 @@ test.describe('Section 3: Exhaustive Single-File and Multi-File Handling Verific
     });
   }
 });
+
+test('one staged PDF has a singular merge label and only images expose a preview button', async ({ page }) => {
+  await page.goto('/tool/merge');
+  await page.locator('input[type=file]').first().setInputFiles(samplePdf);
+  await expect(page.getByRole('button', { name: 'Merge 1 file', exact: true })).toBeEnabled();
+  await expect(page.locator('.pgw .pg')).toBeVisible();
+  await expect(page.locator('.pgw button')).toHaveCount(0);
+
+  await page.goto('/tool/images-to-pdf');
+  await page.locator('input[type=file]').first().setInputFiles(samplePng);
+  await page.getByRole('button', { name: 'Preview sample.png' }).click();
+  await expect(page.locator('.lightbox-scrim')).toBeVisible();
+});

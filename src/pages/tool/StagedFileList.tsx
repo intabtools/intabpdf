@@ -90,6 +90,24 @@ export default function StagedFileList({
         const isFileImage = Boolean(
           file.name.match(/\.(jpe?g|png|webp|gif|bmp)$/i) && file.bytes
         );
+        const thumbnail = (
+          <div className="pg">
+            <div
+              className="pgi"
+              style={{
+                overflow: 'hidden',
+                width: '100%',
+                height: '100%',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                padding: 0,
+              }}
+            >
+              <ThumbnailPreview file={file} rotation={imageEdits?.[file.id]?.rotation || 0} />
+            </div>
+          </div>
+        );
         const isDragOver = dragOver?.index === index;
         const dragOverClass = isDragOver
           ? dragOver.position === 'before'
@@ -127,37 +145,21 @@ export default function StagedFileList({
             )}
 
             <span className="pgw">
-              <button
-                type="button"
-                className="pg-thumb-btn"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  if (isFileImage) {
+              {isFileImage ? (
+                <button
+                  type="button"
+                  className="pg-thumb-btn"
+                  onClick={(e) => {
+                    e.stopPropagation();
                     onPreviewImage(index);
-                  }
-                }}
-                disabled={!isFileImage}
-                aria-label={isFileImage ? `Preview ${file.name}` : undefined}
-                title={isFileImage ? `Click to preview ${file.name}` : undefined}
-                draggable={false}
-              >
-                <div className="pg">
-                  <div
-                    className="pgi"
-                    style={{
-                      overflow: 'hidden',
-                      width: '100%',
-                      height: '100%',
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'center',
-                      padding: 0,
-                    }}
-                  >
-                    <ThumbnailPreview file={file} rotation={imageEdits?.[file.id]?.rotation || 0} />
-                  </div>
-                </div>
-              </button>
+                  }}
+                  aria-label={`Preview ${file.name}`}
+                  title={`Click to preview ${file.name}`}
+                  draggable={false}
+                >
+                  {thumbnail}
+                </button>
+              ) : thumbnail}
             </span>
 
             <span className="nm">
