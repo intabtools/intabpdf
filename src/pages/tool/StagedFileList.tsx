@@ -167,10 +167,10 @@ export default function StagedFileList({
                 {toolId === 'images-to-pdf' && (
                   <span
                     className="badge-page"
-                    title={`Page ${index + 1} of ${stagedFiles.length} in output PDF`}
+                    title={`Image ${index + 1} of ${stagedFiles.length} in output order`}
                     style={{ flexShrink: 0 }}
                   >
-                    Page {index + 1}
+                    Image {index + 1}
                   </span>
                 )}
                 <b

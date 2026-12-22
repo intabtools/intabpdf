@@ -1,7 +1,9 @@
 // Tool module for converting image files (JPEG, PNG, WebP) to a single PDF document.
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import type { ReactNode } from 'react';
 import { FileImage, Info, RectangleHorizontal, RectangleVertical, Sparkles } from 'lucide-react';
+import { PAPER_SIZES, imagePages, type ImageOrder, type ImagesPerPage } from '../../core/image-layout';
+import LayoutPreview from './imagesToPdf/LayoutPreview';
 import OutputFilenameInput from '../../components/OutputFilenameInput';
 import SegmentedControl from '../../components/SegmentedControl';
 import ToolSettingsDisclosure from '../../components/ToolSettingsDisclosure';
@@ -55,36 +57,43 @@ export default function ImagesToPdfTool({
 
   const fileCount = stagedFiles.length;
 
-  // Resolve dynamic auto-orientation preview based on final effective dimensions
-  const resolvedAutoOrientation = useMemo(() => {
-    if (fileCount === 0) return 'portrait';
-    let landscapeCount = 0;
-    let portraitCount = 0;
+  const [count, setCount] = useState<ImagesPerPage>(1);
+  const [order, setOrder] = useState<ImageOrder>('horizontal');
+  const [spacing, setSpacing] = useState(9);
+  const [pageOverrides, setPageOverrides] = useState<Record<number, ImagesPerPage>>({});
+  const [auto, setAuto] = useState<'portrait' | 'landscape'>('portrait');
+  const multi = pageSize !== 'fit' && fileCount > 1 && count !== 1;
+  const layout = multi ? { imagesPerPage: count, order, spacing, pageOverrides } : {};
+  const pages = imagePages(fileCount, layout);
+  const background = imageFit === 'cover' ? 'white' : backgroundColor;
 
-    for (const f of stagedFiles) {
-      const edit = imageEdits[f.id];
-      const rot = (((edit?.rotation || 0) % 360) + 360) % 360;
-      const isRot90or270 = rot === 90 || rot === 270;
-      const crop = edit?.crop;
-
-      // Default aspect ratio heuristic if dimensions not pre-cached
-      let effW = isRot90or270 ? 3 : 4;
-      let effH = isRot90or270 ? 4 : 3;
-
-      if (crop) {
-        effW = Math.max(1, Math.round(effW * crop.w));
-        effH = Math.max(1, Math.round(effH * crop.h));
+  // Match the worker's majority vote using actual dimensions after edits.
+  useEffect(() => {
+    if (pageSize === 'fit' || orientation !== 'auto') return;
+    let cancelled = false;
+    async function measure() {
+      const { resolveDocumentAutoOrientation } = await import('./imagesToPdf/imageFilters');
+      const sizes = [];
+      for (const file of stagedFiles) {
+        if (cancelled) return;
+        const url = URL.createObjectURL(new Blob([file.bytes as BlobPart]));
+        try {
+          const img = new Image();
+          img.src = url;
+          await img.decode();
+          sizes.push({ width: img.naturalWidth, height: img.naturalHeight, ...imageEdits[file.id] });
+        } catch {
+          // Execution reports unreadable files by name.
+          return;
+        } finally {
+          URL.revokeObjectURL(url);
+        }
       }
-
-      if (effW > effH) {
-        landscapeCount++;
-      } else {
-        portraitCount++;
-      }
+      if (!cancelled) setAuto(resolveDocumentAutoOrientation(sizes));
     }
-
-    return landscapeCount > portraitCount ? 'landscape' : 'portrait';
-  }, [fileCount, stagedFiles, imageEdits]);
+    void measure();
+    return () => { cancelled = true; };
+  }, [pageSize, orientation, stagedFiles, imageEdits]);
 
   const handleRun = async () => {
     if (stagedFiles.length === 0 || isProcessing) return;
@@ -201,7 +210,8 @@ export default function ImagesToPdfTool({
             pageSize,
             orientation,
             imageFit,
-            backgroundColor: imageFit === 'cover' ? 'white' : backgroundColor,
+            backgroundColor: background,
+            ...layout,
             margin,
             addPageNumbers,
           },
@@ -257,14 +267,16 @@ export default function ImagesToPdfTool({
           value={pageSize}
           onChange={setPageSize}
           options={[
-            { value: 'a4', label: 'A4 paper (Standard)' },
-            { value: 'fit', label: 'Fit to photo (Natural)' },
+            { value: 'a4', label: 'A4', ariaLabel: 'A4 paper (Standard)' },
+            { value: 'letter', label: 'Letter' },
+            { value: 'legal', label: 'Legal' },
+            { value: 'fit', label: 'Fit to photo', ariaLabel: 'Fit to photo (Natural)' },
           ]}
         />
       </div>
 
-      {/* Orientation Selector (for A4) */}
-      {pageSize === 'a4' && (
+      {/* Orientation Selector */}
+      {pageSize !== 'fit' && (
         <div
           className="sw"
           style={{
@@ -276,7 +288,7 @@ export default function ImagesToPdfTool({
         >
           <span id="images-orientation-label">
             Orientation
-            <small>Uniform orientation for all A4 pages</small>
+            <small>Uniform orientation for all pages</small>
           </span>
           <SegmentedControl<PageOrientation>
             ariaLabelledBy="images-orientation-label"
@@ -286,9 +298,23 @@ export default function ImagesToPdfTool({
             options={[
               { value: 'portrait', label: 'Portrait', icon: <RectangleVertical size={14} /> },
               { value: 'landscape', label: 'Landscape', icon: <RectangleHorizontal size={14} /> },
-              { value: 'auto', label: `Auto (${resolvedAutoOrientation})`, icon: <Sparkles size={13} /> },
+              { value: 'auto', label: orientation === 'auto' ? `Auto (${auto})` : 'Auto', icon: <Sparkles size={13} /> },
             ]}
           />
+        </div>
+      )}
+
+      {pageSize !== 'fit' && fileCount > 1 && (
+        <div className="images-layout-options">
+          <SegmentedControl<ImagesPerPage> label="Images per page" ariaLabel="Images per page" size="sm"
+            value={count} onChange={value => { setCount(value); setPageOverrides({}); }}
+            options={([1, 2, 4, 6] as const).map(value => ({ value, label: String(value) }))} />
+          {multi && <>
+            <SegmentedControl<ImageOrder> ariaLabel="Image arrangement" size="sm" value={order} onChange={setOrder}
+              options={[{ value: 'horizontal', label: 'Horizontal' }, { value: 'vertical', label: 'Vertical' }]} />
+            <SegmentedControl<number> label="Spacing" ariaLabel="Spacing" size="sm" value={spacing} onChange={setSpacing}
+              options={[{ value: 0, label: '0 pt' }, { value: 9, label: '9 pt' }, { value: 18, label: '18 pt' }]} />
+          </>}
         </div>
       )}
 
@@ -393,7 +419,7 @@ export default function ImagesToPdfTool({
         >
           <span id="images-margins-label">
             Page margins
-            <small>Padding around each photo</small>
+            <small>Space around the page edges</small>
           </span>
           <SegmentedControl<MarginPreset>
             ariaLabelledBy="images-margins-label"
@@ -439,7 +465,7 @@ export default function ImagesToPdfTool({
         <div className="sw" style={{ marginTop: '8px' }}>
           <span>
             Add page numbers
-            <small>Prints centered page numbers (1 / {fileCount || 'N'}) at the bottom</small>
+            <small>Prints centered page numbers (1 / {pages.length || 'N'}) at the bottom</small>
           </span>
           <button
             type="button"
@@ -473,6 +499,13 @@ export default function ImagesToPdfTool({
         })}
       </ToolSettingsDisclosure>
 
+      {multi && (
+        <LayoutPreview key={count} files={stagedFiles} edits={imageEdits} filter={filter} pages={pages}
+          layout={{ ...layout, pageSize, margin, imageFit, addPageNumbers, backgroundColor: background,
+            orientation: orientation === 'auto' ? auto : orientation }}
+          onOverride={(index, value) => setPageOverrides(prev => ({ ...prev, [index]: value }))} />
+      )}
+
       {fileCount > 0 && (
         <div
           style={{
@@ -489,12 +522,12 @@ export default function ImagesToPdfTool({
         >
           <Info size={14} style={{ flexShrink: 0 }} />
           <span>
-            {pageSize === 'a4'
-              ? `Creating ${fileCount} uniform A4 ${
+            {pageSize !== 'fit'
+              ? `Creating ${pages.length} uniform ${PAPER_SIZES[pageSize].name} ${
                   orientation === 'auto'
-                    ? `${resolvedAutoOrientation} (auto-detected)`
+                    ? `${auto} (auto-detected)`
                     : orientation
-                } ${fileCount === 1 ? 'page' : 'pages'}.`
+                } ${pages.length === 1 ? 'page' : 'pages'}.`
               : `Creating ${fileCount} ${
                   fileCount === 1 ? 'page' : 'pages'
                 } sized proportionally to each photo's natural shape.`}

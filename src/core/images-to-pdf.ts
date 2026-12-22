@@ -16,13 +16,18 @@ import {
   rgb,
 } from 'pdf-lib';
 
+import {
+  FOOTER_RESERVE_POINTS, MARGIN_POINTS, imageCells, imagePages, paperDimensions, type PAPER_SIZES,
+  type ImageLayout, type MarginPreset,
+} from './image-layout';
+
 export type ImageFormat = 'jpeg' | 'png' | 'webp' | 'unknown';
-export type PageSize = 'a4' | 'fit';
+export type PageSize = keyof typeof PAPER_SIZES | 'fit';
 export type PageSizing = 'fit' | 'a4'; // Preserved for backward compatibility
 export type PageOrientation = 'portrait' | 'landscape' | 'auto';
 export type ImageFit = 'contain' | 'cover';
 export type PageBackground = 'white' | 'black';
-export type MarginPreset = 'none' | 'small' | 'standard';
+export { A4_HEIGHT, A4_WIDTH, FOOTER_RESERVE_POINTS, MARGIN_POINTS, type MarginPreset } from './image-layout';
 
 export interface InputImage {
   name: string;
@@ -30,7 +35,7 @@ export interface InputImage {
   rotation?: number; // Clockwise rotation in degrees: 0, 90, 180, 270
 }
 
-export interface ImagesToPdfOptions {
+export interface ImagesToPdfOptions extends ImageLayout {
   pageSize?: PageSize;
   pageSizing?: PageSizing; // Backward compatibility alias
   orientation?: PageOrientation;
@@ -39,19 +44,6 @@ export interface ImagesToPdfOptions {
   margin?: MarginPreset;
   addPageNumbers?: boolean;
 }
-
-// Standard A4 dimensions in PDF points (72 points per inch)
-export const A4_WIDTH = 595.28;
-export const A4_HEIGHT = 841.89;
-
-export const MARGIN_POINTS: Record<MarginPreset, number> = {
-  none: 0,
-  small: 18, // 0.25 inch
-  standard: 36, // 0.50 inch
-};
-
-// Reserved bottom margin when page numbering is enabled to prevent overlap
-export const FOOTER_RESERVE_POINTS = 28;
 
 /**
  * Inspects leading magic bytes to identify the image container format.
@@ -122,6 +114,8 @@ export async function imagesToPdf(
     ? Math.max(baseMargin, FOOTER_RESERVE_POINTS)
     : baseMargin;
 
+  const layout = pageSize !== 'fit' ? options ?? {} : {};
+  const pages = imagePages(images.length, layout);
   const doc = await PDFDocument.create();
 
   // Decode and embed all images, calculating effective dimensions
@@ -188,88 +182,38 @@ export async function imagesToPdf(
     });
   }
 
-  // In A4 mode, resolve document-wide orientation (Auto uses majority vote with Portrait tie-breaker)
-  let docPageWidth = A4_WIDTH;
-  let docPageHeight = A4_HEIGHT;
+  // Auto uses a document-wide majority, with a portrait tie-breaker.
+  const landscape = orientation === 'auto'
+    ? embeddedList.filter(item => item.effWidth > item.effHeight).length > embeddedList.length / 2
+    : orientation === 'landscape';
+  const paper = pageSize === 'fit' ? null : paperDimensions(pageSize, landscape);
 
-  if (pageSize === 'a4') {
-    let resolvedOrientation: 'portrait' | 'landscape';
-    if (orientation === 'auto') {
-      let landscapeCount = 0;
-      let portraitCount = 0;
-      for (const item of embeddedList) {
-        if (item.effWidth > item.effHeight) {
-          landscapeCount++;
-        } else {
-          portraitCount++;
-        }
-      }
-      resolvedOrientation = landscapeCount > portraitCount ? 'landscape' : 'portrait';
-    } else {
-      resolvedOrientation = orientation;
-    }
-
-    docPageWidth = resolvedOrientation === 'landscape' ? A4_HEIGHT : A4_WIDTH;
-    docPageHeight = resolvedOrientation === 'landscape' ? A4_WIDTH : A4_HEIGHT;
-  }
-
-  // Draw each page
-  for (let i = 0; i < embeddedList.length; i++) {
-    const { embedded, rot, effWidth, effHeight } = embeddedList[i];
-
-    let pageWidth: number;
-    let pageHeight: number;
-
-    if (pageSize === 'a4') {
-      // Guaranteed 100% uniform page dimensions across every single page
-      pageWidth = docPageWidth;
-      pageHeight = docPageHeight;
-    } else {
-      // Fit to Photo: Dimensions match each photo's effective aspect ratio (+ margins)
-      pageWidth = effWidth + marginLeft + marginRight;
-      pageHeight = effHeight + marginTop + marginBottom;
-    }
-
-    const availWidth = Math.max(pageWidth - marginLeft - marginRight, 1);
-    const availHeight = Math.max(pageHeight - marginTop - marginBottom, 1);
-
-    const scale =
-      imageFit === 'cover'
-        ? Math.max(availWidth / effWidth, availHeight / effHeight)
-        : Math.min(availWidth / effWidth, availHeight / effHeight);
-
-    const bw = effWidth * scale;
-    const bh = effHeight * scale;
-    const bx = marginLeft + (availWidth - bw) / 2;
-    const by = marginBottom + (availHeight - bh) / 2;
-
-    const page = doc.addPage([pageWidth, pageHeight]);
-
-    // Draw background color if selected
+  for (const { start, count } of pages) {
+    if (signal?.aborted) throw signal.reason || new DOMException('Operation was aborted.', 'AbortError');
+    const first = embeddedList[start];
+    const width = paper?.width ?? first.effWidth + marginLeft + marginRight;
+    const height = paper?.height ?? first.effHeight + marginTop + marginBottom;
+    const page = doc.addPage([width, height]);
     if (backgroundColor === 'black') {
-      page.drawRectangle({
-        x: 0,
-        y: 0,
-        width: pageWidth,
-        height: pageHeight,
-        color: rgb(0, 0, 0),
-      });
+      page.drawRectangle({ x: 0, y: 0, width, height, color: rgb(0, 0, 0) });
     }
 
-    // If cover mode, clip to printable area to prevent margin bleed
-    if (imageFit === 'cover') {
-      page.pushOperators(
-        pushGraphicsState(),
-        rectangle(marginLeft, marginBottom, availWidth, availHeight),
-        clip(),
-        endPath()
+    const cells = imageCells(width, height, count, baseMargin, addPageNumbers, layout);
+    for (const [index, cell] of cells.entries()) {
+      const item = embeddedList[start + index];
+      if (!item) break;
+      const { embedded, rot, effWidth, effHeight } = item;
+      const scale = (imageFit === 'cover' ? Math.max : Math.min)(
+        cell.width / effWidth, cell.height / effHeight,
       );
-    }
-
-    drawFittedImage(page, embedded, rot, bx, by, bw, bh);
-
-    if (imageFit === 'cover') {
-      page.pushOperators(popGraphicsState());
+      const bw = effWidth * scale;
+      const bh = effHeight * scale;
+      const bottom = height - cell.y - cell.height;
+      if (imageFit === 'cover') {
+        page.pushOperators(pushGraphicsState(), rectangle(cell.x, bottom, cell.width, cell.height), clip(), endPath());
+      }
+      drawFittedImage(page, embedded, rot, cell.x + (cell.width - bw) / 2, bottom + (cell.height - bh) / 2, bw, bh);
+      if (imageFit === 'cover') page.pushOperators(popGraphicsState());
     }
   }
 
@@ -279,7 +223,7 @@ export async function imagesToPdf(
     const fontSize = 10;
     const textColor =
       backgroundColor === 'black' ? rgb(0.85, 0.85, 0.85) : rgb(0.3, 0.3, 0.3);
-    const totalPages = embeddedList.length;
+    const totalPages = pages.length;
 
     for (let i = 0; i < totalPages; i++) {
       if (signal?.aborted) {
