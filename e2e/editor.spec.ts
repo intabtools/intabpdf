@@ -339,10 +339,10 @@ test('Phase 2B transforms: resize, rotate, appearance, duplicate and persistence
 
  // Fill swatch, Stroke toggle + width, Opacity slider, Duplicate -> Save -> Reopen -> Plain export
  await page.getByRole('button',{name:'Fill color #16a34a'}).click()
- await page.getByLabel('Stroke',{exact:true}).check()
- await page.getByLabel('Stroke width (pt)').fill('4')
- await page.getByLabel('Stroke width (pt)').blur()
- await page.getByLabel('Opacity (%)').fill('50')
+ await page.getByLabel('Outline',{exact:true}).check()
+ await page.getByLabel('Outline width (pt)').fill('4')
+ await page.getByLabel('Outline width (pt)').blur()
+ await page.getByLabel('Fill opacity (%)').fill('50')
  await page.getByLabel('Duplicate rectangle').click()
  await expect(page.locator('.ed-layer-item[aria-pressed]')).toHaveCount(2)
  const saved=await download(page)
@@ -354,8 +354,8 @@ test('Phase 2B transforms: resize, rotate, appearance, duplicate and persistence
   await expect(reopened.locator('.ed-layer-item[aria-pressed]')).toHaveCount(2)
   await reopened.getByText('Rectangle 2').click()
   await expect(reopened.getByLabel('Rotation (°)')).toHaveValue('15')
-  await expect(reopened.getByLabel('Stroke width (pt)')).toHaveValue('4')
-  await expect(reopened.getByLabel('Opacity (%)')).toHaveValue('50')
+  await expect(reopened.getByLabel('Outline width (pt)')).toHaveValue('4')
+  await expect(reopened.getByLabel('Fill opacity (%)')).toHaveValue('50')
   const plain=await download(reopened,true)
   const plainPage=await browser.newPage()
   try{
@@ -464,7 +464,7 @@ test('Phase 3 UI workflows: Editor -> Merge -> Rotate -> Compress (preserve & st
   await page.goto('/editor')
   await page.locator('.ed input[type=file]').setInputFiles({name:'base.pdf',mimeType:'application/pdf',buffer:Buffer.from(await doc.save())})
   await addShape(page, 'Rectangle')
-  await page.getByLabel('Opacity (%)').fill('60')
+  await page.getByLabel('Fill opacity (%)').fill('60')
   await page.getByText('Position, size and rotation').click()
   await page.getByRole('button',{name:'Rotate +15 degrees'}).click()
   const edited=await download(page)
@@ -493,7 +493,7 @@ test('Phase 3 UI workflows: Editor -> Merge -> Rotate -> Compress (preserve & st
   await expect(page.locator('.ed-layer-item[aria-pressed]')).toHaveCount(1)
   await page.getByText('Rectangle 1').click()
   await expect(page.getByLabel('Rotation (°)')).toHaveValue('105')
-  await expect(page.getByLabel('Opacity (%)')).toHaveValue('60')
+  await expect(page.getByLabel('Fill opacity (%)')).toHaveValue('60')
   const reEdited=await download(page)
 
   // Compress via /tool/compress UI with Strip metadata OFF (stays editable + JPEG recompression shrinks!)

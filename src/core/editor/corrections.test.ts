@@ -7,6 +7,7 @@ import { prepareMergeSourceDoc } from './interop'
 import { inputLimit, InspectionLimitError, outputLimit, editorEligibility } from './limits'
 import { key, pieces } from './ownership'
 import { createLine, createRect, createTextBox, textBoxIssue, type Scene, type SceneObject } from './scene'
+import { CURRENT_SCENE_VERSION } from './sceneVersion'
 import { checkBalance } from './streams'
 
 const n = PDFName.of
@@ -34,6 +35,42 @@ describe('Editor ownership and output budgets', () => {
     const tampered = await PDFDocument.load(buffer)
     tampered.getPage(0).node.Resources()!.delete(n('Font'))
     await expect(openEditor(await tampered.save())).rejects.toThrow()
+  })
+
+  it('uses v6 only for separate paint alphas, verifies both and returns to v4 after removal', async () => {
+    const shape = { ...createRect(obj, 20, 20), strokeEnabled: true, opacity: 0.6, strokeOpacity: 0.2 }
+    const saved = await saveEditor({ buffer: fixture(), scene: scene(shape), plain: false })
+    const doc = await PDFDocument.load(saved)
+    expect(JSON.parse(record(doc).getContentsString()).version).toBe(6)
+    expect((await openEditor(saved)).scene).toEqual(scene(shape))
+    const states = doc.getPage(0).node.Resources()!.lookup(n('ExtGState'), PDFDict)
+    const paint = states.lookup(states.keys()[0], PDFDict)
+    for (const channel of ['CA', 'ca']) {
+      const original = paint.get(n(channel))!
+      paint.set(n(channel), doc.context.obj(0.7))
+      await expect(openEditor(await doc.save())).rejects.toThrow()
+      paint.set(n(channel), original)
+    }
+    const restored = await saveEditor({ buffer: saved, scene: rect, plain: false })
+    expect(JSON.parse(record(await PDFDocument.load(restored)).getContentsString()).version).toBe(4)
+    expect((await openEditor(restored)).scene).toEqual(rect)
+  })
+
+  it('keeps shared alpha in v4 and preserves unrelated graphics state names', async () => {
+    const doc = await PDFDocument.create()
+    const foreign = 'xxIT_111111_500_250'
+    doc.addPage().node.set(n('Resources'), doc.context.obj({
+      ExtGState: { [foreign]: { Type: 'ExtGState', ca: 0.3, CA: 0.8 } },
+    }))
+    const shape = { ...createRect(obj, 20, 20), strokeEnabled: true, opacity: 0.5 }
+    const request = scene({ ...shape, strokeOpacity: 0.5 })
+    const bytes = await saveEditor({ buffer: await doc.save(), scene: request, plain: false })
+    expect(JSON.parse(record(await PDFDocument.load(bytes)).getContentsString()).version).toBe(4)
+    expect(request.pages[0].objects[0]).toHaveProperty('strokeOpacity', 0.5)
+    const opened = await openEditor(bytes)
+    expect(opened.scene).toEqual(scene(shape))
+    const background = await PDFDocument.load(opened.background!)
+    expect(background.getPage(0).node.Resources()!.lookup(n('ExtGState'), PDFDict).has(n(foreign))).toBe(true)
   })
 
   it.each(['Font', 'ExtGState'])('keeps shared indirect %s resources through edits, clearing and plain export', async category => {
@@ -70,7 +107,7 @@ describe('Editor ownership and output budgets', () => {
   it('keeps unrecognized future data intact when a tool cannot verify it', async () => {
     const doc = await PDFDocument.load(fixture())
     const data = record(doc)
-    const bytes = new TextEncoder().encode(JSON.stringify({ version: 6, id, layers: ['future content'] }))
+    const bytes = new TextEncoder().encode(JSON.stringify({ version: CURRENT_SCENE_VERSION + 1, id, layers: ['future content'] }))
     doc.context.assign(doc.context.getObjectRef(data)!, doc.context.stream(bytes))
     await expect(prepareMergeSourceDoc(doc, 0, 0)).rejects.toThrow(/version/)
     expect(record(doc).contents).toEqual(bytes)

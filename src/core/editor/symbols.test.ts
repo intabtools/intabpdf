@@ -1,4 +1,7 @@
 import { expect, it } from 'vitest'
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { execFileSync } from 'node:child_process'
 import { PDFDocument } from 'pdf-lib'
 import { openEditor, saveEditor } from './document'
@@ -117,4 +120,54 @@ it('paints independent vector colors and leaves unfilled interiors clear in both
   expect(pixel(20, 174)).toBe('2556cb')
   expect(pixel(177, 182)).toBe('ffffff')
   expect(pixel(145, 182)).toBe('000000')
+})
+
+it('preserves independent paint, including disabled channels, in editable and plain PDFs', async () => {
+  const doc = await PDFDocument.create()
+  doc.addPage([300, 160])
+  const rect = { ...createRect('1'.repeat(32), 20, 20, '#ff0000'), opacity: 0.5,
+    strokeEnabled: true, strokeColor: '#0000ff', strokeWidth: 8, strokeOpacity: 0.25 }
+  const ellipse = { ...createEllipse('2'.repeat(32), 120, 20, '#ff0000'), fillEnabled: false,
+    strokeEnabled: true, strokeColor: '#000000', strokeWidth: 8, strokeOpacity: 0.5 }
+  const solid = { ...rect, id: '3'.repeat(32), x: 210, strokeEnabled: false }
+  const scene = { id: 'a'.repeat(32), pages: [{ page: 0, objects: [rect, ellipse, solid], groups: [] }] }
+  const buffer = await doc.save()
+  const editable = await saveEditor({ buffer, scene, plain: false })
+  expect((await openEditor(editable)).scene).toEqual(scene)
+  const rotated = await openEditor(await rotatePdfPages(editable))
+  expect(rotated.scene?.pages[0].objects[0]).toMatchObject({ opacity: 0.5, strokeOpacity: 0.25 })
+  const plain = await saveEditor({ buffer: editable, scene, plain: true })
+  expect((await openEditor(plain)).scene).toBeNull()
+  const folder = mkdtempSync(join(tmpdir(), 'intabpdf-paint-'))
+  try {
+    const file = join(folder, 'shape.pdf')
+    for (const bytes of [editable, plain]) {
+      writeFileSync(file, bytes)
+      execFileSync('qpdf', ['--check', file])
+    }
+  } finally {
+    rmSync(folder, { recursive: true, force: true })
+  }
+  const render = (input: Uint8Array) => execFileSync('pdftoppm', ['-r', '72', '-'], { input })
+  const pixels = render(plain)
+  expect(render(editable).equals(pixels)).toBe(true)
+  const start = pixels.indexOf('255\n') + 4
+  const sample = (x: number, y: number, expected: number[]) => {
+    const offset = start + 3 * (300 * y + x)
+    expected.forEach((v, i) => expect(Math.abs(pixels[offset + i] - v)).toBeLessThanOrEqual(1))
+  }
+  sample(40, 32, [255, 128, 128])
+  sample(18, 32, [191, 191, 255])
+  sample(22, 32, [191, 96, 159])
+  sample(120, 42, [128, 128, 128])
+  sample(152, 42, [255, 255, 255])
+  sample(208, 32, [255, 255, 255])
+  sample(212, 32, [255, 128, 128])
+  for (const strokeOpacity of [0, 1.01, 0.1234]) {
+    rect.strokeOpacity = strokeOpacity
+    await expect(saveEditor({ buffer, scene, plain: false })).rejects.toThrow()
+  }
+  rect.strokeOpacity = 0.25
+  rect.fillEnabled = rect.strokeEnabled = false
+  await expect(saveEditor({ buffer, scene, plain: false })).rejects.toThrow(/fill or stroke/)
 })

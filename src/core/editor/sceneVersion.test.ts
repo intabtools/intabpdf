@@ -16,8 +16,8 @@ const sceneId = '0'.repeat(32)
 
 describe('sceneVersion', () => {
   it('declares bounded supported versions and parses strict v1 and v2 metadata', () => {
-    expect(CURRENT_SCENE_VERSION).toBe(5)
-    expect(SUPPORTED_SCENE_VERSIONS).toEqual([1, 2, 3, 4, 5])
+    expect(CURRENT_SCENE_VERSION).toBe(6)
+    expect(SUPPORTED_SCENE_VERSIONS).toEqual([1, 2, 3, 4, 5, 6])
 
     const v1Raw = JSON.stringify({
       version: 1,
@@ -64,7 +64,12 @@ describe('sceneVersion', () => {
       checksum: checksumHash,
     }
 
-    for (const version of [0, 1.5, 6, 99, '3', null]) {
+    for (const version of [2, 3, 4, 5]) {
+      const objects = [{ ...createRect('1'.repeat(32), 20, 20), strokeOpacity: 0.4 }]
+      expect(() => parseSceneMetadata(JSON.stringify({ ...validV2, version, objects }), 0)).toThrow()
+    }
+
+    for (const version of [0, 1.5, 7, 99, '3', null]) {
       expect(() => parseSceneMetadata(JSON.stringify({ ...validV2, version }), 0)).toThrow(
         /Unsupported editor data version/i,
       )

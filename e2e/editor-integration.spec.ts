@@ -374,7 +374,7 @@ test('insertion colors, live previews, duplication and transparency survive edit
   const rect = page.locator('rect[data-object-id]');
   await expect(rect).toHaveAttribute('fill', '#facc15');
   await expect(rect).toHaveAttribute('stroke', '#16a34a');
-  await press('Stroke color #2556cb');
+  await press('Outline color #2556cb');
   await press('Fill color #ffffff');
   await page.getByLabel('Fill', { exact: true }).uncheck();
   await expect(rect).toHaveAttribute('fill', 'none');
@@ -415,8 +415,15 @@ test('touch properties set a transparent ellipse and custom stroke before insert
     await expect(ellipse).toHaveAttribute('stroke', '#531298');
     await tap('Properties');
     await tap('Fill color #ffffff');
-    await tap('Stroke color #000000');
+    await tap('Outline color #000000');
     await expect(ellipse).toHaveAttribute('fill', '#ffffff');
+    await expect(ellipse).toHaveAttribute('stroke', '#000000');
+    await tap('Outline color');
+    await page.getByRole('dialog').getByRole('button', { name: 'Outline: None' }).tap();
+    await expect(ellipse).toHaveAttribute('stroke', 'none');
+    await expect(ellipse).toHaveAttribute('fill', '#ffffff');
+    await tap('Fill: None');
+    await expect(ellipse).toHaveAttribute('fill', 'none');
     await expect(ellipse).toHaveAttribute('stroke', '#000000');
   } finally { await page.close(); }
 });

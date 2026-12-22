@@ -32,6 +32,7 @@ import {
   validatePageScene,
   validateV1Scene,
   type Geometry,
+  type PaintOpacity,
   type PageScene,
   type Scene,
   type SceneObjectType,
@@ -39,7 +40,7 @@ import {
   type V1Scene,
 } from './scene'
 import { ImageReader } from './assets'
-import { CURRENT_SCENE_VERSION, parseSceneMetadata } from './sceneVersion'
+import { CURRENT_SCENE_VERSION, SUPPORTED_SCENE_VERSIONS, parseSceneMetadata } from './sceneVersion'
 import { checkBalance, decode, digest } from './streams'
 import {
   FONT_FACE_META,
@@ -253,10 +254,10 @@ export function geometry(page: PDFPage) {
   return { g, media }
 }
 
-function verifyOwnedExtGState(page: PDFPage, gsPrefix: string, expectedMillis: number[]) {
+function verifyOwnedExtGState(page: PDFPage, gsPrefix: string, states: PaintOpacity[]) {
   const res = page.node.Resources()
   const gsDict = res instanceof PDFDict ? res.lookup(name('ExtGState')) : undefined
-  if (!expectedMillis.length) {
+  if (!states.length) {
     if (gsDict instanceof PDFDict) {
       check(!gsDict.keys().some((k) => matchesGsPrefix(k.decodeText(), gsPrefix)), unsupported)
     }
@@ -268,26 +269,25 @@ function verifyOwnedExtGState(page: PDFPage, gsPrefix: string, expectedMillis: n
     .map((k) => k.decodeText())
     .filter((k) => matchesGsPrefix(k, gsPrefix))
     .sort()
-  const expectedKeys = expectedMillis.map((m) => `${gsPrefix}${m}`).sort()
+  const expectedKeys = states.map(({ key }) => `${gsPrefix}${key}`).sort()
   check(
     presentKeys.length === expectedKeys.length &&
       presentKeys.every((k, i) => k === expectedKeys[i]),
     unsupported,
   )
-  for (const milli of expectedMillis) {
-    const keyName = `${gsPrefix}${milli}`
+  for (const { key, fill, stroke } of states) {
+    const keyName = `${gsPrefix}${key}`
     const rawEntry = gsDict.get(name(keyName))
     check(rawEntry instanceof PDFDict, unsupported)
     exact(rawEntry, ['Type', 'ca', 'CA'])
     check(rawEntry.get(name('Type')) === name('ExtGState'), unsupported)
     const ca = rawEntry.get(name('ca'))
     const caStroke = rawEntry.get(name('CA'))
-    const expectedAlpha = milli / 1000
     check(
       ca instanceof PDFNumber &&
         caStroke instanceof PDFNumber &&
-        Math.abs(ca.asNumber() - expectedAlpha) < 1e-6 &&
-        Math.abs(caStroke.asNumber() - expectedAlpha) < 1e-6,
+        Math.abs(ca.asNumber() - fill) < 1e-6 &&
+        Math.abs(caStroke.asNumber() - stroke) < 1e-6,
       unsupported,
     )
   }
@@ -427,10 +427,7 @@ export async function inspect(doc: PDFDocument) {
     orphanBudget -= bytes.length
     const prefixStr = new TextDecoder().decode(bytes)
     check(
-      !prefixStr.startsWith('{"version":1,"id":"') &&
-        !prefixStr.startsWith('{"version":2,"id":"') &&
-        !prefixStr.startsWith('{"version":3,"id":"') && !prefixStr.startsWith('{"version":4,"id":"') &&
-        !prefixStr.startsWith('{"version":5,"id":"'),
+      !SUPPORTED_SCENE_VERSIONS.some(version => prefixStr.startsWith(`{"version":${version},"id":"`)),
       unsupported,
     )
   }
@@ -709,7 +706,7 @@ export function syncPageEditorResources(
   doc: PDFDocument,
   pageNode: PDFPageLeaf,
   gsPrefix: string,
-  opacities: number[],
+  opacities: PaintOpacity[],
   fontPrefix?: string,
   fontFaces: FontFaceCode[] = [],
   embedded?: ReadonlyMap<FontFaceCode, PDFRef>,
@@ -735,9 +732,8 @@ export function syncPageEditorResources(
   }
 
   const nextGs = buildFilteredSubDict(ctx, existingRes, 'ExtGState', (k) => matchesGsPrefix(k, gsPrefix))
-  for (const milli of opacities) {
-    const alpha = milli / 1000
-    nextGs.set(name(`${gsPrefix}${milli}`), ctx.obj({ Type: name('ExtGState'), ca: alpha, CA: alpha }))
+  for (const { key, fill, stroke } of opacities) {
+    nextGs.set(name(`${gsPrefix}${key}`), ctx.obj({ Type: name('ExtGState'), ca: fill, CA: stroke }))
   }
   function install(category: string, filtered: PDFDict, adding: boolean) {
     const k = name(category)
