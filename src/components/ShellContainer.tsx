@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useState } from 'react';
+import { useCallback, useEffect, useInsertionEffect, useLayoutEffect, useState } from 'react';
 import type { ReactNode } from 'react';
 import AppShell from './AppShell';
 import WebShell from './WebShell';
@@ -53,8 +53,12 @@ export default function ShellContainer({ children }: { children: ReactNode }): R
     );
   });
 
-  useLayoutEffect(() => {
+  // Publish the CSS theme before AppShell measures system bar surfaces in layout.
+  useInsertionEffect(() => {
     document.documentElement.dataset.theme = isDark ? 'dark' : 'light';
+  }, [isDark]);
+
+  useLayoutEffect(() => {
     try {
       localStorage.setItem('intab.theme', isDark ? 'dark' : 'light');
     } catch {

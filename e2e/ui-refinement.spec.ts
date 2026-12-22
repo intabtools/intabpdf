@@ -622,3 +622,43 @@ test('Protect recesses valid inputs and preserves the password mismatch state', 
   await expect(fields.last()).toHaveAttribute('type', 'text');
   await expect(fields.last()).toHaveCSS('box-shadow', /inset/);
 });
+
+test('Android sends the current surface colors and icon mode together on theme changes', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.emulateMedia({ colorScheme: 'dark' });
+  await page.addInitScript(() => {
+    Object.assign(window, {
+      NativeIntent: {
+        setSystemBarTheme(dark: boolean, top: number, bottom: number) {
+          const root = document.documentElement;
+          root.dataset.bars = [dark, top, bottom].join(',');
+          if (root.dataset.theme !== (dark ? 'dark' : 'light')) root.dataset.staleBars = 'true';
+        },
+      },
+    });
+  });
+  await page.goto('/?platform=android');
+  const toggle = page.getByRole('button', { name: 'Toggle theme' });
+  async function checkBars(dark: boolean) {
+    await expect(toggle).toBeVisible();
+    const colors = await page.evaluate(() => {
+      function surface(selector: string) {
+        const el = document.querySelector<HTMLElement>(selector);
+        const css = getComputedStyle(el?.offsetHeight ? el : document.body).backgroundColor;
+        return css.match(/\d+/g)!.reduce((acc, channel) => acc * 256 + Number(channel), 0);
+      }
+      return [surface('.app > .hdr'), surface('.app > .vt')];
+    });
+    await expect(page.locator('html')).toHaveAttribute('data-bars', [dark, ...colors].join(','));
+    await expect(page.locator('html')).not.toHaveAttribute('data-stale-bars', 'true');
+  }
+  await checkBars(true);
+  await toggle.click();
+  await checkBars(false);
+  await page.reload();
+  await checkBars(false);
+  await toggle.click();
+  await checkBars(true);
+  await page.setViewportSize({ width: 844, height: 390 });
+  await checkBars(true);
+});
