@@ -1,0 +1,54 @@
+.images-layout,
+.images-layout-options {
+  display: grid;
+  gap: 8px;
+  margin-block: 12px;
+  font-size: 13px;
+}
+.images-layout {
+  justify-items: center;
+  gap: 4px;
+}
+.images-sheet {
+  position: relative;
+  max-width: 100%;
+  box-shadow:
+    0 0 0 1px var(--border),
+    0 2px 6px #0002;
+  overflow: hidden;
+}
+.images-sheet > div {
+  position: absolute;
+}
+.images-sheet img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  font-size: 10px;
+}
+.images-sheet small {
+  position: absolute;
+  bottom: 1px;
+  width: 100%;
+  text-align: center;
+  font-size: 5px;
+}
+.images-pager,
+.images-layout label {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.images-pager .ib {
+  width: 44px;
+  height: 44px;
+}
+.images-layout select {
+  color: var(--text);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  font: inherit;
+  padding: 6px;
+  min-height: 44px;
+}
