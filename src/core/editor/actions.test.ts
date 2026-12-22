@@ -12,7 +12,9 @@ import {
   selectionTransformCapabilities,
   ungroupSelection,
 } from './actions';
-import { createRect, type Geometry, type PageScene } from './scene';
+import { createRect, createTextBox, textFits, type Geometry, type PageScene } from './scene';
+import { boxCenter, resizeRotatedBox } from './geometry';
+import { layoutTextBox } from './textLayout';
 
 const hexId = (n: number) => n.toString(16).padStart(32, '0');
 const g: Geometry = {
@@ -121,5 +123,50 @@ describe('Phase 2C scene actions', () => {
     expect(pasted.nextPageScene.groups).toHaveLength(1);
     expect(pasted.nextPageScene.groups[0].id).not.toBe(sourcePage.groups[0].id);
     expect(pasted.nextPageScene.objects[0].groupId).toBe(pasted.nextPageScene.groups[0].id);
+  });
+});
+
+describe('text resize limits', () => {
+  const text = {
+    ...createTextBox(hexId(1), 100, 160, 'Line one\nTwo words'),
+    width: 180, height: 80, fontSize: 18, letterSpacing: 1.5, lineHeight: 1.4,
+  };
+  const scene: PageScene = { page: 0, objects: [text], groups: [] };
+
+  it('stops at the wrapped height and leaves the opposite edge fixed', () => {
+    const item = resizeSelectionObjects(scene, [text.id], 'n', 0, 200, false)!.objects[0];
+    expect(item.height).toBeCloseTo(layoutTextBox(text).requiredHeight, 5);
+    expect(item.y + item.height).toBeCloseTo(text.y + text.height);
+    expect(item.width).toBe(text.width);
+  });
+
+  it('clamps all eight grips in rotated coordinates without losing the fixed anchor', () => {
+    const rotated = { ...text, rotation: 90 };
+    const base = { ...scene, objects: [rotated] };
+    for (const handle of ['n', 'ne', 'e', 'se', 's', 'sw', 'w', 'nw'] as const) {
+      const dx = handle.includes('n') ? -150 : handle.includes('s') ? 150 : 0;
+      const dy = handle.includes('w') ? 300 : handle.includes('e') ? -300 : 0;
+      const result = resizeSelectionObjects(base, [text.id], handle, dx, dy, false)!.objects[0];
+      if (result.type !== 'text') throw new Error('Missing text');
+      expect(textFits(result)).toBe(true);
+      expect(result.width * result.height).toBeLessThan(text.width * text.height);
+      const expected = resizeRotatedBox(rotated, handle, Math.sign(dx) * (text.height - result.height),
+        Math.sign(dy) * (text.width - result.width), false);
+      expect(boxCenter(result).x).toBeCloseTo(boxCenter(expected).x, 5);
+      expect(boxCenter(result).y).toBeCloseTo(boxCenter(expected).y, 5);
+    }
+  });
+
+  it('keeps proportional and multi-object transforms coherent at the text limit', () => {
+    const sibling = createRect(hexId(2), 310, 160);
+    const base = { ...scene, objects: [text, sibling] };
+    const [a, b] = resizeSelectionObjects(base, [text.id, sibling.id], 'se', -120, -45, true)!.objects;
+    if (a.type !== 'text') throw new Error('Missing text');
+    expect(textFits(a)).toBe(true);
+    expect(a.height).toBeLessThan(text.height);
+    expect(a.height / text.height).toBeCloseTo(b.width / sibling.width, 5);
+    expect(a.width / text.width).toBeCloseTo(b.height / sibling.height, 5);
+    expect(a.x).toBeCloseTo(text.x);
+    expect(a.y).toBeCloseTo(text.y);
   });
 });

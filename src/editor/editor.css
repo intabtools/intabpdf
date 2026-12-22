@@ -38,6 +38,8 @@
 
 /* Dedicated full-height workspace */
 .ed-ws {
+  /* Leave single-finger scrolling to the browser, including on the tool strips. */
+  touch-action: pan-x pan-y;
   position: fixed;
   inset: 0;
   z-index: 30;

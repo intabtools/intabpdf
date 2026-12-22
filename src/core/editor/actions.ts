@@ -23,7 +23,9 @@ import {
   type PageScene,
   type Point,
   type SceneObject,
+  type TextObject,
 } from './scene';
+import { layoutTextBox, minTextBoxHeight } from './textLayout';
 
 export type AlignMode = 'left' | 'hcenter' | 'right' | 'top' | 'vcenter' | 'bottom';
 export type DistributeAxis = 'horizontal' | 'vertical';
@@ -198,6 +200,52 @@ export function selectionTransformCapabilities(
   };
 }
 
+// Interpolating the complete transform keeps the opposite grip fixed, even
+// on rotated boxes. Use one fraction for all members of a selection.
+function interpolateResize(from: TransformBox, to: TransformBox, fraction: number): TransformBox {
+  if (fraction === 1) return to;
+  if (fraction === 0) return from;
+  return {
+    x: from.x + (to.x - from.x) * fraction,
+    y: from.y + (to.y - from.y) * fraction,
+    width: from.width + (to.width - from.width) * fraction,
+    height: from.height + (to.height - from.height) * fraction,
+    rotation: from.rotation,
+  };
+}
+
+function textResizeFraction(item: TextObject, target: TransformBox): number {
+  const dw = target.width - item.width;
+  const dh = target.height - item.height;
+  if (dw >= 0 && dh >= 0) return 1;
+  const minimum = Math.min(item.height, minTextBoxHeight(item.fontSize, item.lineHeight));
+  if (dw === 0) {
+    const height = Math.max(minimum, layoutTextBox(item).requiredHeight);
+    return Math.max(0, Math.min(1, (height - item.height) / dh));
+  }
+
+  // Width changes can reflow text. Search only when the requested size
+  // overflows, retaining a fitting result to within 0.01 PDF point.
+  const fitsAt = (fraction: number) => {
+    const height = item.height + dh * fraction;
+    return height >= minimum && !layoutTextBox({ ...item, width: item.width + dw * fraction, height }).overflows;
+  };
+  if (fitsAt(1)) return 1;
+  let valid = 0;
+  let invalid = 1;
+  const distance = Math.max(Math.abs(dw), Math.abs(dh));
+  for (let i = 0; i < 20 && (invalid - valid) * distance > 0.01; i++) {
+    const mid = (valid + invalid) / 2;
+    if (fitsAt(mid)) valid = mid;
+    else invalid = mid;
+  }
+  return valid;
+}
+
+export function clampTextResize(item: TextObject, target: TransformBox): TransformBox {
+  return interpolateResize(item, target, textResizeFraction(item, target));
+}
+
 /** Resize a multi-selection or group without introducing shear. */
 export function resizeSelectionObjects(
   pageScene: PageScene,
@@ -216,7 +264,8 @@ export function resizeSelectionObjects(
     const targetId = [...memberSet][0];
     const obj = pageScene.objects.find((o) => o.id === targetId)!;
     const locked = ('aspectLocked' in obj && obj.aspectLocked) || forceLockAspect;
-    const resized = resizeRotatedBox(obj, handle, dx, dy, locked);
+    const target = resizeRotatedBox(obj, handle, dx, dy, locked);
+    const resized = obj.type === 'text' ? clampTextResize(obj, target) : target;
     return {
       ...pageScene,
       objects: pageScene.objects.map((o) => (o.id === targetId ? { ...o, ...resized } : o)),
@@ -269,7 +318,20 @@ export function resizeSelectionObjects(
   });
 
   if (nextObjects.some((o) => o === null)) return null;
-  return { ...pageScene, objects: nextObjects as SceneObject[] };
+  const resized = nextObjects as SceneObject[];
+  let fraction = 1;
+  for (const [i, obj] of pageScene.objects.entries()) {
+    if (obj.type === 'text' && memberSet.has(obj.id)) {
+      fraction = Math.min(fraction, textResizeFraction(obj, resized[i]));
+    }
+  }
+  if (fraction === 1) return { ...pageScene, objects: resized };
+  return {
+    ...pageScene,
+    objects: pageScene.objects.map((obj, i) => memberSet.has(obj.id)
+      ? { ...obj, ...interpolateResize(obj, resized[i], fraction) }
+      : obj),
+  };
 }
 
 /** Rotate a group or multi-selection rigidly around its combined center. */

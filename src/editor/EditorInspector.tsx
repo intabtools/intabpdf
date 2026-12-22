@@ -58,7 +58,6 @@ import {
   MAX_LINE_HEIGHT,
   MIN_FONT_SIZE,
   MIN_LINE_HEIGHT,
-  minTextBoxHeight,
   normalizeTextContent,
   STANDARD_FONT_FAMILIES,
   type StandardFontFamily,
@@ -807,7 +806,8 @@ export default function EditorInspector({
                       <div className="ed-size-row">
                         <label className="ed-field">
                           <span>W (pt)</span>
-                          <InspectorNumber {...numeric('width', singleItem.width)} min={MIN_OBJECT_SIZE} />
+                          <InspectorNumber {...numeric('width', singleItem.width)}
+                            min={singleItem.type === 'text' ? undefined : MIN_OBJECT_SIZE} />
                         </label>
                         {'aspectLocked' in singleItem && (
                           <button
@@ -831,9 +831,7 @@ export default function EditorInspector({
                         <label className="ed-field">
                           <span>H (pt)</span>
                           <InspectorNumber {...numeric('height', singleItem.height)}
-                            min={singleItem.type === 'text'
-                              ? minTextBoxHeight(singleItem.fontSize, singleItem.lineHeight)
-                              : MIN_OBJECT_SIZE} />
+                            min={singleItem.type === 'text' ? undefined : MIN_OBJECT_SIZE} />
                         </label>
                       </div>
                     )}

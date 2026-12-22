@@ -122,6 +122,7 @@ type DragState =
     };
 
 type Props = {
+  workspaceRef: React.RefObject<HTMLElement | null>;
   pdf: PdfDocument;
   page: number;
   g: Geometry;
@@ -417,7 +418,7 @@ export default function PageSurface({
   onCancelEditText,
   onCommitInkStroke,
   drawStyle,
-  zoom, onZoom,
+  zoom, onZoom, workspaceRef,
   ready,
   error,
 }: Props) {
@@ -448,7 +449,7 @@ export default function PageSurface({
   const scale = zoom > 0 ? zoom : Math.max(0.001, zoom === -1 ? Math.min(fitWidth, available.height / g.height) : fitWidth);
   const commitZoom = useCallback((percent: number) => onZoom(percent / 100), [onZoom]);
   useViewerWheelZoom({
-    doc: available.width ? pdf : null, effectiveScale: scale, singlePage: true,
+    doc: available.width ? pdf : null, effectiveScale: scale, singlePageRoot: workspaceRef,
     scrollRootRef: viewport, pagesWrapperRef: paper, setZoom: commitZoom,
   });
 

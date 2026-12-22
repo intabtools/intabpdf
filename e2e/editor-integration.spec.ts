@@ -1,6 +1,6 @@
 import { readFile } from 'node:fs/promises';
 import { expect, test, type Page } from '@playwright/test';
-import { PDFDocument } from 'pdf-lib';
+import { degrees, PDFDocument } from 'pdf-lib';
 
 async function sample() {
   const doc = await PDFDocument.create();
@@ -455,4 +455,97 @@ test('toolbar shapes and text stay inside the panned page at high zoom', async (
       await expect(object).toHaveCount(0);
     }
   }
+});
+
+for (const touch of [true, false]) {
+  test(`Editor contains ${touch ? 'touch' : 'trackpad'} pinch over controls and zooms only the rotated page`, async ({ browser }) => {
+    const page = await browser.newPage({
+      viewport: touch ? { width: 360, height: 780 } : { width: 1280, height: 810 },
+      hasTouch: touch, isMobile: touch,
+    });
+    try {
+      const pdf = await PDFDocument.create();
+      pdf.addPage([640, 500]).setRotation(degrees(90));
+      await page.goto('/editor?platform=' + (touch ? 'android' : 'web&shell=web'));
+      await page.locator('.ed-start input[type=file]').first().setInputFiles({
+        name: 'rotated.pdf', mimeType: 'application/pdf', buffer: Buffer.from(await pdf.save()),
+      });
+      await expect(button(page, 'Shapes')).toBeEnabled();
+      const zoom = page.getByLabel('Zoom', { exact: true });
+      await zoom.selectOption('2');
+      const cdp = await page.context().newCDPSession(page);
+      const pinch = async (x: number, y: number, from: number, to: number) => {
+        if (!touch) {
+          await cdp.send('Input.synthesizePinchGesture', {
+            x, y, scaleFactor: to / from, gestureSourceType: 'mouse', relativeSpeed: 500,
+          });
+          return;
+        }
+        for (let i = 0; i <= 6; i++) {
+          await cdp.send('Input.dispatchTouchEvent', {
+            type: i ? 'touchMove' : 'touchStart',
+            touchPoints: [-1, 1].map((side, id) => ({ x: x + side * (from + (to - from) * i / 6), y, id })),
+          });
+        }
+        await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+      };
+      const chrome = () => page.evaluate(() => {
+        const bar = document.querySelector('.ed-topbar')!.getBoundingClientRect();
+        return [visualViewport!.scale, bar.x, bar.y, bar.width, bar.height];
+      });
+      const before = await chrome();
+      const x = touch ? 180 : 600;
+      await pinch(x, 25, 60, 95);
+      await expect(zoom).toHaveValue('2');
+      expect(await chrome()).toEqual(before);
+      await pinch(x, 350, 60, 90);
+      await expect(zoom).toHaveValue('3');
+      expect(await chrome()).toEqual(before);
+      if (touch) {
+        await pinch(x, 350, 145, 12);
+        await expect(zoom).toHaveValue('0.25');
+        await pinch(x, 350, 30, 120);
+        await expect(zoom).toHaveValue('1');
+        expect(await chrome()).toEqual(before);
+      }
+    } finally {
+      await page.close();
+    }
+  });
+}
+
+test('Editor clamps multiline text resize from a handle and numeric fields without losing text', async ({ page }) => {
+  await page.goto('/editor');
+  await page.locator('.ed-start input[type=file]').first().setInputFiles(await sample());
+  await page.getByLabel('Zoom', { exact: true }).selectOption('1');
+  await button(page, 'Add text').click();
+  const text = 'Longer line one\nLine two';
+  const inline = page.getByLabel('Inline text editor');
+  await inline.fill(text);
+  await inline.press('Control+Enter');
+  const height = page.getByLabel('H (pt)', { exact: true });
+  const width = page.getByLabel('W (pt)', { exact: true });
+  const initial = Number(await height.inputValue());
+  const grip = (await page.locator('[aria-label="Resize s"]').boundingBox())!;
+  await page.mouse.move(grip.x + grip.width / 2, grip.y + grip.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(grip.x + grip.width / 2, grip.y - 60, { steps: 4 });
+  await page.mouse.up();
+  await expect(page.getByRole('alert')).toHaveCount(0);
+  const minimum = Number(await height.inputValue());
+  expect(minimum).toBeLessThan(initial);
+  expect(minimum).toBeGreaterThan(25);
+  await button(page, 'Undo').click();
+  await expect(height).toHaveValue(String(initial));
+  await page.locator('.ed-transform summary').click();
+  await height.fill('1');
+  await height.blur();
+  await expect(height).toHaveValue(String(minimum));
+  const originalWidth = Number(await width.inputValue());
+  await width.fill('1');
+  await width.blur();
+  expect(Number(await width.inputValue())).toBeGreaterThan(40);
+  expect(Number(await width.inputValue())).toBeLessThan(originalWidth);
+  await expect(page.getByLabel('Text content')).toHaveValue(text);
+  await expect(page.getByRole('alert')).toHaveCount(0);
 });

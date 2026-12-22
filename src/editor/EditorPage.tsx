@@ -68,6 +68,7 @@ import { pdfProcessingService as service } from '../core/worker/service';
 import {
   alignSelection,
   buildClipboard,
+  clampTextResize,
   cleanupGroups,
   distributeSelection,
   expandSelectionToRoots,
@@ -1124,10 +1125,6 @@ function Workspace({ session, close, onPreviewFailure }: EntryProps & { session:
           return;
         }
       }
-      const minH =
-        updated.type === 'text'
-          ? minTextBoxHeight(updated.fontSize, updated.lineHeight)
-          : MIN_OBJECT_SIZE;
       const sized = resizeBoxTopLeft(
         updated,
         patch.width ?? updated.width,
@@ -1136,11 +1133,8 @@ function Workspace({ session, close, onPreviewFailure }: EntryProps & { session:
         patch.changedAxis ?? 'width',
         MIN_OBJECT_SIZE,
       );
-      updated = {
-        ...updated,
-        width: sized.width,
-        height: Math.max(minH, sized.height),
-      };
+      const size = updated.type === 'text' ? clampTextResize(updated, sized) : sized;
+      updated = { ...updated, width: size.width, height: size.height };
     } else if (updated.type === 'text') {
       const minH = minTextBoxHeight(updated.fontSize, updated.lineHeight);
       if (updated.height < minH) updated.height = minH;
@@ -2138,6 +2132,7 @@ function Workspace({ session, close, onPreviewFailure }: EntryProps & { session:
         </div>}
         <div className="ed-canvas-wrap" inert={!!busy || !ready}>
           <PageSurface
+            workspaceRef={wsRef}
             key={`${page}:${previewAttempt}`}
             pdf={pdf}
             page={page}

@@ -9,7 +9,7 @@ interface WheelZoomOptions {
   pagesWrapperRef: RefObject<HTMLDivElement | null>;
   effectiveScale: number;
   setZoom: (zoom: number) => void;
-  singlePage?: boolean;
+  singlePageRoot?: RefObject<HTMLElement | null>;
   setIsFitToWidth?: (fit: boolean) => void;
 }
 
@@ -30,13 +30,16 @@ function captureAnchor(wrap: HTMLElement, event: Pick<WheelEvent, 'clientX' | 'c
 }
 
 export function useViewerWheelZoom({
-  doc, scrollRootRef, pagesWrapperRef, effectiveScale, setZoom, setIsFitToWidth, singlePage,
+  doc, scrollRootRef, pagesWrapperRef, effectiveScale, setZoom, setIsFitToWidth, singlePageRoot,
 }: WheelZoomOptions) {
   useLayoutEffect(() => {
     const root = scrollRootRef.current;
     const wrap = pagesWrapperRef.current;
     if (!doc || !root || !wrap) return;
 
+    // The Editor owns pinch gestures throughout its workspace. Only gestures
+    // over the viewport transform the paper. The Viewer keeps its scroll root.
+    const surface = singlePageRoot?.current ?? root;
     let anchor: ReturnType<typeof captureAnchor> | null = null;
     let pinch: { distance: number; dx: number; dy: number } | null = null;
     let scale = effectiveScale;
@@ -90,15 +93,19 @@ export function useViewerWheelZoom({
     };
 
     const onWheel = (event: WheelEvent) => {
+      if (singlePageRoot && event.ctrlKey && (pinch || !root.contains(event.target as Node))) {
+        if (event.cancelable) event.preventDefault();
+        return;
+      }
       if (pinch) return;
-      if (!event.ctrlKey || (!singlePage && event.deltaMode !== WheelEvent.DOM_DELTA_PIXEL) ||
+      if (!event.ctrlKey || (!singlePageRoot && event.deltaMode !== WheelEvent.DOM_DELTA_PIXEL) ||
           event.defaultPrevented || event.altKey || event.metaKey || event.shiftKey) {
         if (anchor) commit();
         return;
       }
       if (!event.deltaY || !Number.isFinite(event.deltaY)) return;
       if (event.cancelable) event.preventDefault();
-      if (singlePage) {
+      if (singlePageRoot) {
         event.stopPropagation();
         // Never change the coordinate system mid-stroke or mid-transform.
         if (event.buttons) return;
@@ -124,6 +131,7 @@ export function useViewerWheelZoom({
       if (event.touches.length !== 2) return;
       if (event.cancelable) event.preventDefault();
       const [a, b] = event.touches;
+      if (!root.contains(a.target as Node) && !root.contains(b.target as Node)) return;
       const initial = distance(a, b);
       if (initial < 15) return;
       clearPreview();
@@ -139,7 +147,6 @@ export function useViewerWheelZoom({
       if (event.touches.length !== 2) return;
       const [a, b] = event.touches;
       const ratio = distance(a, b) / pinch.distance;
-      if (ratio < 0.25 && effectiveScale >= 0.5) return;
       scale = Math.max(Math.min(0.25, effectiveScale), Math.min(4, effectiveScale * ratio));
       pinch.dx = (a.clientX + b.clientX) / 2 - anchor.clientX;
       pinch.dy = (a.clientY + b.clientY) / 2 - anchor.clientY;
@@ -148,26 +155,26 @@ export function useViewerWheelZoom({
     const touchEnd = (event: TouchEvent) => {
       if (pinch && event.touches.length < 2) commit();
     };
-    if (singlePage) {
-      root.addEventListener('touchstart', touchStart, { passive: false });
-      root.addEventListener('touchmove', touchMove, { passive: false });
-      root.addEventListener('touchend', touchEnd);
-      root.addEventListener('touchcancel', clearPreview);
+    if (singlePageRoot) {
+      surface.addEventListener('touchstart', touchStart, { passive: false });
+      surface.addEventListener('touchmove', touchMove, { passive: false });
+      surface.addEventListener('touchend', touchEnd);
+      surface.addEventListener('touchcancel', clearPreview);
     }
-    root.addEventListener('wheel', onWheel, { passive: false });
+    surface.addEventListener('wheel', onWheel, { passive: false });
     window.addEventListener('pointerdown', commit, true);
     window.addEventListener('keydown', commit, true);
     window.addEventListener('blur', commit);
     return () => {
       clearPreview();
-      root.removeEventListener('wheel', onWheel);
-      root.removeEventListener('touchstart', touchStart);
-      root.removeEventListener('touchmove', touchMove);
-      root.removeEventListener('touchend', touchEnd);
-      root.removeEventListener('touchcancel', clearPreview);
+      surface.removeEventListener('wheel', onWheel);
+      surface.removeEventListener('touchstart', touchStart);
+      surface.removeEventListener('touchmove', touchMove);
+      surface.removeEventListener('touchend', touchEnd);
+      surface.removeEventListener('touchcancel', clearPreview);
       window.removeEventListener('pointerdown', commit, true);
       window.removeEventListener('keydown', commit, true);
       window.removeEventListener('blur', commit);
     };
-  }, [doc, scrollRootRef, pagesWrapperRef, effectiveScale, setZoom, setIsFitToWidth, singlePage]);
+  }, [doc, scrollRootRef, pagesWrapperRef, effectiveScale, setZoom, setIsFitToWidth, singlePageRoot]);
 }
