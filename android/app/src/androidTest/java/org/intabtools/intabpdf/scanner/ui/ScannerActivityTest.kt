@@ -5,6 +5,7 @@ import android.app.Activity
 import android.content.Intent
 import android.os.SystemClock
 import android.view.KeyEvent
+import android.view.accessibility.AccessibilityNodeInfo
 import androidx.lifecycle.Lifecycle
 import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.ApplicationProvider
@@ -104,6 +105,52 @@ class ScannerActivityTest {
             assertTrue("CameraX should rebind Ready after foreground resume, got ${resumed?.bindState}", resumed?.bindState is CameraBindState.Ready)
             assertEquals(initial!!.hasFlashUnit, resumed!!.hasFlashUnit)
             assertFalse("Rebinding must not turn on an unused torch", resumed.isTorchEnabled)
+        }
+    }
+
+    @Test
+    fun flashSwitchFollowsReportedTorchWithoutTakingPictures() {
+        val context = ApplicationProvider.getApplicationContext<android.content.Context>()
+        val automation = InstrumentationRegistry.getInstrumentation().uiAutomation
+        automation.grantRuntimePermission(context.packageName, Manifest.permission.CAMERA)
+        val intent = ScannerLaunchOptions(autoCaptureDefault = false)
+            .applyToIntent(Intent(context, ScannerActivity::class.java))
+
+        ActivityScenario.launch<ScannerActivity>(intent).use { scenario ->
+            val ready = waitUntil(scenario, 10_000L) { it.bindState is CameraBindState.Ready }
+            assertTrue(ready?.bindState is CameraBindState.Ready)
+            val available = ready!!.hasFlashUnit
+            // Compose exposes virtual children. Text search on the parent View
+            // does not reliably include their content descriptions.
+            fun findFlash(node: AccessibilityNodeInfo): AccessibilityNodeInfo? {
+                if (node.contentDescription?.toString() == if (available) "Flash" else "Flash unavailable") return node
+                for (index in 0 until node.childCount) {
+                    val child = node.getChild(index) ?: continue
+                    findFlash(child)?.let { return it }
+                }
+                return null
+            }
+            fun switch(checked: Boolean): AccessibilityNodeInfo {
+                val deadline = SystemClock.uptimeMillis() + 5_000
+                while (SystemClock.uptimeMillis() < deadline) {
+                    val node = automation.rootInActiveWindow?.takeIf { it.packageName == context.packageName }
+                        ?.let(::findFlash)
+                    if (node != null && node.isCheckable && node.isChecked == checked && node.isEnabled == available) {
+                        return node
+                    }
+                    Thread.sleep(100)
+                }
+                error("Flash switch missing or wrong state (available=$available, checked=$checked)")
+            }
+            val control = switch(false)
+            if (available) {
+                assertTrue(control.performAction(AccessibilityNodeInfo.ACTION_CLICK))
+                assertTrue(waitUntil(scenario, 5_000L) { it.isTorchEnabled }!!.isTorchEnabled)
+                assertTrue(switch(true).performAction(AccessibilityNodeInfo.ACTION_CLICK))
+                assertFalse(waitUntil(scenario, 5_000L) { !it.isTorchEnabled }!!.isTorchEnabled)
+                switch(false)
+            }
+            scenario.onActivity { assertEquals(0, it.currentUiStateForTest().capturedCount) }
         }
     }
 
