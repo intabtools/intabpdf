@@ -13,6 +13,7 @@ import androidx.camera.core.ImageCapture
 import androidx.camera.core.ImageCaptureException
 import androidx.camera.core.ImageProxy
 import androidx.camera.core.Preview
+import androidx.camera.core.TorchState
 import androidx.camera.core.resolutionselector.AspectRatioStrategy
 import androidx.camera.core.resolutionselector.ResolutionSelector
 import androidx.camera.core.resolutionselector.ResolutionStrategy
@@ -116,7 +117,8 @@ class CameraPreviewController(
     private var imageCapture: ImageCapture? = null
     private var imageAnalysis: ImageAnalysis? = null
     private var cameraStateObserver: Observer<CameraState>? = null
-    private var observedLifecycleOwner: LifecycleOwner? = null
+    private var torchStateObserver: Observer<Int>? = null
+    private var restoreTorchOnOpen = false
 
     fun createPreviewView(): PreviewView {
         return PreviewView(appContext).apply {
@@ -441,32 +443,45 @@ class CameraPreviewController(
     }
 
     private fun attachCamera(camera: Camera, lifecycleOwner: LifecycleOwner) {
-        detachCameraObserver()
+        detachCameraObservers()
         boundCamera = camera
-        val hasFlash = camera.cameraInfo.hasFlashUnit()
+        val info = camera.cameraInfo
+        val hasFlash = info.hasFlashUnit()
         _uiState.update { state ->
             state.copy(
                 hasFlashUnit = hasFlash,
-                isTorchEnabled = if (hasFlash) state.isTorchEnabled else false,
+                isTorchEnabled = hasFlash && info.torchState.value == TorchState.ON,
             )
         }
-
-        val observer = Observer<CameraState> { state ->
-            if (state.type == CameraState.Type.OPEN && _uiState.value.hasFlashUnit) {
-                camera.cameraControl.enableTorch(_uiState.value.isTorchEnabled)
-            }
+        if (!hasFlash) {
+            restoreTorchOnOpen = false
+            return
         }
-        camera.cameraInfo.cameraState.observe(lifecycleOwner, observer)
-        cameraStateObserver = observer
-        observedLifecycleOwner = lifecycleOwner
+
+        // A request can fail or CameraX can switch the torch off independently.
+        val torchObserver = Observer<Int> { state ->
+            _uiState.update { it.copy(isTorchEnabled = state == TorchState.ON) }
+        }
+        torchStateObserver = torchObserver
+        info.torchState.observe(lifecycleOwner, torchObserver)
+
+        if (restoreTorchOnOpen) {
+            val observer = Observer<CameraState> { state ->
+                if (state.type == CameraState.Type.OPEN && restoreTorchOnOpen) {
+                    restoreTorchOnOpen = false
+                    camera.cameraControl.enableTorch(true)
+                }
+            }
+            cameraStateObserver = observer
+            info.cameraState.observe(lifecycleOwner, observer)
+        }
     }
 
     fun toggleTorch() {
         val camera = boundCamera ?: return
         if (!_uiState.value.hasFlashUnit) return
-        val next = !_uiState.value.isTorchEnabled
-        _uiState.update { it.copy(isTorchEnabled = next) }
-        camera.cameraControl.enableTorch(next)
+        restoreTorchOnOpen = false
+        camera.cameraControl.enableTorch(!_uiState.value.isTorchEnabled)
     }
 
     fun tapToFocus(tapOffset: Offset) {
@@ -480,7 +495,8 @@ class CameraPreviewController(
     }
 
     fun unbind() {
-        detachCameraObserver()
+        if (boundCamera != null) restoreTorchOnOpen = _uiState.value.isTorchEnabled
+        detachCameraObservers()
         runCatching { imageAnalysis?.clearAnalyzer() }
         runCatching { cameraProvider?.unbindAll() }
         boundCamera = null
@@ -490,6 +506,8 @@ class CameraPreviewController(
             _uiState.update {
                 it.copy(
                     bindState = CameraBindState.Idle,
+                    hasFlashUnit = false,
+                    isTorchEnabled = false,
                     overlayQuad = null,
                     isQuadLocked = false,
                     autoCaptureProgress = 0f,
@@ -508,14 +526,12 @@ class CameraPreviewController(
         scope.cancel()
     }
 
-    private fun detachCameraObserver() {
-        val existingObserver = cameraStateObserver
-        val existingOwner = observedLifecycleOwner
-        if (existingObserver != null && existingOwner != null) {
-            boundCamera?.cameraInfo?.cameraState?.removeObserver(existingObserver)
-        }
+    private fun detachCameraObservers() {
+        val info = boundCamera?.cameraInfo
+        cameraStateObserver?.let { info?.cameraState?.removeObserver(it) }
+        torchStateObserver?.let { info?.torchState?.removeObserver(it) }
         cameraStateObserver = null
-        observedLifecycleOwner = null
+        torchStateObserver = null
     }
 
     private companion object {

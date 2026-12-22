@@ -1,0 +1,22 @@
+// Explicit opt-in only. Keep the ordinary JVM suite and its reports untouched.
+def probe = gradle.startParameter.projectProperties['scannerProbe']
+def tests = [torch: 'org.intabtools.intabpdf.scanner.ui.camera.TorchProbe']
+if (!tests.containsKey(probe) || gradle.startParameter.taskNames != [':app:testDebugUnitTest']) {
+    throw new GradleException('Run ./gradlew -I ../scripts/scanner-regression/probe.gradle -PscannerProbe=torch :app:testDebugUnitTest')
+}
+gradle.beforeProject { project ->
+    if (project.path != ':app') return
+    project.layout.buildDirectory.set(project.file("build/scanner-probes/${probe}"))
+    project.plugins.withId('com.android.application') {
+        def sources = new File(project.rootDir.parentFile, "scripts/scanner-regression/${probe}")
+        project.android.sourceSets.test.java.srcDir(sources)
+        if (probe == 'torch') {
+            // ContextWrapper needs an Android stub. Torch state and lifecycle use real LiveData.
+            project.android.testOptions.unitTests.returnDefaultValues = true
+        }
+        project.tasks.withType(Test).configureEach {
+            filter.includeTestsMatching(tests[probe])
+            filter.failOnNoMatchingTests = true
+        }
+    }
+}
