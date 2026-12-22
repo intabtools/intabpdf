@@ -457,3 +457,45 @@ test('phone toolbar shows the live fit percentage and manual zoom without clippi
   await zoom.click();
   await expect(zoom).toHaveAccessibleName(/Fit to width/);
 });
+
+test('zoom out cannot enlarge a wide page fitted below 25 percent', async ({ page }) => {
+  const doc = await PDFDocument.create();
+  doc.addPage([9000, 500]);
+  await page.goto('/viewer?platform=electron');
+  await page.locator('input[type=file]').first().setInputFiles({
+    name: 'wide.pdf', mimeType: 'application/pdf', buffer: Buffer.from(await doc.save()),
+  });
+  const badge = page.locator('.vtb .zoom-badge');
+  await expect(badge).toHaveAccessibleName(/Fit to width \(15%\)/);
+  await page.keyboard.press('Control+-');
+  expect(await badge.getAttribute('aria-label')).toMatch(/Fit to width \(15%\)/);
+  await expect(page.locator('.vtb [aria-label="Zoom out"]')).toBeDisabled();
+  await page.click('[aria-label="Enter full screen (F)"]');
+  await expect(page.locator('.viewer-pill-br [aria-label="Zoom out"]')).toBeDisabled();
+  await page.locator('.viewer-pill-br [aria-label="Zoom in"]').click();
+  await expect(page.locator('.viewer-pill-br .viewer-pill-badge')).toHaveText('25%');
+});
+
+test('pinching inward below the manual minimum never enlarges a fitted page', async ({ browser }) => {
+  const page = await browser.newPage({ hasTouch: true, viewport: { width: 360, height: 740 } });
+  try {
+    const doc = await PDFDocument.create();
+    doc.addPage([2400, 900]);
+    await page.goto('/viewer?platform=android');
+    await page.locator('input[type=file]').first().setInputFiles({
+      name: 'panorama.pdf', mimeType: 'application/pdf', buffer: Buffer.from(await doc.save()),
+    });
+    const badge = page.locator('.vtb .zoom-badge');
+    await expect(badge).toHaveAccessibleName(/Fit to width \(15%\)/);
+    const cdp = await page.context().newCDPSession(page);
+    for (const radius of [95, 80, 60, 0]) {
+      await cdp.send('Input.dispatchTouchEvent', {
+        type: radius === 95 ? 'touchStart' : radius ? 'touchMove' : 'touchEnd',
+        touchPoints: radius ? [180 - radius, 180 + radius].map((x, id) => ({ x, y: 140, id })) : [],
+      });
+    }
+    expect(await badge.getAttribute('aria-label')).toMatch(/Fit to width \(15%\)/);
+  } finally {
+    await page.close();
+  }
+});

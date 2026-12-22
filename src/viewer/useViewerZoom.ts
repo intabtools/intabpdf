@@ -94,6 +94,7 @@ export function useViewerZoom({
 
   const zoomOut = useCallback(() => {
     const currentPercent = Math.round(effectiveScale * 100);
+    if (currentPercent <= 25) return;
     const prev = [...ZOOM_STEPS].reverse().find((step) => step < currentPercent);
     const targetZoom = prev ?? Math.max(25, currentPercent - 25);
     const newScale = targetZoom / 100;
@@ -189,14 +190,19 @@ export function useViewerZoom({
       // Guard against anomalous capacitive touch collapse while lifting fingers
       if (scaleFactor < 0.25 && gesture.initialZoom >= 50) return;
 
-      const targetZoom = Math.max(25, Math.min(400, Math.round(gesture.initialZoom * scaleFactor)));
+      // Fit can lie outside the manual range. Never turn an outward or
+      // inward pinch into a step in the opposite direction at either limit.
+      const atLimit = (gesture.initialZoom <= 25 && scaleFactor <= 1) ||
+        (gesture.initialZoom >= 400 && scaleFactor >= 1);
+      const targetZoom = atLimit ? gesture.initialZoom
+        : Math.max(25, Math.min(400, Math.round(gesture.initialZoom * scaleFactor)));
       gesture.lastTargetZoom = targetZoom;
 
       if (pagesWrapperRef.current) {
         const originX = gesture.focalPoint.x + gesture.initialScroll.left;
         const originY = gesture.focalPoint.y + gesture.initialScroll.top;
         pagesWrapperRef.current.style.transformOrigin = `${originX}px ${originY}px`;
-        pagesWrapperRef.current.style.transform = `scale(${scaleFactor})`;
+        pagesWrapperRef.current.style.transform = `scale(${targetZoom / gesture.initialZoom})`;
       }
     };
 

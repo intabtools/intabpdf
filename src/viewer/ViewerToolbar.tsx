@@ -205,7 +205,7 @@ export default function ViewerToolbar({
             type="button"
             className="ib sm vtb-desktop-toggle"
             onClick={onZoomOut}
-            disabled={zoom <= 25 && !isFitToWidth}
+            disabled={isFitToWidth ? Math.round(fitScale * 100) <= 25 : zoom <= 25}
             aria-label="Zoom out"
             title="Zoom out"
           >
