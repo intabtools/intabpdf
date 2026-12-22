@@ -79,7 +79,7 @@ class QuadStabilizer(
             jumpConfirmCount = 0
 
             val lastCapturedAt = lastAutoCaptureMs
-            if (lastCapturedAt != null && missStreakCount >= config.maxMissFrames) {
+            if (lastCapturedAt != null && missStreakCount > config.maxMissFrames) {
                 // Removing the page clearly breaks duplicate protection
                 seenShiftOrExitSinceCapture = true
             }
@@ -117,6 +117,7 @@ class QuadStabilizer(
             )
         }
 
+        val exhaustedHold = missStreakCount > 0 && missStreakCount >= config.maxMissFrames
         // Valid detection present: align corner indices against active reference to avoid ~45-deg swaps
         missStreakCount = 0
         val wasLocked = lockStreakCount >= config.minLockFrames && trackedQuad != null
@@ -131,7 +132,19 @@ class QuadStabilizer(
             val prevTracked = trackedQuad!!
             val deltaFromTracked = prevTracked.maxCornerDistance(alignedQuad)
 
-            if (deltaFromTracked <= config.maxTrackingCornerDelta) {
+            // A pan moves both diagonal midpoints together. A competing edge
+            // can pull them apart even when every corner is within tracking range.
+            val deformed = deltaFromTracked > config.maxLockCornerDelta &&
+                prevTracked.diagonalOffset().distanceTo(alignedQuad.diagonalOffset()) > config.maxLockCornerDelta
+            if (deformed && exhaustedHold && !seenShiftOrExitSinceCapture) {
+                // After capture the old outline may belong to the previous page.
+                // Reacquire without treating an uncertain fit as a page change.
+                lastValidQuad = null
+                trackedQuad = null
+                lockStreakCount = 0
+                return StabilizerState(lastConfidence = confidence)
+            }
+            if (deltaFromTracked <= config.maxTrackingCornerDelta && !deformed) {
                 // Smooth tracking & panning: keep lock alive and filter jitter with velocity-adaptive EMA
                 candidateJumpQuad = null
                 jumpConfirmCount = 0
@@ -342,6 +355,11 @@ class QuadStabilizer(
         lastCapturedQuad = null
         seenShiftOrExitSinceCapture = true
     }
+
+    private fun NormalizedQuad.diagonalOffset() = NormalizedPoint(
+        (topLeft.x + bottomRight.x - topRight.x - bottomLeft.x) / 2,
+        (topLeft.y + bottomRight.y - topRight.y - bottomLeft.y) / 2,
+    )
 
     private fun isInCooldown(nowMs: Long): Boolean {
         val last = lastAutoCaptureMs ?: return false
