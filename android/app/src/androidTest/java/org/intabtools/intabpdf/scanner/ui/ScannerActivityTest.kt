@@ -94,12 +94,16 @@ class ScannerActivityTest {
                 it.bindState !is CameraBindState.Ready
             }
             assertTrue("CameraX should unbind when stopped, got ${stopped?.bindState}", stopped?.bindState !is CameraBindState.Ready)
+            assertFalse("No flash control without a bound camera", stopped!!.hasFlashUnit)
+            assertFalse("Stopped camera cannot report a lit torch", stopped.isTorchEnabled)
 
             scenario.moveToState(Lifecycle.State.RESUMED)
             val resumed = waitUntil(scenario, timeoutMs = 10_000L) {
                 it.bindState is CameraBindState.Ready
             }
             assertTrue("CameraX should rebind Ready after foreground resume, got ${resumed?.bindState}", resumed?.bindState is CameraBindState.Ready)
+            assertEquals(initial!!.hasFlashUnit, resumed!!.hasFlashUnit)
+            assertFalse("Rebinding must not turn on an unused torch", resumed.isTorchEnabled)
         }
     }
 
