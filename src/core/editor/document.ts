@@ -58,7 +58,11 @@ function normalizeSceneInput(input: Scene | V1Scene): Scene {
         .sort((a, b) => a.page - b.page)
         .map((p) => ({
           page: p.page,
-          objects: p.objects.map((o) => cloneSceneObject(o)),
+          objects: p.objects.map((o) => {
+            const copy = cloneSceneObject(o)
+            if ('strokeOpacity' in copy && copy.strokeOpacity === copy.opacity) delete copy.strokeOpacity
+            return copy
+          }),
           groups: (p.groups ?? []).map((g) => ({
             id: g.id,
             ...(g.parentId !== undefined ? { parentId: g.parentId } : {}),
@@ -145,7 +149,7 @@ async function rewrite(input: Input, request: { scene: Scene | V1Scene; plain: b
     fonts.set(face, c.register(font))
   }
   const ownedByPage = new Map(ownedPages.map((o) => [o.page, o]))
-  // Keep prior readers compatible unless this document actually contains symbols.
+  // Write the earliest supported format for the features in this document.
   const version = sceneWriteVersion(scene.pages)
   const targetByPage = new Map(scene.pages.map((p) => [p.page, p]))
   const touchedPages = new Set<number>()

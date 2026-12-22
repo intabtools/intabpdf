@@ -7,11 +7,12 @@ interface Props {
   label: string;
   value: string;
   disabled: boolean;
+  none?: { label: string; selected: boolean; apply: () => void };
   onPreview?: (color: string | null) => void;
   onApply: (color: string) => void;
 }
 
-export default function ColorPicker({ label, value, disabled, onPreview, onApply }: Props) {
+export default function ColorPicker({ label, value, disabled, none, onPreview, onApply }: Props) {
   const button = useRef<HTMLButtonElement>(null);
   const input = useRef<HTMLInputElement>(null);
   const errorId = useId();
@@ -38,11 +39,17 @@ export default function ColorPicker({ label, value, disabled, onPreview, onApply
     close();
     onApply(color);
   };
+  const description = none?.selected ? `None · last color ${value}` : value;
   return <>
+    {none && (
+      <button type="button" className={`ed-swatch ed-no-paint ${none.selected ? 'is-active' : ''}`}
+        title={none.label} aria-label={none.label} aria-pressed={none.selected}
+        disabled={disabled} onClick={() => { if (!none.selected) none.apply(); }} />
+    )}
     <button type="button" ref={button} className="ed-btn ed-color-input"
       aria-haspopup="dialog" aria-expanded={open} aria-label={label}
-      aria-description={`Current color ${value}`}
-      title={`${label} · ${value}`} disabled={disabled} onClick={() => setDraft(value)}>
+      aria-description={`Current color ${description}`}
+      title={`${label} · ${description}`} disabled={disabled} onClick={() => setDraft(value)}>
       <span style={{ background: value }} />
       <Pipette size={15} aria-hidden="true" />
     </button>
@@ -78,6 +85,14 @@ export default function ColorPicker({ label, value, disabled, onPreview, onApply
           <span>{n}</span>
         </label>;
       })}
+      {none && (
+        <button type="button" className="ed-btn ed-color-input" onClick={() => {
+          close();
+          if (!none.selected) none.apply();
+        }}>
+          <span className="ed-no-paint" aria-hidden="true" /> {none.label}
+        </button>
+      )}
       <div className="ed-dialog-actions">
         <button type="button" className="btn btn-secondary" onClick={close}>Cancel</button>
         <button type="button" className="btn btn-primary" disabled={!valid} onClick={apply}>Apply color</button>

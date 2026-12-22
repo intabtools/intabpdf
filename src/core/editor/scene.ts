@@ -52,6 +52,7 @@ export type RectObject = SceneObjectBase & {
   fillEnabled: boolean
   fillColor: string
   strokeEnabled: boolean
+  strokeOpacity?: number
   strokeColor: string
   strokeWidth: number
 }
@@ -62,6 +63,7 @@ export type EllipseObject = SceneObjectBase & {
   fillEnabled: boolean
   fillColor: string
   strokeEnabled: boolean
+  strokeOpacity?: number
   strokeColor: string
   strokeWidth: number
 }
@@ -344,20 +346,28 @@ export function opacityGsPrefix(sceneId: string): string {
   return `xxIT_${sceneId.slice(0, 6)}_`
 }
 
-export function opacityGsName(opacity: number, sceneId?: string): string | null {
-  const norm = normalizeOpacity(opacity)
-  if (norm >= 1) return null
-  const prefixStr = sceneId ? opacityGsPrefix(sceneId) : 'xxIT_GS_'
-  return `${prefixStr}${Math.round(norm * 1000)}`
+// Legacy shapes use the same alpha for both paints. Preserve the original
+// resource name and artwork bytes for verification of existing documents.
+export type PaintOpacity = { key: string; fill: number; stroke: number }
+
+function paintOpacity(obj: SceneObject): PaintOpacity | null {
+  const fill = normalizeOpacity(obj.opacity)
+  const stroke = 'strokeOpacity' in obj ? normalizeOpacity(obj.strokeOpacity ?? fill) : fill
+  if (fill === 1 && stroke === 1) return null
+  // Stay inside the existing numeric resource namespace. Each independent
+  // alpha gets four digits (0050–1000), disjoint from legacy single values.
+  const milli = (value: number) => String(Math.round(value * 1000))
+  const key = fill === stroke ? milli(fill) : milli(fill).padStart(4, '0') + milli(stroke).padStart(4, '0')
+  return { key, fill, stroke }
 }
 
-export function pageOpacities(objects: SceneObject[]): number[] {
-  const set = new Set<number>()
-  for (const o of objects) {
-    const norm = normalizeOpacity(o.opacity)
-    if (norm < 1) set.add(Math.round(norm * 1000))
+export function pageOpacities(objects: SceneObject[]): PaintOpacity[] {
+  const states = new Map<string, PaintOpacity>()
+  for (const obj of objects) {
+    const state = paintOpacity(obj)
+    if (state) states.set(state.key, state)
   }
-  return [...set].sort((a, b) => a - b)
+  return [...states.values()].sort((a, b) => a.fill - b.fill || a.stroke - b.stroke)
 }
 
 export function pageFontFaces(objects: SceneObject[]): FontFaceCode[] {
@@ -502,7 +512,10 @@ export function validatePageScene(
       check(typeof item.asset === 'string' && /^[0-9a-f]{64}$/.test(item.asset))
       check(typeof item.signature === 'boolean' && typeof item.aspectLocked === 'boolean')
     } else if (item.type === 'rect' || item.type === 'ellipse') {
-      check(withoutGroup === CLOSED_SHAPE_KEYS)
+      check(keys.filter(k => k !== 'groupId' && k !== 'strokeOpacity').join() === CLOSED_SHAPE_KEYS)
+      if (item.strokeOpacity !== undefined) {
+        check(Number.isFinite(item.strokeOpacity) && item.strokeOpacity === normalizeOpacity(item.strokeOpacity))
+      }
       check(typeof item.aspectLocked === 'boolean')
       check(typeof item.fillEnabled === 'boolean' && validHexColor(item.fillColor))
       check(typeof item.strokeEnabled === 'boolean' && validHexColor(item.strokeColor))
@@ -724,8 +737,8 @@ export function artwork(g: Geometry, objects: SceneObject[], sceneId?: string) {
         const ty = centerX * cy0 + centerY * dy0 + f
 
         const parts = ['q']
-        const gs = opacityGsName(obj.opacity, sceneId)
-        if (gs) parts.push(`/${gs} gs`)
+        const gs = paintOpacity(obj)
+        if (gs) parts.push(`/${sceneId ? opacityGsPrefix(sceneId) : 'xxIT_GS_'}${gs.key} gs`)
         parts.push(`${[a, b, c, d, tx, ty].map(decimal).join(' ')} cm`)
 
         const hw = obj.width / 2

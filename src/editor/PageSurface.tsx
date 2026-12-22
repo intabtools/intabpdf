@@ -200,7 +200,8 @@ function SceneObjectSvg({
         strokeWidth={o.strokeEnabled ? o.strokeWidth : 0}
         strokeLinejoin="miter"
         strokeLinecap="butt"
-        opacity={o.opacity}
+        fillOpacity={o.opacity}
+        strokeOpacity={o.strokeOpacity ?? o.opacity}
         pointerEvents="all"
       />
     );
@@ -219,7 +220,8 @@ function SceneObjectSvg({
         fill={o.fillEnabled ? o.fillColor : 'none'}
         stroke={o.strokeEnabled ? o.strokeColor : 'none'}
         strokeWidth={o.strokeEnabled ? o.strokeWidth : 0}
-        opacity={o.opacity}
+        fillOpacity={o.opacity}
+        strokeOpacity={o.strokeOpacity ?? o.opacity}
         pointerEvents="all"
       />
     );

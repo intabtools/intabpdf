@@ -94,6 +94,7 @@ export interface ObjectPropsPatch {
   strokeColor?: string;
   strokeWidth?: number;
   opacity?: number;
+  strokeOpacity?: number;
   text?: string;
   fontFamily?: StandardFontFamily;
   fontSize?: number;
@@ -361,8 +362,38 @@ export default function EditorInspector({
   const canDistribute = selectedUnits.length >= 3;
   const canReorder = selectedUnits.length >= 1 && allUnits.length >= 2;
 
-  const displayedOpacity =
-    singleItem ? Math.round(singleItem.opacity * 100) : 100;
+  function opacityControl(label: string, property: 'opacity' | 'strokeOpacity', value: number, disabled = false) {
+    if (!singleItem) return null;
+    const displayedOpacity = Math.round(value * 100);
+    return (
+      <label className="ed-opacity-row">
+        <span>{label}</span>
+        <input
+          type="range"
+          aria-label={`${label} (%)`}
+          min={5}
+          max={100}
+          step={5}
+          value={displayedOpacity}
+          disabled={disabled || !ready || !!draft?.issue}
+          onFocus={() => onFinishAdjustment()}
+          onChange={e => onCommitProps(singleItem.id, {
+            [property]: normalizeOpacity(e.currentTarget.valueAsNumber / 100),
+          }, true)}
+          onPointerUp={() => onFinishAdjustment()}
+          onPointerCancel={() => onFinishAdjustment(true)}
+          onBlur={() => onFinishAdjustment()}
+          onKeyDown={e => {
+            if (e.key === 'Escape') {
+              e.preventDefault();
+              onFinishAdjustment(true);
+            }
+          }}
+        />
+        <span className="ed-count">{displayedOpacity}%</span>
+      </label>
+    );
+  }
 
   const normalizedTextDraft = singleItem?.type === 'text' ? normalizeTextContent(textDraft) : '';
   const unsupportedChars =
@@ -669,19 +700,13 @@ export default function EditorInspector({
                             type="checkbox"
                             checked={singleItem.fillEnabled}
                             disabled={!ready}
-                            onChange={(e) => {
-                              const enabled = e.target.checked;
-                              onCommitProps(singleItem.id, {
-                                fillEnabled: enabled,
-                                ...(!enabled && !singleItem.strokeEnabled
-                                  ? { strokeEnabled: true }
-                                  : {}),
-                              });
-                            }}
+                            onChange={e => onCommitProps(singleItem.id, { fillEnabled: e.target.checked })}
                           />
                           <span>Fill</span>
                         </label>
                         <VectorColor label="Fill color" value={singleItem.fillColor}
+                          none={{ label: 'Fill: None', selected: !singleItem.fillEnabled,
+                            apply: () => onCommitProps(singleItem.id, { fillEnabled: false }) }}
                           enabled={singleItem.fillEnabled} disabled={!ready || !!draft}
                           onPreview={color => onPreview(color ? { ...singleItem, fillEnabled: true, fillColor: color } : null)}
                           onApply={color => onCommitProps(singleItem.id, { fillEnabled: true, fillColor: color })} />
@@ -693,17 +718,9 @@ export default function EditorInspector({
                             type="checkbox"
                             checked={singleItem.strokeEnabled}
                             disabled={!ready}
-                            onChange={(e) => {
-                              const enabled = e.target.checked;
-                              onCommitProps(singleItem.id, {
-                                strokeEnabled: enabled,
-                                ...(!enabled && !singleItem.fillEnabled
-                                  ? { fillEnabled: true }
-                                  : {}),
-                              });
-                            }}
+                            onChange={e => onCommitProps(singleItem.id, { strokeEnabled: e.target.checked })}
                           />
-                          <span>Stroke</span>
+                          <span>Outline</span>
                         </label>
                       </div>
                     </>
@@ -713,7 +730,9 @@ export default function EditorInspector({
                     <>
                       <div className="ed-appear-row">
                         {!('strokeEnabled' in singleItem) && <span className="ed-sublabel">Stroke</span>}
-                        <VectorColor label="Stroke color" value={singleItem.strokeColor}
+                        <VectorColor label={'strokeEnabled' in singleItem ? 'Outline color' : 'Stroke color'} value={singleItem.strokeColor}
+                          none={'strokeEnabled' in singleItem ? { label: 'Outline: None', selected: !singleItem.strokeEnabled,
+                            apply: () => onCommitProps(singleItem.id, { strokeEnabled: false }) } : undefined}
                           enabled={!('strokeEnabled' in singleItem) || singleItem.strokeEnabled}
                           disabled={!ready || !!draft}
                           onPreview={color => onPreview(color ? {
@@ -723,7 +742,7 @@ export default function EditorInspector({
                         <label className="ed-inline-num">
                           <span>Width</span>
                           <InspectorNumber {...numeric('strokeWidth', singleItem.strokeWidth)}
-                            aria-label="Stroke width (pt)" min={0.5} max={MAX_STROKE_WIDTH} step={0.5}
+                            aria-label={'strokeEnabled' in singleItem ? 'Outline width (pt)' : 'Stroke width (pt)'} min={0.5} max={MAX_STROKE_WIDTH} step={0.5}
                             disabled={!ready || !!draft?.issue || ('strokeEnabled' in singleItem && !singleItem.strokeEnabled)} />
                         </label>
                       </div>
@@ -757,32 +776,13 @@ export default function EditorInspector({
                     </>
                   )}
 
-                  <label className="ed-opacity-row">
-                    <span>Opacity</span>
-                    <input
-                      type="range"
-                      aria-label="Opacity (%)"
-                      min={5}
-                      max={100}
-                      step={5}
-                      value={displayedOpacity}
-                      disabled={!ready || !!draft?.issue}
-                      onFocus={() => onFinishAdjustment()}
-                      onChange={e => onCommitProps(singleItem.id, {
-                        opacity: normalizeOpacity(e.currentTarget.valueAsNumber / 100),
-                      }, true)}
-                      onPointerUp={() => onFinishAdjustment()}
-                      onPointerCancel={() => onFinishAdjustment(true)}
-                      onBlur={() => onFinishAdjustment()}
-                      onKeyDown={e => {
-                        if (e.key === 'Escape') {
-                          e.preventDefault();
-                          onFinishAdjustment(true);
-                        }
-                      }}
-                    />
-                    <span className="ed-count">{displayedOpacity}%</span>
-                  </label>
+                  {'strokeEnabled' in singleItem ? (
+                    <>
+                      {opacityControl('Fill opacity', 'opacity', singleItem.opacity, !singleItem.fillEnabled)}
+                      {opacityControl('Outline opacity', 'strokeOpacity',
+                        singleItem.strokeOpacity ?? singleItem.opacity, !singleItem.strokeEnabled)}
+                    </>
+                  ) : opacityControl('Opacity', 'opacity', singleItem.opacity)}
                 </div>
                 <details className="ed-transform">
                   <summary>{singleItem.type === 'image' ? 'Position and rotation' : 'Position, size and rotation'}</summary>

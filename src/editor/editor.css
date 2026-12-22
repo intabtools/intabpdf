@@ -681,8 +681,11 @@
   font-weight: 600;
   color: var(--text);
 }
+.ed-transform-form .ed-opacity-row > span:first-child {
+  flex: 0 0 94px;
+}
 .ed-opacity-row input[type='range'] {
-  flex: 1 1 auto;
+  flex: 1 1 0;
   min-width: 0;
   accent-color: var(--accent);
 }
@@ -1416,4 +1419,12 @@
   height: 100%;
   border-radius: inherit;
   box-shadow: inset 0 0 0 1px var(--text-muted);
+}
+
+.ed-swatch.ed-no-paint, .ed-color-input .ed-no-paint {
+  background: linear-gradient(135deg, transparent 45%, #dc2626 46% 54%, transparent 55%) white;
+  background-clip: padding-box;
+}
+@media (forced-colors: active) {
+  .ed-no-paint { forced-color-adjust: none; }
 }

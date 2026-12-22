@@ -1042,6 +1042,15 @@ function Workspace({ session, close, onPreviewFailure }: EntryProps & { session:
 
     if (updated.type === 'rect' || updated.type === 'ellipse') {
       if (patch.aspectLocked !== undefined) updated.aspectLocked = patch.aspectLocked;
+      // Keep the legacy single alpha while there is only one paint. Once
+      // separated, remember both settings even if a paint is later hidden.
+      if (updated.strokeOpacity === undefined && (!updated.fillEnabled || !updated.strokeEnabled)) {
+        if (patch.strokeOpacity !== undefined) updated.opacity = normalizeOpacity(patch.strokeOpacity);
+      } else {
+        const outline = normalizeOpacity(patch.strokeOpacity ?? updated.strokeOpacity ?? prev.opacity);
+        if (outline === updated.opacity) delete updated.strokeOpacity;
+        else updated.strokeOpacity = outline;
+      }
       if (patch.fillEnabled !== undefined) updated.fillEnabled = patch.fillEnabled;
       if (patch.fillColor !== undefined && validHexColor(patch.fillColor)) {
         updated.fillColor = patch.fillColor;
@@ -1050,7 +1059,10 @@ function Workspace({ session, close, onPreviewFailure }: EntryProps & { session:
       if (patch.strokeColor !== undefined && validHexColor(patch.strokeColor)) {
         updated.strokeColor = patch.strokeColor;
       }
-      if (!updated.fillEnabled && !updated.strokeEnabled) updated.fillEnabled = true;
+      if (!updated.fillEnabled && !updated.strokeEnabled) {
+        if (patch.fillEnabled === false) updated.strokeEnabled = true;
+        else updated.fillEnabled = true;
+      }
       if (patch.strokeWidth !== undefined && Number.isFinite(patch.strokeWidth)) {
         updated.strokeWidth = Math.min(MAX_STROKE_WIDTH, Math.max(0.5, patch.strokeWidth));
       }
