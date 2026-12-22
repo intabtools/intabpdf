@@ -92,7 +92,7 @@ fun CropEditorScreen(
     }
     val autoVisibleQuad = remember(page.pageId, page.rotationDegrees, page.detectedQuad) {
         CropGeometry.visibleQuadFromSource(
-            page.detectedQuad ?: NormalizedQuad.defaultInset(),
+            page.detectedQuad ?: NormalizedQuad.fullFrame(),
             page.rotationDegrees,
         )
     }

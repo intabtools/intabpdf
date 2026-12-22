@@ -13,6 +13,7 @@ import kotlinx.coroutines.withContext
 import org.intabtools.intabpdf.scanner.imaging.ImageOrientation
 import org.intabtools.intabpdf.scanner.imaging.MemoryBudget
 import org.intabtools.intabpdf.scanner.imaging.OpenCvRuntime
+import org.intabtools.intabpdf.scanner.vision.CropGeometry
 import org.intabtools.intabpdf.scanner.vision.DetectionMode
 import org.intabtools.intabpdf.scanner.vision.DocumentDetector
 import org.intabtools.intabpdf.scanner.vision.NormalizedQuad
@@ -51,13 +52,13 @@ class StillCaptureStore(
 
     suspend fun saveFullResolutionCapture(
         rawCapturedJpegFile: File,
-        fallbackQuad: NormalizedQuad?,
+        // Retained for capture callers. Preview and still fields of view can differ.
+        @Suppress("UNUSED_PARAMETER") fallbackQuad: NormalizedQuad?,
         autoCaptured: Boolean,
         replacePageId: String? = null,
     ): ScannedPageSource = withContext(Dispatchers.IO) {
         persistOrientedCaptureFile(
             rawFile = rawCapturedJpegFile,
-            fallbackQuad = fallbackQuad,
             autoCaptured = autoCaptured,
             replacePageId = replacePageId,
         )
@@ -83,7 +84,6 @@ class StillCaptureStore(
             val result = runCatching {
                 persistOrientedCaptureFile(
                     rawFile = rawTemp,
-                    fallbackQuad = null,
                     autoCaptured = false,
                     replacePageId = null,
                 )
@@ -132,7 +132,7 @@ class StillCaptureStore(
                         val pageId = obj.optString("pageId", "")
                         val path = obj.optString("sourceFilePath", "")
                         if (pageId.isBlank() || path.isBlank() || !File(path).exists()) continue
-                        val eff = jsonToQuad(obj.optJSONArray("effectiveQuad")) ?: NormalizedQuad.defaultInset()
+                        val eff = jsonToQuad(obj.optJSONArray("effectiveQuad")) ?: NormalizedQuad.fullFrame()
                         val det = jsonToQuad(obj.optJSONArray("detectedQuad"))
                         add(
                             ScannedPageSource(
@@ -164,7 +164,6 @@ class StillCaptureStore(
 
     private suspend fun persistOrientedCaptureFile(
         rawFile: File,
-        fallbackQuad: NormalizedQuad?,
         autoCaptured: Boolean,
         replacePageId: String?,
     ): ScannedPageSource {
@@ -193,8 +192,10 @@ class StillCaptureStore(
 
             // Detect quad at full-still sensitivity on a memory-safe subsampled bitmap
             val detection = detectOnSourceFile(targetSourceFile)
-            val resolvedQuad = detection.first ?: fallbackQuad
-            val finalQuad = resolvedQuad ?: NormalizedQuad.defaultInset()
+            val resolvedQuad = detection.first?.takeIf {
+                detection.second > 0f && detection.second <= 1f && CropGeometry.isValidEditableQuad(it)
+            }
+            val finalQuad = resolvedQuad ?: NormalizedQuad.fullFrame()
             val recovered = resolvedQuad == null
 
             val entry = ScannedPageSource(
