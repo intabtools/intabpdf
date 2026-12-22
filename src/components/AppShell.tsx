@@ -212,6 +212,9 @@ export default function AppShell({ children, onSwitchToWeb, showAppLayout = true
   const feedback = processing?.feedback ?? 'full';
   const isFullScreenOverlay = isViewerLoading || (isProcessingActive && feedback === 'full');
 
+  const isDedicatedWorkspace = activeWorkspace !== 'none';
+  const showShellChrome = showAppLayout && !isFullScreenOverlay && !isDedicatedWorkspace;
+
   useLayoutEffect(() => {
     const bridge = window.NativeIntent;
     if (!isAndroid || !bridge?.setSystemBarTheme) return;
@@ -226,13 +229,11 @@ export default function AppShell({ children, onSwitchToWeb, showAppLayout = true
     syncBars();
     window.addEventListener('resize', syncBars);
     return () => window.removeEventListener('resize', syncBars);
-  }, [isAndroid, isDark, showAppLayout, isFullScreenOverlay]);
+  }, [isAndroid, isDark, showShellChrome]);
 
   // Derive page title for breadcrumb
   let subTitle: string | undefined;
   const isEditorPage = location.pathname === '/editor' || location.pathname.startsWith('/editor/');
-  const isDedicatedWorkspace = activeWorkspace !== 'none';
-  const showShellChrome = showAppLayout && !isFullScreenOverlay && !isDedicatedWorkspace;
   if (location.pathname === '/viewer' || location.pathname.startsWith('/viewer')) {
     subTitle = undefined;
   } else if (import.meta.env.DEV && isEditorPage) {
