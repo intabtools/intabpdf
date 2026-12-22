@@ -335,7 +335,7 @@ function SceneObjectSvg({
       key={o.id}
       {...commonEvents}
       transform={transform}
-      opacity={isInlineEditing ? 0.12 : o.opacity}
+      opacity={isInlineEditing ? 0 : o.opacity}
     >
       <rect
         x={-o.width / 2}
@@ -343,9 +343,9 @@ function SceneObjectSvg({
         width={o.width}
         height={o.height}
         fill="transparent"
-        stroke={layout.overflows && isSelected ? '#d97706' : 'rgba(37, 86, 203, 0.22)'}
-        strokeDasharray={layout.overflows && isSelected ? '3 2' : '2 2'}
-        strokeWidth={layout.overflows && isSelected ? 1.2 : 0.75}
+        stroke={layout.overflows && isSelected ? '#d97706' : 'none'}
+        strokeDasharray="3 2"
+        strokeWidth={1.2}
         vectorEffect="non-scaling-stroke"
         pointerEvents="all"
       />
@@ -775,7 +775,9 @@ export default function PageSurface({
     svg.focus({ preventScroll: true });
   }
 
-  const handleSize = 10 / scale;
+  // Keep the grips outside tightly fitted text without shrinking hit targets.
+  const textSelection = singleSelectedObj?.type === 'text';
+  const handleSize = (textSelection ? 7 : 10) / scale;
   const hitRadius = 14 / scale;
   // Enlarge image targets on touch screens without covering the center of small stamps.
   const touchImage = singleSelectedObj?.type === 'image' && window.matchMedia('(pointer: coarse)').matches;
@@ -1208,8 +1210,9 @@ export default function PageSurface({
                     })}
 
                   {visibleHandles.map((h) => {
-                    const cx = h.hx * (fb.width / 2);
-                    const cy = h.hy * (fb.height / 2);
+                    const outset = textSelection ? 4 / scale : 0;
+                    const cx = h.hx * (fb.width / 2 + outset);
+                    const cy = h.hy * (fb.height / 2 + outset);
                     const hitCx = h.hx * (fb.width / 2 + 4 / scale);
                     const hitCy = h.hy * (fb.height / 2 + 4 / scale);
                     const cursor = resizeCursorForHandle(h.id, fb.rotation);

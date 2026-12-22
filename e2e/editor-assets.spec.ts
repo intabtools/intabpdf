@@ -184,6 +184,18 @@ test('image dimensions, rotated handles, replacement and signature layers surviv
     await expect(images.last()).toHaveAttribute('height', String(h));
   };
   await expect(lock).toHaveAttribute('aria-pressed', 'true');
+  await width.fill('1');
+  await width.press('Enter');
+  await expect(page.getByRole('alert')).toHaveCount(0);
+  await size(16, 8);
+  await lock.click();
+  await width.fill('1');
+  await width.blur();
+  await size(8, 8);
+  await expect(page.getByRole('alert')).toHaveCount(0);
+  await width.fill('16');
+  await width.blur();
+  await lock.click();
   await width.fill('240');
   await expect(width).toBeFocused();
   await size(240, 120);

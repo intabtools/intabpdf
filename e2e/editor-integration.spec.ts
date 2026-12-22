@@ -556,3 +556,111 @@ test('Editor clamps multiline text resize from a handle and numeric fields witho
   await expect(page.getByLabel('Text content')).toHaveValue(text);
   await expect(page.getByRole('alert')).toHaveCount(0);
 });
+
+test('unselected text has no box outline after editing and editable reopen', async ({ page }) => {
+  await page.goto('/editor');
+  const load = page.locator('.ed-start input[type=file]').first();
+  await load.setInputFiles(await sample());
+  await button(page, 'Add text').click();
+  const inline = page.getByLabel('Inline text editor');
+  await inline.fill('Clean preview');
+  await inline.press('Control+Enter');
+  const paper = page.locator('.ed-paper > svg');
+  const text = paper.locator('[data-object-id] text');
+  await expect(paper.locator('[data-selected-object]')).toBeVisible();
+  const check = async () => {
+    await paper.click({ position: { x: 180, y: 200 } });
+    await expect(paper.locator('[data-selected-object]')).toHaveCount(0);
+    await expect(text).toHaveText('Clean preview');
+    await expect(text).toHaveCSS('stroke', 'none');
+    await expect(paper.locator('[data-object-id] > rect').first()).toHaveCSS('stroke', 'none');
+  };
+  await check();
+  const download = page.waitForEvent('download');
+  await button(page, 'Save PDF').click();
+  const buffer = await readFile(await (await download).path());
+  await page.goto('/editor');
+  await load.setInputFiles({ name: 'reopened.pdf', mimeType: 'application/pdf', buffer });
+  await check();
+});
+
+test('a minimum single glyph box grows to fit a wider font and new content', async ({ page }) => {
+  await page.goto('/editor');
+  await page.locator('.ed-start input[type=file]').first().setInputFiles(await sample());
+  await button(page, 'Add text').click();
+  const inline = page.getByLabel('Inline text editor');
+  await inline.fill('i');
+  await inline.press('Control+Enter');
+  await page.locator('.ed-transform summary').click();
+  const width = page.getByLabel('W (pt)', { exact: true });
+  const height = page.getByLabel('H (pt)', { exact: true });
+  for (const field of [width, height]) {
+    await field.fill('1');
+    await field.blur();
+  }
+  const min = Number(await width.inputValue());
+  expect(min).toBeCloseTo(8 + 14 * 0.222, 1);
+  await page.getByLabel('Font size (pt)').fill('28');
+  await page.getByLabel('Font size (pt)').blur();
+  await expect(page.getByRole('alert')).toHaveCount(0);
+  expect(Number(await width.inputValue())).toBeCloseTo(8 + 28 * 0.222, 1);
+  await page.getByLabel('Text content').fill('W');
+  await page.getByLabel('Text content').blur();
+  await expect(button(page, 'Save PDF')).toBeEnabled();
+  expect(Number(await width.inputValue())).toBeCloseTo(8 + 28 * 0.944, 1);
+  await expect(page.getByRole('alert')).toHaveCount(0);
+});
+
+test('phone text handles stay outside the glyphs at fit zoom', async ({ browser }) => {
+  const page = await browser.newPage({ viewport: { width: 393, height: 835 }, hasTouch: true });
+  try {
+    await page.goto('/editor?platform=android');
+    await page.locator('.ed-start input[type=file]').first().setInputFiles(await sample());
+    await button(page, 'Add text').tap();
+    await page.getByLabel('Text content').fill('Size check');
+    await page.getByLabel('Text content').blur();
+    await page.locator('.ed-transform summary').tap();
+    for (const axis of ['H', 'W']) {
+      const field = page.getByLabel(axis + ' (pt)', { exact: true });
+      await field.fill('1');
+      await field.blur();
+    }
+    await button(page, 'Done').tap();
+    const text = page.locator('[data-object-id] text');
+    await expect(text).toBeVisible();
+    const overlap = await text.evaluate(el => {
+      const t = el.getBoundingClientRect();
+      return Array.from(document.querySelectorAll('[data-handle] rect')).filter(handle => {
+        const h = handle.getBoundingClientRect();
+        return h.left < t.right && h.right > t.left && h.top < t.bottom && h.bottom > t.top;
+      }).length;
+    });
+    expect(await page.locator('[data-handle] rect').count()).toBe(8);
+    expect(overlap).toBe(0);
+  } finally {
+    await page.close();
+  }
+});
+
+test('phone tool strip presents whole icons at both ends with reachable touch targets', async ({ page }) => {
+  await page.goto('/editor?platform=android');
+  await page.locator('.ed-start input[type=file]').first().setInputFiles(await sample());
+  const strip = page.locator('.ed-tool-group');
+  await strip.waitFor();
+  for (const width of [320, 360, 393, 411, 430]) {
+    await page.setViewportSize({ width, height: 740 });
+    for (const end of [false, true]) {
+      const clipped = await strip.evaluate((bar, end) => {
+        bar.scrollLeft = end ? bar.scrollWidth : 0;
+        const bounds = bar.getBoundingClientRect();
+        return Array.from(bar.querySelectorAll(':scope > button')).filter(button => {
+          const r = button.getBoundingClientRect();
+          const icon = button.querySelector('svg')!.getBoundingClientRect();
+          if (!r.width || icon.right <= bounds.left || icon.left >= bounds.right) return false;
+          return icon.left < bounds.left || icon.right > bounds.right || r.width < 44 || r.height < 44;
+        }).map(button => button.ariaLabel);
+      }, end);
+      expect(clipped, String(width)).toEqual([]);
+    }
+  }
+});
