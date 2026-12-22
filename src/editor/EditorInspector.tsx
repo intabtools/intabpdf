@@ -129,6 +129,12 @@ interface InspectorNumberProps {
 function InspectorNumber({ amount, onEdit, onFinish, step, ...props }: InspectorNumberProps) {
   const ref = useRef<HTMLInputElement>(null);
   const cancelling = useRef(false);
+  // Positive dimensions are clamped by the shared resize geometry.
+  const usable = (input: HTMLInputElement) => {
+    const dimension = props.name === 'width' || props.name === 'height';
+    return Number.isFinite(input.valueAsNumber) && !input.validity.rangeOverflow &&
+      (dimension ? input.valueAsNumber > 0 : !input.validity.rangeUnderflow);
+  };
   useLayoutEffect(() => {
     const input = ref.current;
     if (input && document.activeElement !== input) input.value = fmt(amount);
@@ -139,10 +145,9 @@ function InspectorNumber({ amount, onEdit, onFinish, step, ...props }: Inspector
       defaultValue={fmt(amount)}
       onFocus={() => onFinish()}
       onChange={e => {
-        const { valueAsNumber, validity } = e.currentTarget;
         // Step controls arrow increments. Typed fractional points are valid.
-        if (Number.isFinite(valueAsNumber) && !validity.rangeUnderflow && !validity.rangeOverflow) {
-          onEdit(valueAsNumber);
+        if (usable(e.currentTarget)) {
+          onEdit(e.currentTarget.valueAsNumber);
         }
       }}
       onKeyDown={e => {
@@ -153,7 +158,7 @@ function InspectorNumber({ amount, onEdit, onFinish, step, ...props }: Inspector
       }}
       onBlur={e => {
         const input = e.currentTarget;
-        const invalid = !Number.isFinite(input.valueAsNumber) || input.validity.rangeUnderflow || input.validity.rangeOverflow;
+        const invalid = !usable(input);
         onFinish(cancelling.current, !cancelling.current && invalid ? input.validationMessage : '');
         cancelling.current = false;
         input.value = fmt(amount);
@@ -807,7 +812,7 @@ export default function EditorInspector({
                         <label className="ed-field">
                           <span>W (pt)</span>
                           <InspectorNumber {...numeric('width', singleItem.width)}
-                            min={singleItem.type === 'text' ? undefined : MIN_OBJECT_SIZE} />
+                            min={MIN_OBJECT_SIZE} />
                         </label>
                         {'aspectLocked' in singleItem && (
                           <button
@@ -831,7 +836,7 @@ export default function EditorInspector({
                         <label className="ed-field">
                           <span>H (pt)</span>
                           <InspectorNumber {...numeric('height', singleItem.height)}
-                            min={singleItem.type === 'text' ? undefined : MIN_OBJECT_SIZE} />
+                            min={MIN_OBJECT_SIZE} />
                         </label>
                       </div>
                     )}

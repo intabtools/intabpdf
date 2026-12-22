@@ -1404,6 +1404,25 @@
   html:not([data-platform="electron"]) .ed-tool-group .ed-shapes { padding: 0 2px; gap: 1px; }
   html:not([data-platform="electron"]) .ed-shapes svg:last-child { width: 14px; }
 }
+/* Fill the visible strip with complete buttons. Keep the pinned Pages
+   control and horizontal scrolling for tools beyond the first screen. */
+@media (max-width: 429.98px) {
+  html:not([data-platform="electron"]) .ed-tool-group {
+    --visible-tools: 7;
+    scroll-snap-type: x proximity;
+    scroll-padding-inline: 3px;
+  }
+  html:not([data-platform="electron"]) .ed-tool-group > .ed-btn {
+    flex-basis: calc((100% + 2px) / var(--visible-tools) - 2px);
+    scroll-snap-align: start;
+  }
+}
+@media (max-width: 383.98px) {
+  html:not([data-platform="electron"]) .ed-tool-group { --visible-tools: 6; }
+}
+@media (max-width: 337.98px) {
+  html:not([data-platform="electron"]) .ed-tool-group { --visible-tools: 5; }
+}
 @media (max-width: 449.98px) {
   html:not([data-platform="electron"]) .ed-view-group .ed-page-nav { display: none; }
   html:not([data-platform="electron"]) .ed-mobile-drawer .ed-select { display: block; }

@@ -109,6 +109,8 @@ import {
 } from '../core/editor/scene';
 import {
   findUnsupportedTextChars,
+  getFontEmbedder,
+  TEXT_BOX_PAD,
   layoutTextBox,
   MAX_FONT_SIZE,
   MAX_LINE_HEIGHT,
@@ -991,14 +993,32 @@ function Workspace({ session, close, onPreviewFailure }: EntryProps & { session:
     setPreview(null);
   }
 
+  // Editing may make even a single glyph wider than the previous box.
+  // Grow only enough for that glyph, then reflow at the new width.
+  function expandTextBox(item: TextObject) {
+    let layout = layoutTextBox(item);
+    if (layout.overflows) {
+      const face = getFontEmbedder(layout.face);
+      let width = item.width;
+      for (const ch of item.text) {
+        if (ch !== '\n') width = Math.max(width, 2 * TEXT_BOX_PAD + face.widthOfTextAtSize(ch, item.fontSize));
+      }
+      if (width > item.width) {
+        item.width = Math.ceil(width * 100) / 100;
+        layout = layoutTextBox(item);
+      }
+    }
+    const required = layout.overflows ? Math.ceil(layout.requiredHeight) : layout.requiredHeight;
+    item.height = Math.max(item.height, minTextBoxHeight(item.fontSize, item.lineHeight), required);
+  }
+
   function updateDraft(id: string, value: string, composing: boolean, commit = false) {
     const prev = objects.find(o => o.id === id);
     if (prev?.type !== 'text' || (draft && draft.id !== id)) return;
     const next = { ...prev, text: normalizeTextContent(value) };
     let issue = composing ? 'Finish composing text before saving.' : textBoxIssue(next);
     if (!issue) {
-      const layout = layoutTextBox(next);
-      if (layout.overflows) next.height = Math.max(next.height, Math.ceil(layout.requiredHeight));
+      expandTextBox(next);
       if (!fits(g, next) || !textFits(next)) issue = textFitMessage;
     }
     if (!draft && next.text === prev.text && !composing) {
@@ -1127,16 +1147,6 @@ function Workspace({ session, close, onPreviewFailure }: EntryProps & { session:
 
     if (patch.width !== undefined || patch.height !== undefined) {
       const locked = 'aspectLocked' in updated ? updated.aspectLocked : false;
-      if (updated.type === 'image') {
-        const minScale = MIN_OBJECT_SIZE / Math.min(updated.width, updated.height);
-        const axis = patch.changedAxis ?? 'width';
-        const minimum = locked ? updated[axis] * minScale : MIN_OBJECT_SIZE;
-        const value = patch[axis] ?? updated[axis];
-        if (!Number.isFinite(value) || value < minimum - 1e-6) {
-          setError(`Enter a ${axis} of at least ${Math.ceil((minimum - 1e-6) * 100) / 100} pt.`);
-          return;
-        }
-      }
       const sized = resizeBoxTopLeft(
         updated,
         patch.width ?? updated.width,
@@ -1148,18 +1158,7 @@ function Workspace({ session, close, onPreviewFailure }: EntryProps & { session:
       const size = updated.type === 'text' ? clampTextResize(updated, sized) : sized;
       updated = { ...updated, width: size.width, height: size.height };
     } else if (updated.type === 'text') {
-      const minH = minTextBoxHeight(updated.fontSize, updated.lineHeight);
-      if (updated.height < minH) updated.height = minH;
-      const layout = layoutTextBox(updated);
-      if (layout.overflows) {
-        const expanded: TextObject = {
-          ...updated,
-          height: Math.max(updated.height, Math.ceil(layout.requiredHeight)),
-        };
-        if (fits(g, expanded)) {
-          updated = expanded;
-        }
-      }
+      expandTextBox(updated);
     }
     if (patch.x !== undefined && Number.isFinite(patch.x)) updated.x = patch.x;
     if (patch.y !== undefined && Number.isFinite(patch.y)) updated.y = patch.y;

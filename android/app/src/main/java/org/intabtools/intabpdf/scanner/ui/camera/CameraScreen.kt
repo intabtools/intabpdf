@@ -10,6 +10,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -53,6 +54,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -158,11 +160,12 @@ fun CameraFoundationScreen(
                     .semantics { contentDescription = "Close scanner" },
             ) {
                 Box(contentAlignment = Alignment.Center) {
-                    Text(
-                        text = "✕",
-                        color = MaterialTheme.colorScheme.onSurface,
-                        style = MaterialTheme.typography.titleMedium,
-                    )
+                    val tint = MaterialTheme.colorScheme.onSurface
+                    Canvas(Modifier.size(24.dp)) {
+                        val u = size.width / 24
+                        drawLine(tint, Offset(6 * u, 6 * u), Offset(18 * u, 18 * u), 2 * u, StrokeCap.Round)
+                        drawLine(tint, Offset(6 * u, 18 * u), Offset(18 * u, 6 * u), 2 * u, StrokeCap.Round)
+                    }
                 }
             }
 
@@ -179,12 +182,12 @@ fun CameraFoundationScreen(
                 ),
                 modifier = Modifier
                     .clip(RoundedCornerShape(999.dp))
-                    .clickable {
-                        controller.setAutoCaptureEnabled(!uiState.autoCaptureEnabled)
-                    },
+                    .height(48.dp)
+                    .toggleable(uiState.autoCaptureEnabled, role = Role.Switch, onValueChange = controller::setAutoCaptureEnabled)
+                    .semantics { contentDescription = "Automatic capture" },
             ) {
                 Text(
-                    text = if (uiState.autoCaptureEnabled) "Auto-Capture: ON" else "Auto-Capture: OFF",
+                    text = if (uiState.autoCaptureEnabled) "Auto" else "Manual",
                     color = if (uiState.autoCaptureEnabled) {
                         MaterialTheme.colorScheme.onPrimaryContainer
                     } else {
@@ -195,38 +198,7 @@ fun CameraFoundationScreen(
                 )
             }
 
-            if (uiState.hasFlashUnit) {
-                Surface(
-                    shape = CircleShape,
-                    color = if (uiState.isTorchEnabled) {
-                        MaterialTheme.colorScheme.primary
-                    } else {
-                        MaterialTheme.colorScheme.surface.copy(alpha = 0.88f)
-                    },
-                    modifier = Modifier
-                        .size(48.dp)
-                        .clip(CircleShape)
-                        .clickable { controller.toggleTorch() }
-                        .semantics {
-                            contentDescription = if (uiState.isTorchEnabled) "Turn off flash" else "Turn on flash"
-                        },
-                ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Text(
-                            text = "Flash",
-                            color = if (uiState.isTorchEnabled) {
-                                MaterialTheme.colorScheme.onPrimary
-                            } else {
-                                MaterialTheme.colorScheme.onSurface.copy(alpha = 0.78f)
-                            },
-                            style = MaterialTheme.typography.labelSmall,
-                            fontWeight = FontWeight.SemiBold,
-                        )
-                    }
-                }
-            } else {
-                Spacer(modifier = Modifier.size(48.dp))
-            }
+            TorchButton(uiState.hasFlashUnit, uiState.isTorchEnabled, controller::toggleTorch)
         }
 
         // CameraX 4:3 Preview box with synchronized document boundary overlay & focus reticle
@@ -636,6 +608,46 @@ fun CameraPermissionScreen(
             modifier = Modifier.fillMaxWidth(),
         ) {
             Text("Cancel")
+        }
+    }
+}
+
+@Composable
+private fun TorchButton(available: Boolean, enabled: Boolean, onToggle: () -> Unit) {
+    val active = available && enabled
+    val colors = MaterialTheme.colorScheme
+    val tint = when {
+        !available -> colors.onSurface.copy(alpha = 0.38f)
+        active -> colors.onPrimary
+        else -> colors.onSurface
+    }
+    Surface(
+        shape = CircleShape,
+        color = if (active) colors.primary else colors.surface.copy(alpha = 0.88f),
+        modifier = Modifier
+            .size(48.dp)
+            .clip(CircleShape)
+            .toggleable(active, enabled = available, role = Role.Switch) { onToggle() }
+            .semantics { contentDescription = if (available) "Flash" else "Flash unavailable" },
+    ) {
+        Box(contentAlignment = Alignment.Center) {
+            Canvas(Modifier.size(24.dp)) {
+                val u = size.width / 24
+                val bolt = Path().apply {
+                    moveTo(14 * u, 2 * u)
+                    lineTo(4 * u, 14 * u)
+                    lineTo(11 * u, 14 * u)
+                    lineTo(9 * u, 22 * u)
+                    lineTo(20 * u, 10 * u)
+                    lineTo(13 * u, 10 * u)
+                    close()
+                }
+                if (active) drawPath(bolt, tint)
+                drawPath(bolt, tint, style = Stroke(width = 2 * u, join = StrokeJoin.Round))
+                if (!available) {
+                    drawLine(tint, Offset(3 * u, 3 * u), Offset(21 * u, 21 * u), 2 * u, StrokeCap.Round)
+                }
+            }
         }
     }
 }

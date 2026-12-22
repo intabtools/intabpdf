@@ -995,7 +995,6 @@
     justify-content: space-between;
   }
   .vtb .vtb-step,
-  .vtb .zoom-badge,
   .vtb .vtb-edit-btn,
   .vtb .vtb-desktop-toggle {
     display: none !important;
@@ -1032,15 +1031,37 @@
     font-size: clamp(11px, 3vw, 12px);
   }
   .vtb .zoom-badge {
-    min-width: 0;
-    padding: 3px clamp(3px, 1vw, 5px);
+    min-width: 44px;
+    min-height: 44px;
+    padding: 3px;
     font-size: 11px;
   }
   .zoom-label-full {
     display: none !important;
   }
+  .zoom-label-compact > span { display: block; }
   .zoom-label-compact {
     display: inline !important;
+  }
+}
+
+/* At 360px eight 44px targets fit with 4px side insets. Keep long
+   page counts on two lines and the jump field at full touch height. */
+@media (max-width: 411.98px) {
+  .vtb { gap: 0; }
+  .vtb .vtb-page-badge {
+    max-width: 44px;
+    padding: 2px;
+    white-space: normal;
+    line-height: 1.35;
+  }
+  .vtb .vtb-page-form { position: relative; }
+  .vtb .vtb-page-input { width: 44px; padding-bottom: 17px; }
+  .vtb .vtb-page-total {
+    position: absolute;
+    inset: auto 0 4px;
+    text-align: center;
+    pointer-events: none;
   }
 }
 

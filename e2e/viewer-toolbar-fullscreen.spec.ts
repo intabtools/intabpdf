@@ -428,3 +428,32 @@ test('search leaves fullscreen clickable and keeps result navigation available',
     await expect(input).toBeHidden();
   }
 });
+
+test('phone toolbar shows the live fit percentage and manual zoom without clipping', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 720 });
+  await page.goto('/viewer?platform=android');
+  const name = 'Measurements and reference material December 2026.pdf';
+  await page.locator('input[type=file]').first().setInputFiles({
+    name, mimeType: 'application/pdf', buffer: await createBlankPdf(10),
+  });
+  await page.locator('.vtb-page-badge').waitFor();
+  const zoom = page.locator('.vtb .zoom-badge');
+  for (const width of [320, 359, 360, 375, 390, 411, 599, 600]) {
+    await page.setViewportSize({ width, height: 720 });
+    await expect(zoom).toBeVisible();
+    await expect.poll(async () => {
+      const percent = (await zoom.getAttribute('aria-label'))?.match(/\d+%/)?.[0];
+      return !!percent && (await zoom.innerText()).includes(percent);
+    }).toBe(true);
+    expect(await page.locator('.vtb').evaluate(el => el.scrollWidth - el.clientWidth)).toBe(0);
+  }
+  await page.setViewportSize({ width: 360, height: 720 });
+  await zoom.click();
+  await expect(zoom).toHaveAccessibleName(/Current zoom 100%/);
+  expect(await zoom.innerText()).toContain('100%');
+  await page.locator('.vtb-more-trigger').click();
+  await expect(page.locator('.vtb-more-file')).toHaveText(name);
+  await page.keyboard.press('Escape');
+  await zoom.click();
+  await expect(zoom).toHaveAccessibleName(/Fit to width/);
+});
