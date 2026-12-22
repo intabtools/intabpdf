@@ -221,7 +221,7 @@ export default function ViewerFullscreenControls({
           type="button"
           className="viewer-pill-btn"
           onClick={onZoomOut}
-          disabled={zoom <= 25 && !isFitToWidth}
+          disabled={isFitToWidth ? Math.round(fitScale * 100) <= 25 : zoom <= 25}
           aria-label="Zoom out"
           title="Zoom out"
         >
