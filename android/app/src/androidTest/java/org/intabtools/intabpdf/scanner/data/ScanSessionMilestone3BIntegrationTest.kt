@@ -9,6 +9,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import org.intabtools.intabpdf.scanner.imaging.OpenCvRuntime
+import org.intabtools.intabpdf.scanner.vision.DetectionMode
+import org.intabtools.intabpdf.scanner.vision.DetectionResult
+import org.intabtools.intabpdf.scanner.vision.DocumentDetector
 import org.intabtools.intabpdf.scanner.vision.NormalizedPoint
 import org.intabtools.intabpdf.scanner.vision.NormalizedQuad
 import org.intabtools.intabpdf.scanner.vision.OpenCvDocumentDetector
@@ -27,6 +30,44 @@ import java.io.File
 
 @RunWith(AndroidJUnit4::class)
 class ScanSessionMilestone3BIntegrationTest {
+
+    @Test
+    fun keepOriginalWhenStillIsMissingOrHasZeroConfidence(): Unit = runBlocking {
+        assertTrue(OpenCvRuntime.ensureInitialized())
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        var response = DetectionResult.empty()
+        val detector = object : DocumentDetector {
+            override fun detect(sourceRgbaMat: Mat, mode: DetectionMode): DetectionResult {
+                assertEquals(DetectionMode.STILL_CAPTURE, mode)
+                return response
+            }
+        }
+        val store = StillCaptureStore(context, detector)
+        val preview = NormalizedQuad.defaultInset(0.12f)
+        val still = NormalizedQuad.defaultInset(0.1f)
+        suspend fun checkCrop(expected: NormalizedQuad?) {
+            val raw = writeSamplePage(store, Scalar(245.0, 245.0, 245.0))
+            val original = raw.readBytes()
+            val page = store.saveFullResolutionCapture(raw, preview, autoCaptured = false)
+            try {
+                assertEquals(expected, page.detectedQuad)
+                assertEquals(expected ?: NormalizedQuad.fullFrame(), page.effectiveQuad)
+                assertEquals(expected == null, page.detectionRecovered)
+                assertTrue(original.contentEquals(File(page.sourceFilePath).readBytes()))
+            } finally {
+                store.deletePage(page.pageId)
+            }
+        }
+        checkCrop(null)
+        response = DetectionResult(still, 0f, still.areaFraction(), false, 0L)
+        checkCrop(null)
+        response = response.copy(confidence = 0.2f)
+        checkCrop(still)
+        response = response.copy(normalizedQuad = still.copy(topRight = still.bottomLeft))
+        checkCrop(null)
+        response = response.copy(normalizedQuad = still)
+        checkCrop(still)
+    }
 
     @Test
     fun multiPageOrderingDeletionRetakeAndIndependentEditsWorkEndToEnd(): Unit = runBlocking {
