@@ -230,7 +230,8 @@ export default function ViewerToolbar({
               {isFitToWidth ? `Fit (${Math.round(fitScale * 100)}%)` : `${zoom}%`}
             </span>
             <span className="zoom-label-compact">
-              {isFitToWidth ? 'Fit' : `${zoom}%`}
+              {isFitToWidth && <span>Fit</span>}
+              {isFitToWidth ? Math.round(fitScale * 100) : zoom}%
             </span>
           </button>
           <button
