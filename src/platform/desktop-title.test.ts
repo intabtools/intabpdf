@@ -17,10 +17,10 @@ describe('Desktop Branding and Window Title Specification', () => {
     expect(mainCjs).not.toContain("title: 'InTab PDF'");
 
     // Check explicit setTitle
-    expect(mainCjs).toContain("win.setTitle('InTabPDF')");
+    expect(mainCjs).toMatch(/(?:win|owner)\.setTitle\('InTabPDF'\)/);
 
     // Check page-title-updated prevention
-    expect(mainCjs).toMatch(/win\.on\('page-title-updated',\s*\((?:event|_event)\)\s*=>\s*\{\s*(?:event|_event)\.preventDefault\(\);?\s*\}\)/);
+    expect(mainCjs).toMatch(/(?:win|owner)\.on\('page-title-updated',\s*\((?:event|_event)\)\s*=>\s*\{\s*(?:event|_event)\.preventDefault\(\);?\s*\}\)/);
   });
 
   it('keeps website social metadata out of the shared desktop template', () => {

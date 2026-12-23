@@ -26,16 +26,23 @@ function resolvePdfArg(arg) {
 }
 
 // argv[0] is the executable itself, so skip it.
-const findPdf = (argv) => {
-  if (!Array.isArray(argv)) return null;
+const findPdfs = (argv) => {
+  if (!Array.isArray(argv)) return [];
+  const found = [];
   for (let i = 1; i < argv.length; i++) {
     const candidate = resolvePdfArg(argv[i]);
-    if (candidate) return candidate;
+    if (candidate && !found.includes(candidate)) found.push(candidate);
   }
-  return null;
+  return found;
+};
+
+const findPdf = (argv) => {
+  const all = findPdfs(argv);
+  return all.length > 0 ? all[0] : null;
 };
 
 module.exports = {
   resolvePdfArg,
   findPdf,
+  findPdfs,
 };
