@@ -305,7 +305,7 @@ class StillCaptureStore(
         try {
             Utils.bitmapToMat(bitmap, mat)
             val result = detector.detect(mat, DetectionMode.STILL_CAPTURE)
-            return result.normalizedQuad to result.confidence
+            return result.normalizedQuad?.takeIf { result.hasPageBoundary } to result.confidence
         } finally {
             mat.release()
             bitmap.recycle()

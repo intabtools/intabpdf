@@ -234,18 +234,19 @@ class OpenCvDocumentDetector : DocumentDetector {
                 candidateMaps.forEach { it.release() }
                 labChannels.forEach { it.release() }
 
-                val elapsed = SystemClock.elapsedRealtime() - startMs
                 if (refined == null) {
-                    return DetectionResult.empty(elapsed)
+                    return DetectionResult.empty(SystemClock.elapsedRealtime() - startMs)
                 }
 
                 val quad = refined.quad
+                val supported = quad.hasPageBoundary(rawGrayBytes, wInt, hInt)
                 return DetectionResult(
                     normalizedQuad = quad,
                     confidence = refined.score.coerceIn(0f, 1f),
                     areaFraction = quad.areaFraction(),
                     touchesOuterMargin = quad.touchesOuterMargin(),
-                    inferenceTimeMs = elapsed,
+                    hasPageBoundary = supported && (mode == DetectionMode.LIVE_PREVIEW || refined.score >= 0.30f),
+                    inferenceTimeMs = SystemClock.elapsedRealtime() - startMs,
                 )
             } catch (_: Throwable) {
                 candidateMapsSafeRelease(labChannels)

@@ -13,6 +13,7 @@ data class DetectionResult(
     val areaFraction: Float,
     val touchesOuterMargin: Boolean,
     val inferenceTimeMs: Long,
+    val hasPageBoundary: Boolean = normalizedQuad != null,
 ) {
     companion object {
         fun empty(inferenceTimeMs: Long = 0L): DetectionResult = DetectionResult(

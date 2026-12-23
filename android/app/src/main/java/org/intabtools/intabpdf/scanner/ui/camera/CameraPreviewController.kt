@@ -283,7 +283,7 @@ class CameraPreviewController(
             detectedQuad = rotatedQuad,
             confidence = detection.confidence,
             quality = quality,
-            autoCaptureEnabled = autoEnabled,
+            autoCaptureEnabled = autoEnabled && detection.hasPageBoundary,
             nowMs = nowMs,
         )
 
