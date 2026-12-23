@@ -15,17 +15,21 @@ import { digest } from './streams'
 
 // Cross-tool rewrites of older documents must not require a symbol-aware reader.
 export const SYMBOL_FREE_SCENE_VERSION = 4 as const
-export const CURRENT_SCENE_VERSION = 6 as const
-export const SUPPORTED_SCENE_VERSIONS = [1, 2, 3, 4, 5, 6] as const
+export const CURRENT_SCENE_VERSION = 7 as const
+export const SUPPORTED_SCENE_VERSIONS = [1, 2, 3, 4, 5, 6, 7] as const
 export type SupportedSceneVersion = (typeof SUPPORTED_SCENE_VERSIONS)[number]
 
 export type WritableSceneVersion = Exclude<SupportedSceneVersion, 1>
 
 export function sceneWriteVersion(pages: readonly PageScene[]) {
+  const hasCrop = pages.some(page => page.objects.some(
+    object => object.type === 'image' && object.crop !== undefined,
+  ))
+  if (hasCrop) return CURRENT_SCENE_VERSION
   const separateAlpha = pages.some(page => page.objects.some(
     object => 'strokeOpacity' in object && object.strokeOpacity !== undefined,
   ))
-  if (separateAlpha) return CURRENT_SCENE_VERSION
+  if (separateAlpha) return 6 as const
   return pages.some(page => page.objects.some(object => object.type === 'symbol'))
     ? 5 as const
     : SYMBOL_FREE_SCENE_VERSION
@@ -121,6 +125,7 @@ export function parseSceneMetadata(raw: string, pageIndex: number): ParsedPageMe
   )
   const objects =
     version === 2 ? (parsed.objects as RectObject[]) : (parsed.objects as SceneObject[])
+  if (version < 7) check(objects.every(o => !('crop' in o)), UNSUPPORTED_MSG)
   if (version < 6) check(objects.every(o => !('strokeOpacity' in o)), UNSUPPORTED_MSG)
   if (version < 5) check(objects.every(o => o.type !== 'symbol'), UNSUPPORTED_MSG)
   if (version === 3) check(objects.every(o => o.type !== 'image' &&

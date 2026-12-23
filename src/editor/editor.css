@@ -1449,3 +1449,37 @@
 @media (forced-colors: active) {
   .ed-no-paint { forced-color-adjust: none; }
 }
+
+/* Reversible image crop action bar */
+.ed-crop-bar {
+  position: fixed;
+  bottom: calc(20px + env(safe-area-inset-bottom, 0px));
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 40;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 10px;
+  border-radius: var(--radius-pill);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.22);
+}
+
+.ed-crop-bar .ed-btn {
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.ed-crop-bar .ed-btn-primary {
+  background: var(--button, var(--accent));
+  color: #ffffff;
+  border-color: transparent;
+}
+
+@media (max-width: 959px) {
+  .ed-crop-bar {
+    bottom: calc(68px + env(safe-area-inset-bottom, 0px));
+  }
+}

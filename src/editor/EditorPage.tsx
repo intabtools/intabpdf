@@ -4,7 +4,8 @@ import ImageDialog from './ImageDialog';
 import { ImageContext } from './imageContext';
 import { imagePreview } from './imageImport';
 import { checkAssetBudget, imageIds, type ImageAsset } from '../core/editor/assets';
-import type { ImageObject } from '../core/editor/scene';
+import { commitImageCrop, effectiveCrop, resetImageCrop, ZERO_CROP } from '../core/editor/imageCrop';
+import type { ImageCrop, ImageObject } from '../core/editor/scene';
 import { useLoadingStage } from '../hooks/useLoadingStage';
 import { useDrawerFocus } from '../hooks/useDrawerFocus';
 import { createPortal } from 'react-dom';
@@ -436,6 +437,8 @@ function Workspace({ session, close, onPreviewFailure }: EntryProps & { session:
   const [moreOpen, setMoreOpen] = useState(false);
   const { trigger, menu } = useWorkspaceMenu(moreOpen, setMoreOpen);
   const [showFullName, setShowFullName] = useState(false);
+  const [croppingId, setCroppingId] = useState<string | null>(null);
+  const [pendingCrop, setPendingCrop] = useState<ImageCrop | null>(null);
   const [confirmCloseOpen, setConfirmCloseOpen] = useState(false);
   const [pendingLeave, setPendingLeave] = useState<PendingLeaveAction | null>(null);
   const [keyboardOffset, setKeyboardOffset] = useState(0);
@@ -526,6 +529,8 @@ function Workspace({ session, close, onPreviewFailure }: EntryProps & { session:
       setShapesOpen(false);
       setSymbolsOpen(false);
       setMoreOpen(false);
+      setCroppingId(null);
+      setPendingCrop(null);
       if (!dirty && !busy) {
         executeLeaveAction(action);
       } else {
@@ -763,6 +768,87 @@ function Workspace({ session, close, onPreviewFailure }: EntryProps & { session:
   }
 
   const [media, setMedia] = useState<{ signature: boolean; replace?: string } | null>(null);
+  const activeCroppingId =
+    croppingId && currentPageScene.objects.some((o) => o.id === croppingId && o.type === 'image')
+      ? croppingId
+      : null;
+
+  const startCropImage = (id: string) => {
+    const obj = currentPageScene.objects.find((o) => o.id === id && o.type === 'image');
+    if (!obj || obj.type !== 'image' || busy || !ready) return;
+    setEditingTextId(null);
+    setMode('select');
+    handleSelectIds([id], 'replace');
+    setMobileSheet(null);
+    setCroppingId(id);
+    setPendingCrop({ ...effectiveCrop(obj.crop) });
+  };
+
+  const cancelCropImage = useCallback(() => {
+    setCroppingId(null);
+    setPendingCrop(null);
+  }, []);
+
+  const commitCropImage = () => {
+    if (!activeCroppingId || !pendingCrop) return;
+    const obj = currentPageScene.objects.find((o) => o.id === activeCroppingId && o.type === 'image');
+    if (!obj || obj.type !== 'image') {
+      cancelCropImage();
+      return;
+    }
+    const startCrop = effectiveCrop(obj.crop);
+    const unchanged =
+      Math.abs(startCrop.left - pendingCrop.left) < 1e-6 &&
+      Math.abs(startCrop.top - pendingCrop.top) < 1e-6 &&
+      Math.abs(startCrop.right - pendingCrop.right) < 1e-6 &&
+      Math.abs(startCrop.bottom - pendingCrop.bottom) < 1e-6;
+    if (!unchanged) {
+      const nextGeom = commitImageCrop(obj, pendingCrop);
+      const nextObj: ImageObject = { ...obj, ...nextGeom };
+      if (nextGeom.crop === undefined) delete nextObj.crop;
+      commitPageScene({
+        ...currentPageScene,
+        objects: currentPageScene.objects.map((o) => (o.id === obj.id ? nextObj : o)),
+      });
+    }
+    cancelCropImage();
+  };
+
+  const resetCropImage = (id?: string) => {
+    const targetId = id ?? activeCroppingId;
+    if (!targetId) return;
+    const obj = currentPageScene.objects.find((o) => o.id === targetId && o.type === 'image');
+    if (!obj || obj.type !== 'image') return;
+    if (activeCroppingId === targetId) {
+      setPendingCrop({ ...ZERO_CROP });
+      return;
+    }
+    if (!obj.crop) return;
+    const nextGeom = resetImageCrop(obj);
+    const nextObj: ImageObject = { ...obj, ...nextGeom };
+    delete nextObj.crop;
+    commitPageScene({
+      ...currentPageScene,
+      objects: currentPageScene.objects.map((o) => (o.id === obj.id ? nextObj : o)),
+    });
+  };
+
+  useEffect(() => {
+    if (!activeCroppingId) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        e.stopPropagation();
+        cancelCropImage();
+      } else if (e.key === 'Enter') {
+        e.preventDefault();
+        e.stopPropagation();
+        commitCropImage();
+      }
+    };
+    window.addEventListener('keydown', onKey, true);
+    return () => window.removeEventListener('keydown', onKey, true);
+  });
   const [assets] = useState(() => new Map(session.images?.map(a => [a.id, a])));
   const [urls, setUrls] = useState(new Map<string, string>());
   const previews = useRef(new Map<string, string>());
@@ -2158,6 +2244,10 @@ function Workspace({ session, close, onPreviewFailure }: EntryProps & { session:
             onSelectIds={handleSelectIds}
             onCommitPageScene={(next) => commitPageScene(next)}
             onStartEditText={startEditText}
+            croppingId={activeCroppingId}
+            pendingCrop={pendingCrop}
+            onPendingCropChange={setPendingCrop}
+            onStartCropImage={startCropImage}
             onContext={openContext}
             draft={draft} onDraft={updateDraft}
             onCancelEditText={cancelDraft}
@@ -2166,6 +2256,19 @@ function Workspace({ session, close, onPreviewFailure }: EntryProps & { session:
             ready={previewReady}
             error={previewError}
           />
+          {activeCroppingId && pendingCrop && (
+            <div className="ed-crop-bar" role="toolbar" aria-label="Crop image controls">
+              <button type="button" className="ed-btn" onClick={() => resetCropImage()}>
+                Reset crop
+              </button>
+              <button type="button" className="ed-btn" onClick={cancelCropImage}>
+                Cancel
+              </button>
+              <button type="button" className="ed-btn ed-btn-primary" onClick={commitCropImage}>
+                Done
+              </button>
+            </div>
+          )}
         </div>
 
         {showInspector && (
@@ -2181,7 +2284,7 @@ function Workspace({ session, close, onPreviewFailure }: EntryProps & { session:
                 <X size={15} aria-hidden="true" />
               </button>
             </div>
-            <EditorInspector onReplace={replaceImage} draft={draft} onDraft={updateDraft} onCancelDraft={cancelDraft}
+            <EditorInspector onReplace={replaceImage} onStartCrop={startCropImage} onResetCrop={resetCropImage} draft={draft} onDraft={updateDraft} onCancelDraft={cancelDraft}
               pageScene={currentPageScene}
               geometry={g}
               selectedIds={selectedIds}
@@ -2237,7 +2340,7 @@ function Workspace({ session, close, onPreviewFailure }: EntryProps & { session:
               </button>
             </div>
             <div className="ed-sheet-scroll">
-              <EditorInspector onReplace={replaceImage} draft={draft} onDraft={updateDraft} onCancelDraft={cancelDraft}
+              <EditorInspector onReplace={replaceImage} onStartCrop={startCropImage} onResetCrop={resetCropImage} draft={draft} onDraft={updateDraft} onCancelDraft={cancelDraft}
                 pageScene={currentPageScene}
                 geometry={g}
                 selectedIds={selectedIds}

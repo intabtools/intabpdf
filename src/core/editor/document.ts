@@ -1,5 +1,6 @@
 import { sceneWriteVersion } from './sceneVersion'
 import { changeImages, imageIds, embedImage, checkAssetBudget, type ImageAsset } from './assets'
+import { materializeCroppedImageAsset } from './imageCrop'
 import { editorEligibility, outputLimit, sizeMessage } from './limits'
 import { PDFName, PDFRawStream, PDFRef, type PDFContext, type PDFDocument, type PDFPageLeaf } from 'pdf-lib'
 import { loadEditablePdf } from '../editablePdf'
@@ -21,6 +22,7 @@ import {
   cloneSceneObject,
   fromV1Scene,
   inputLimit,
+  isDefaultCrop,
   opacityGsPrefix,
   pageFontFaces,
   pageOpacities,
@@ -61,6 +63,7 @@ function normalizeSceneInput(input: Scene | V1Scene): Scene {
           objects: p.objects.map((o) => {
             const copy = cloneSceneObject(o)
             if ('strokeOpacity' in copy && copy.strokeOpacity === copy.opacity) delete copy.strokeOpacity
+            if (copy.type === 'image' && isDefaultCrop(copy.crop)) delete copy.crop
             return copy
           }),
           groups: (p.groups ?? []).map((g) => ({
@@ -151,12 +154,42 @@ async function rewrite(input: Input, request: { scene: Scene | V1Scene; plain: b
   const ownedByPage = new Map(ownedPages.map((o) => [o.page, o]))
   // Write the earliest supported format for the features in this document.
   const version = sceneWriteVersion(scene.pages)
-  const targetByPage = new Map(scene.pages.map((p) => [p.page, p]))
   const touchedPages = new Set<number>()
   const changed = new Set<PDFRef>()
   const assets = new Map(input.images.assets)
   for (const asset of request.assets ?? []) assets.set(asset.id, asset)
-  checkAssetBudget([...assets.values()])
+  const cropCache = new Map<string, ImageAsset>()
+  const effectiveScene: Scene = plain
+    ? {
+        id: scene.id,
+        pages: await Promise.all(
+          scene.pages.map(async (p) => ({
+            ...p,
+            objects: await Promise.all(
+              p.objects.map(async (o) => {
+                if (o.type !== 'image' || !o.crop || isDefaultCrop(o.crop)) return o
+                const src = assets.get(o.asset)
+                check(src, 'Missing image. Replace the image before saving.')
+                const key = `${o.asset}:${o.crop.left}:${o.crop.top}:${o.crop.right}:${o.crop.bottom}`
+                let cropped = cropCache.get(key)
+                if (!cropped) {
+                  cropped = await materializeCroppedImageAsset(src, o.crop)
+                  cropCache.set(key, cropped)
+                  assets.set(cropped.id, cropped)
+                }
+                const next = cloneSceneObject(o)
+                next.asset = cropped.id
+                delete next.crop
+                return next
+              }),
+            ),
+          })),
+        ),
+      }
+    : scene
+  const usedIds = new Set(effectiveScene.pages.flatMap((p) => [...imageIds(p.objects)]))
+  checkAssetBudget(plain ? [...assets.values()].filter((a) => usedIds.has(a.id)) : [...assets.values()])
+  const targetByPage = new Map(effectiveScene.pages.map((p) => [p.page, p]))
   const embedded = new Map<string, PDFRef>()
 
   const gsPrefix = opacityGsPrefix(scene.id)

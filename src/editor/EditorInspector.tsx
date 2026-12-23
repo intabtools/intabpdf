@@ -19,6 +19,7 @@ import {
   ArrowUpToLine,
   Bold,
   ClipboardPaste,
+  Crop,
   Ellipsis,
   Group,
   Italic,
@@ -252,6 +253,8 @@ function swatchStyleForObject(obj: SceneObject): React.CSSProperties {
 
 interface EditorInspectorProps {
   onReplace: (id: string) => void;
+  onStartCrop?: (id: string) => void;
+  onResetCrop?: (id: string) => void;
   pageScene: PageScene;
   geometry?: Geometry;
   selectedIds: string[];
@@ -287,6 +290,8 @@ interface EditorInspectorProps {
 
 export default function EditorInspector({
   onReplace,
+  onStartCrop,
+  onResetCrop,
   pageScene,
   geometry,
   selectedIds,
@@ -677,6 +682,20 @@ export default function EditorInspector({
                         {singleItem.aspectLocked ? <Link2 size={16} aria-hidden="true" /> : <Unlink2 size={16} aria-hidden="true" />}
                         Aspect ratio {singleItem.aspectLocked ? 'locked' : 'unlocked'}
                       </button>
+                      {onStartCrop && (
+                        <button type="button" className="ed-btn" disabled={!ready}
+                          onClick={() => onStartCrop(singleItem.id)}>
+                          <Crop size={16} aria-hidden="true" />
+                          Crop {singleItem.signature ? 'signature' : 'image'}
+                        </button>
+                      )}
+                      {onResetCrop && singleItem.crop && (
+                        <button type="button" className="ed-btn" disabled={!ready}
+                          onClick={() => onResetCrop(singleItem.id)}>
+                          <RotateCcw size={16} aria-hidden="true" />
+                          Reset crop
+                        </button>
+                      )}
                       <button className="ed-btn" type="button" onClick={() => onReplace(singleItem.id)}>
                         Replace {singleItem.signature ? 'signature' : 'image'}
                       </button>

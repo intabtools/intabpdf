@@ -1,6 +1,9 @@
 import { useViewerWheelZoom } from '../viewer/useViewerWheelZoom';
 import { symbolSvg } from '../core/editor/symbols';
 import { ImageContext } from './imageContext';
+import ImageCropOverlay from './ImageCropOverlay';
+import { fullImageLocalRect } from '../core/editor/imageCrop';
+import { isDefaultCrop, type ImageCrop } from '../core/editor/scene';
 import { useContext, useCallback, useEffect, useRef, useState } from 'react';
 import type { PdfDocument } from '../viewer/renderPage';
 import {
@@ -137,6 +140,10 @@ type Props = {
   onCommitPageScene: (next: PageScene) => boolean;
   onContext: (x: number, y: number, id?: string) => void;
   onStartEditText: (id: string) => void;
+  croppingId?: string | null;
+  pendingCrop?: ImageCrop | null;
+  onPendingCropChange?: (crop: ImageCrop) => void;
+  onStartCropImage?: (id: string) => void;
   draft: { id: string; value: string; issue: string } | null;
   onDraft: (id: string, value: string, composing: boolean, commit?: boolean) => void;
   onCancelEditText: () => void;
@@ -182,6 +189,30 @@ function SceneObjectSvg({
   };
 
   if (o.type === 'image') {
+    if (o.crop && !isDefaultCrop(o.crop)) {
+      const { fx, fy, fw, fh } = fullImageLocalRect(o);
+      const clipId = `ed-img-clip-${o.id}`;
+      return (
+        <g {...commonEvents} transform={transform} opacity={o.opacity} pointerEvents="all">
+          <defs>
+            <clipPath id={clipId}>
+              <rect x={-o.width / 2} y={-o.height / 2} width={o.width} height={o.height} />
+            </clipPath>
+          </defs>
+          <rect x={-o.width / 2} y={-o.height / 2} width={o.width} height={o.height} fill="transparent" />
+          <image
+            href={images.get(o.asset)}
+            x={fx}
+            y={fy}
+            width={fw}
+            height={fh}
+            clipPath={`url(#${clipId})`}
+            preserveAspectRatio="none"
+            pointerEvents="none"
+          />
+        </g>
+      );
+    }
     return <image {...commonEvents} href={images.get(o.asset)} x={-o.width/2} y={-o.height/2}
       width={o.width} height={o.height} transform={transform} opacity={o.opacity}
       pointerEvents="all" preserveAspectRatio="none" />;
@@ -415,7 +446,12 @@ export default function PageSurface({
   editingTextId,
   onSelectIds,
   onCommitPageScene,
-  onStartEditText, onContext,
+  onStartEditText,
+  croppingId = null,
+  pendingCrop = null,
+  onPendingCropChange,
+  onStartCropImage,
+  onContext,
   draft, onDraft,
   onCancelEditText,
   onCommitInkStroke,
@@ -1058,9 +1094,14 @@ export default function PageSurface({
                 svg.focus({ preventScroll: true });
               }}
               onDoubleClick={(e) => {
-                if (mode !== 'select' || o.type !== 'text') return;
-                e.stopPropagation();
-                onStartEditText(o.id);
+                if (mode !== 'select') return;
+                if (o.type === 'text') {
+                  e.stopPropagation();
+                  onStartEditText(o.id);
+                } else if (o.type === 'image' && onStartCropImage) {
+                  e.stopPropagation();
+                  onStartCropImage(o.id);
+                }
               }}
             />
           ))}
@@ -1114,8 +1155,22 @@ export default function PageSurface({
             />
           )}
 
+          {/* Active reversible image crop overlay */}
+          {croppingId && pendingCrop && onPendingCropChange && (() => {
+            const cropTarget = activeScene.objects.find((obj) => obj.id === croppingId && obj.type === 'image');
+            if (!cropTarget || cropTarget.type !== 'image') return null;
+            return (
+              <ImageCropOverlay
+                image={cropTarget}
+                pendingCrop={pendingCrop}
+                scale={scale}
+                onChange={onPendingCropChange}
+              />
+            );
+          })()}
+
           {/* Selection outline & handles */}
-          {mode === 'select' && !editingTarget && fb && fbCenter && (
+          {mode === 'select' && !editingTarget && !croppingId && fb && fbCenter && (
             <g
               data-selected-object="true"
               transform={`translate(${fbCenter.x} ${fbCenter.y}) rotate(${fb.rotation})`}

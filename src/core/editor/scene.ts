@@ -107,11 +107,72 @@ export type TextObject = SceneObjectBase & {
   lineHeight: number
 }
 
+export const MIN_CROP_SPAN = 0.02
+
+export type ImageCrop = {
+  left: number
+  top: number
+  right: number
+  bottom: number
+}
+
+export function normalizeCrop(crop: ImageCrop): ImageCrop {
+  const round = (v: number) => Math.round(v * 1e4) / 1e4
+  return {
+    left: round(crop.left),
+    top: round(crop.top),
+    right: round(crop.right),
+    bottom: round(crop.bottom),
+  }
+}
+
+export function isDefaultCrop(crop?: ImageCrop): boolean {
+  if (!crop) return true
+  return (
+    Math.abs(crop.left) <= 1e-6 &&
+    Math.abs(crop.top) <= 1e-6 &&
+    Math.abs(crop.right) <= 1e-6 &&
+    Math.abs(crop.bottom) <= 1e-6
+  )
+}
+
+export function validImageCrop(value: unknown): value is ImageCrop {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return false
+  const rec = value as Record<string, unknown>
+  if (Object.keys(rec).sort().join() !== 'bottom,left,right,top') return false
+  const { left, top, right, bottom } = rec
+  if (
+    typeof left !== 'number' ||
+    typeof top !== 'number' ||
+    typeof right !== 'number' ||
+    typeof bottom !== 'number'
+  ) {
+    return false
+  }
+  if (![left, top, right, bottom].every((n) => Number.isFinite(n) && n >= 0 && n < 1)) {
+    return false
+  }
+  if (left + right > 1 - MIN_CROP_SPAN + 1e-6 || top + bottom > 1 - MIN_CROP_SPAN + 1e-6) {
+    return false
+  }
+  return true
+}
+
+/** Visible width/height fractions after applying an optional normalized image crop. */
+export function cropVisibleSpan(crop?: ImageCrop): { vw: number; vh: number } {
+  if (!crop) return { vw: 1, vh: 1 }
+  return {
+    vw: Math.max(MIN_CROP_SPAN, 1 - crop.left - crop.right),
+    vh: Math.max(MIN_CROP_SPAN, 1 - crop.top - crop.bottom),
+  }
+}
+
 export type ImageObject = SceneObjectBase & {
   type: 'image'
   asset: string
   signature: boolean
   aspectLocked: boolean
+  crop?: ImageCrop
 }
 
 export type SymbolObject = Omit<LineObject, 'type'> & { type: 'symbol'; symbol: SymbolKind }
@@ -318,6 +379,9 @@ export function cloneSceneObject<T extends SceneObject>(obj: T): T {
   if (cloned.type === 'freehand') {
     cloned.points = cloned.points.slice()
   }
+  if (cloned.type === 'image' && cloned.crop) {
+    cloned.crop = { ...cloned.crop }
+  }
   return cloned
 }
 
@@ -508,9 +572,20 @@ export function validatePageScene(
     )
 
     if (item.type === 'image') {
-      check(withoutGroup === 'aspectLocked,asset,height,id,opacity,rotation,signature,type,width,x,y')
+      check(keys.filter(k => k !== 'groupId' && k !== 'crop').join() === 'aspectLocked,asset,height,id,opacity,rotation,signature,type,width,x,y')
       check(typeof item.asset === 'string' && /^[0-9a-f]{64}$/.test(item.asset))
       check(typeof item.signature === 'boolean' && typeof item.aspectLocked === 'boolean')
+      if (item.crop !== undefined) {
+        check(validImageCrop(item.crop))
+        const norm = normalizeCrop(item.crop)
+        check(
+          Math.abs(norm.left - item.crop.left) < 1e-6 &&
+            Math.abs(norm.top - item.crop.top) < 1e-6 &&
+            Math.abs(norm.right - item.crop.right) < 1e-6 &&
+            Math.abs(norm.bottom - item.crop.bottom) < 1e-6 &&
+            !isDefaultCrop(item.crop),
+        )
+      }
     } else if (item.type === 'rect' || item.type === 'ellipse') {
       check(keys.filter(k => k !== 'groupId' && k !== 'strokeOpacity').join() === CLOSED_SHAPE_KEYS)
       if (item.strokeOpacity !== undefined) {
@@ -745,6 +820,18 @@ export function artwork(g: Geometry, objects: SceneObject[], sceneId?: string) {
         const hh = obj.height / 2
 
         if (obj.type === 'image') {
+          if (obj.crop && !isDefaultCrop(obj.crop)) {
+            const { vw, vh } = cropVisibleSpan(obj.crop)
+            const fw = obj.width / vw
+            const fh = obj.height / vh
+            const x0 = -hw - obj.crop.left * fw
+            const y0 = hh + obj.crop.top * fh
+            parts.push(
+              `${[decimal(-hw), decimal(-hh), decimal(obj.width), decimal(obj.height)].join(' ')} re W n ` +
+                `${decimal(fw)} 0 0 ${decimal(-fh)} ${decimal(x0)} ${decimal(y0)} cm /xxIT_I_${obj.asset} Do Q`,
+            )
+            return parts.join(' ') + '\n'
+          }
           parts.push(`${decimal(obj.width)} 0 0 ${decimal(-obj.height)} ${decimal(-hw)} ${decimal(hh)} cm /xxIT_I_${obj.asset} Do Q`)
           return parts.join(' ') + '\n'
         }
