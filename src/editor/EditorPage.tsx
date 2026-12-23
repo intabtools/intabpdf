@@ -10,6 +10,7 @@ import { useLoadingStage } from '../hooks/useLoadingStage';
 import { useDrawerFocus } from '../hooks/useDrawerFocus';
 import { createPortal } from 'react-dom';
 import { useWorkspaceMenu } from '../hooks/useWorkspaceMenu';
+import { checkPrintPermissions, printDocument } from '../viewer/printDocument';
 import { useDocumentTitle } from '../platform/useDocumentTitle';
 import { useCallback, useContext, useEffect, useReducer, useRef, useState } from 'react';
 import { useBlocker, useNavigate } from 'react-router-dom';
@@ -38,6 +39,7 @@ import {
   PanelLeft,
   PanelRight,
   PenTool,
+  Printer,
   Redo2,
   Save,
   SlidersHorizontal,
@@ -1522,6 +1524,122 @@ function Workspace({ session, close, onPreviewFailure }: EntryProps & { session:
     }
   }
 
+  const printingSupported =
+    (typeof window !== 'undefined' && !!window.intab?.previewPrintPdf) ||
+    getPlatformType() === 'web' ||
+    getPlatformType() === 'android';
+
+  async function handlePrint(): Promise<void> {
+    if (
+      !printingSupported ||
+      current.current ||
+      !ready ||
+      confirmCloseOpen ||
+      document.querySelector('[aria-modal="true"]')
+    ) {
+      return;
+    }
+    if (draft?.issue) {
+      setMoreOpen(false);
+      setError(draft.issue);
+      return;
+    }
+    if (adjustment) dispatch('finish');
+    setMoreOpen(false);
+
+    // Build effective scene in memory so valid pending text edits are printed faithfully
+    // without modifying undo/redo history, dirty state, or closing the active draft.
+    let printScene = scene;
+    if (draft && !draft.issue) {
+      const prev = objects.find((o) => o.id === draft.id);
+      if (prev?.type === 'text') {
+        const nextText = { ...prev, text: normalizeTextContent(draft.value) };
+        const issue = textBoxIssue(nextText);
+        if (issue) {
+          setError(issue);
+          return;
+        }
+        expandTextBox(nextText);
+        if (!fits(g, nextText) || !textFits(nextText)) {
+          setError(textFitMessage);
+          return;
+        }
+        printScene = {
+          ...scene,
+          pages: scene.pages.map((p) =>
+            p.page === page
+              ? { ...p, objects: p.objects.map((o) => (o.id === draft.id ? nextText : o)) }
+              : p,
+          ),
+        };
+      }
+    }
+
+    const job = new AbortController();
+    current.current = job;
+    setBusy('checking');
+    setError('');
+    setNotice('');
+    try {
+      // Always enforce the original document's printing restrictions BEFORE exporting.
+      const permissionError = await checkPrintPermissions(pdf);
+      if (job.signal.aborted) return;
+      if (permissionError) {
+        setError(permissionError);
+        return;
+      }
+      const needsExport = printScene.pages.some((p) => p.objects.length > 0) || restored;
+      const printBytes = needsExport
+        ? await service.execute(
+            'editor-save',
+            {
+              buffer: file.bytes,
+              scene: printScene,
+              plain: true,
+              assets: [...imageIds(printScene.pages.flatMap((p) => p.objects))]
+                .filter((id) => !session.images?.some((a) => a.id === id))
+                .map((id) => assets.get(id)!),
+            },
+            { signal: job.signal },
+          )
+        : file.bytes;
+      job.signal.throwIfAborted();
+      const feedback = await printDocument(
+        pdf,
+        { name: file.name, bytes: printBytes },
+        job.signal,
+        '',
+      );
+      if (feedback && !job.signal.aborted) setNotice(feedback);
+    } catch (e) {
+      if (!job.signal.aborted) setError(message(e));
+    } finally {
+      if (current.current === job) {
+        setBusy(null);
+        current.current = null;
+      }
+    }
+  }
+
+  useEffect(() => {
+    const onPrintKey = (e: KeyboardEvent) => {
+      if (!(e.ctrlKey || e.metaKey) || e.shiftKey || e.altKey || e.key.toLowerCase() !== 'p') return;
+      const target = e.target instanceof HTMLElement ? e.target : null;
+      const isEditingField =
+        !!editingTextId ||
+        target?.isContentEditable ||
+        target?.tagName === 'TEXTAREA' ||
+        target?.tagName === 'INPUT' ||
+        target?.tagName === 'SELECT';
+      if (isEditingField || confirmCloseOpen || document.querySelector('[aria-modal="true"]')) return;
+      e.preventDefault();
+      e.stopPropagation();
+      void handlePrint();
+    };
+    window.addEventListener('keydown', onPrintKey, true);
+    return () => window.removeEventListener('keydown', onPrintKey, true);
+  });
+
   const hasEditsOnAnyPage = scene.pages.some((p) => p.objects.length > 0);
   const editedReadonlyPage = scene.pages.some(
     (p) => p.objects.length > 0 && readonlyPages.includes(p.page),
@@ -1838,6 +1956,19 @@ function Workspace({ session, close, onPreviewFailure }: EntryProps & { session:
                       <Download size={16} aria-hidden="true" />
                       <span>Export plain PDF<small>Removes private editing data</small></span>
                     </button>
+                    {printingSupported && (
+                      <button
+                        type="button"
+                        role="menuitem"
+                        aria-label="Print PDF"
+                        disabled={!ready || !!busy || !!draft?.issue}
+                        onClick={() => void handlePrint()}
+                        title="Print with current edits (Ctrl+P)"
+                      >
+                        <Printer size={16} aria-hidden="true" />
+                        <span>Print PDF</span>
+                      </button>
+                    )}
                     {toggleTheme && (
                       <button
                         type="button"

@@ -2,7 +2,7 @@ import { afterEach, expect, it, vi } from 'vitest';
 import './pdfjs-polyfills';
 import { PermissionFlag } from 'pdfjs-dist';
 import type { PdfDocument } from './renderPage';
-import { printDocument } from './printDocument';
+import { checkPrintPermissions, printDocument } from './printDocument';
 
 const print = vi.fn(async () => true);
 const file = { name: 'document.pdf', bytes: new Uint8Array([1, 2, 3]) };
@@ -35,4 +35,15 @@ it('preserves original file data with explicit full print permission or unrestri
   await send(async () => null);
   expect(print).toHaveBeenCalledTimes(2);
   expect(print).toHaveBeenCalledWith(file.bytes);
+});
+
+it('checkPrintPermissions enforces print rules independently before Editor export', async () => {
+  const doc = (getPermissions: PdfDocument['getPermissions']) => ({ getPermissions } as PdfDocument);
+  await expect(checkPrintPermissions(doc(async () => null))).resolves.toBeNull();
+  await expect(
+    checkPrintPermissions(doc(async () => new Set([PermissionFlag.PRINT, PermissionFlag.PRINT_HIGH_QUALITY]))),
+  ).resolves.toBeNull();
+  await expect(checkPrintPermissions(doc(async () => new Set([PermissionFlag.COPY])))).resolves.toMatch(/restricted/i);
+  await expect(checkPrintPermissions(doc(async () => new Set([PermissionFlag.PRINT])))).resolves.toMatch(/low-resolution/i);
+  await expect(checkPrintPermissions(doc(async () => { throw new Error('corrupt'); }))).resolves.toMatch(/cannot verify/i);
 });
