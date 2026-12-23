@@ -592,3 +592,24 @@ test.describe('Touch reading', () => {
     await expect(pills).toHaveCount(0);
   });
 });
+
+test('desktop reading preferences expose their states without moving the toolbar', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 760 });
+  await page.goto('/viewer?platform=electron');
+  await page.locator('input[type=file]').first().setInputFiles({
+    name: 'desktop.pdf', mimeType: 'application/pdf', buffer: await createBlankPdf(2),
+  });
+  const preferences = page.locator('.vtb-preference');
+  await expect(preferences).toHaveCount(2);
+  const positions = () => preferences.evaluateAll(items => items.map(el => el.getBoundingClientRect().x));
+  const initial = await positions();
+  for (const [index, enabled] of [true, false].entries()) {
+    const button = preferences.nth(index);
+    await expect(button).toHaveAttribute('aria-pressed', String(enabled));
+    await button.click();
+    await expect(button).toHaveAttribute('aria-pressed', String(!enabled));
+    expect(await positions()).toEqual(initial);
+    await button.click();
+    await expect(button).toHaveAttribute('aria-pressed', String(enabled));
+  }
+});

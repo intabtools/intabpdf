@@ -8,8 +8,8 @@ import {
   Eye,
   EyeOff,
   FolderOpen,
-  Lock,
-  LockOpen,
+  PanelTopClose,
+  PanelTopOpen,
   Maximize2,
   Minimize2,
   Minus,
@@ -140,7 +140,7 @@ export default function ViewerToolbar({
               onClick={onOpenClick}
               aria-label="Open PDF"
             >
-              <FolderOpen size={15} />
+              <FolderOpen size={16} />
               <span>Open PDF</span>
             </button>
           )}
@@ -254,7 +254,7 @@ export default function ViewerToolbar({
                 aria-label="Rotate view counterclockwise"
                 title={`Rotate view counterclockwise (temporary view only)${rotateTitleSuffix}`}
               >
-                <RotateCcw size={15} strokeWidth={1.8} />
+                <RotateCcw size={16} strokeWidth={1.8} />
               </button>
               <button
                 type="button"
@@ -263,7 +263,7 @@ export default function ViewerToolbar({
                 aria-label="Rotate view clockwise"
                 title={`Rotate view clockwise (temporary view only)${rotateTitleSuffix}`}
               >
-                <RotateCw size={15} strokeWidth={1.8} />
+                <RotateCw size={16} strokeWidth={1.8} />
               </button>
             </>
           )}
@@ -344,6 +344,7 @@ export default function ViewerToolbar({
           <button
             type="button"
             className={`ib sm vtb-preference ${autoHideControls ? 'active' : ''}`}
+            aria-pressed={autoHideControls}
             onClick={onToggleAutoHide}
             aria-label={
               autoHideControls
@@ -362,6 +363,7 @@ export default function ViewerToolbar({
           <button
             type="button"
             className={`ib sm vtb-preference ${isDistractionFree ? 'active' : ''}`}
+            aria-pressed={isDistractionFree}
             onClick={onToggleDistractionFree}
             aria-label={
               isDistractionFree ? 'Exit distraction-free mode (Esc)' : 'Enter distraction-free mode'
@@ -369,13 +371,13 @@ export default function ViewerToolbar({
             title={
               isDistractionFree
                 ? 'Exit distraction-free mode (Esc)'
-                : 'Distraction-free reading (Lock UI)'
+                : 'Hide app navigation for distraction-free reading'
             }
           >
             {isDistractionFree ? (
-              <LockOpen size={16} strokeWidth={1.8} />
+              <PanelTopOpen size={16} strokeWidth={1.8} />
             ) : (
-              <Lock size={16} strokeWidth={1.8} />
+              <PanelTopClose size={16} strokeWidth={1.8} />
             )}
           </button>
 
@@ -412,7 +414,7 @@ export default function ViewerToolbar({
                       setMoreOpen(false);
                     }}
                   >
-                    <RotateCcw size={15} />
+                    <RotateCcw size={16} />
                     <span>Rotate view left{rotateTitleSuffix}</span>
                   </button>
                   <button className="menu-secondary"
@@ -423,7 +425,7 @@ export default function ViewerToolbar({
                       setMoreOpen(false);
                     }}
                   >
-                    <RotateCw size={15} />
+                    <RotateCw size={16} />
                     <span>Rotate view right{rotateTitleSuffix}</span>
                   </button>
                 </>
@@ -436,7 +438,7 @@ export default function ViewerToolbar({
                   onOpenClick();
                 }}
               >
-                <FolderOpen size={15} />
+                <FolderOpen size={16} />
                 <span>Open another PDF</span>
               </button>
               {onPrint && (
@@ -455,7 +457,7 @@ export default function ViewerToolbar({
                     onSaveCopy();
                   }}
                 >
-                  <Download size={15} />
+                  <Download size={16} />
                   <span>Save a copy</span>
                 </button>
               )}
@@ -468,7 +470,7 @@ export default function ViewerToolbar({
                     onEditPdf();
                   }}
                 >
-                  <PenLine size={15} />
+                  <PenLine size={16} />
                   <span>Open in Editor</span>
                 </button>
               )}
@@ -492,7 +494,7 @@ export default function ViewerToolbar({
                     setMoreOpen(false);
                   }}
                 >
-                  {isDark ? <Sun size={15} /> : <Moon size={15} />}
+                  {isDark ? <Sun size={16} /> : <Moon size={16} />}
                   <span>{isDark ? 'Switch to light theme' : 'Switch to dark theme'}</span>
                 </button>
               )}
@@ -506,7 +508,7 @@ export default function ViewerToolbar({
                   setMoreOpen(false);
                 }}
               >
-                {autoHideControls ? <EyeOff size={15} /> : <Eye size={15} />}
+                {autoHideControls ? <EyeOff size={16} /> : <Eye size={16} />}
                 <span>Auto-hide fullscreen controls</span>
               </button>
               <button
@@ -518,7 +520,7 @@ export default function ViewerToolbar({
                   setMoreOpen(false);
                 }}
               >
-                {isDistractionFree ? <LockOpen size={15} /> : <Lock size={15} />}
+                {isDistractionFree ? <PanelTopOpen size={16} /> : <PanelTopClose size={16} />}
                 <span className="reading-desktop">Distraction-free mode</span>
                 <span className="reading-mobile">{isDistractionFree ? 'Show app navigation' : 'Hide app navigation'}</span>
               </button>

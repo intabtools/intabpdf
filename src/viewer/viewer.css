@@ -70,6 +70,11 @@
   -webkit-overflow-scrolling: touch;
 }
 
+/* Match the Editor toolbar stroke without changing desktop button geometry. */
+@media (min-width: 960px) and (pointer: fine) {
+  .vtb .ib > svg, .vtb .vtb-edit-btn > svg { stroke-width: 2; }
+}
+
 .vtb-doc-name {
   font-size: 13px;
   font-weight: 600;

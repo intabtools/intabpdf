@@ -19,7 +19,9 @@ import android.webkit.WebView;
 import androidx.annotation.VisibleForTesting;
 import androidx.core.content.ContextCompat;
 import androidx.core.splashscreen.SplashScreen;
+import androidx.core.view.ViewCompat;
 import androidx.core.view.WindowCompat;
+import androidx.core.view.WindowInsetsCompat;
 import androidx.core.view.WindowInsetsControllerCompat;
 import com.getcapacitor.BridgeActivity;
 import com.getcapacitor.WebViewListener;
@@ -56,6 +58,9 @@ public class MainActivity extends BridgeActivity {
     private int headerColor;
     private int navigationColor;
     private ThemePaint pendingThemePaint;
+    private boolean viewerFullscreen;
+    private int previousBarBehavior;
+    private int previousVisibleBars;
 
     public static NativePdfLaunchCoordinator getLaunchCoordinator() {
         return LAUNCH_COORDINATOR;
@@ -150,6 +155,34 @@ public class MainActivity extends BridgeActivity {
         }
     }
 
+    private void setReadingFullscreen(boolean active) {
+        if (isFinishing() || isDestroyed() || active == viewerFullscreen) return;
+        View decor = getWindow().getDecorView();
+        WindowInsetsControllerCompat controller = WindowCompat.getInsetsController(getWindow(), decor);
+        viewerFullscreen = active;
+        if (active) {
+            previousBarBehavior = controller.getSystemBarsBehavior();
+            WindowInsetsCompat insets = ViewCompat.getRootWindowInsets(decor);
+            previousVisibleBars = 0;
+            for (int type : new int[]{WindowInsetsCompat.Type.statusBars(), WindowInsetsCompat.Type.navigationBars()}) {
+                if (insets == null || insets.isVisible(type)) previousVisibleBars |= type;
+            }
+            hideReadingBars();
+        } else {
+            controller.setSystemBarsBehavior(previousBarBehavior);
+            controller.show(previousVisibleBars);
+            applyAppSystemBars();
+        }
+    }
+
+    private void hideReadingBars() {
+        WindowInsetsControllerCompat controller = WindowCompat.getInsetsController(
+            getWindow(), getWindow().getDecorView()
+        );
+        controller.setSystemBarsBehavior(WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
+        controller.hide(WindowInsetsCompat.Type.statusBars() | WindowInsetsCompat.Type.navigationBars());
+    }
+
     private boolean isSystemNightMode() {
         return (getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK)
             == Configuration.UI_MODE_NIGHT_YES;
@@ -204,6 +237,7 @@ public class MainActivity extends BridgeActivity {
         } else {
             // Capacitor reapplies its defaults in super.onConfigurationChanged.
             applyAppSystemBars();
+            if (viewerFullscreen) hideReadingBars();
         }
     }
 
@@ -211,6 +245,7 @@ public class MainActivity extends BridgeActivity {
     public void onResume() {
         super.onResume();
         applyAppSystemBars();
+        if (viewerFullscreen) hideReadingBars();
     }
 
     private void setupStartupListeners() {
@@ -219,6 +254,12 @@ public class MainActivity extends BridgeActivity {
             return;
         }
         startupWebViewListener = new WebViewListener() {
+            @Override
+            public void onPageStarted(WebView webView) {
+                // A full WebView reload bypasses React's unmount cleanup.
+                setReadingFullscreen(false);
+            }
+
             @Override
             public void onPageLoaded(WebView webView) {
                 if (!isWebUiReady && getBridge() != null) {
@@ -238,6 +279,7 @@ public class MainActivity extends BridgeActivity {
 
             @Override
             public boolean onRenderProcessGone(WebView view, RenderProcessGoneDetail detail) {
+                setReadingFullscreen(false);
                 releaseSplashScreen();
                 return super.onRenderProcessGone(view, detail);
             }
@@ -497,6 +539,11 @@ public class MainActivity extends BridgeActivity {
     }
 
     public class NativeIntentBridge {
+
+        @JavascriptInterface
+        public void setViewerFullscreen(boolean active) {
+            runOnUiThread(() -> setReadingFullscreen(active));
+        }
 
         @JavascriptInterface
         public void setSystemBarTheme(boolean dark, int topRgb, int bottomRgb) {

@@ -539,6 +539,13 @@ export default function ViewerPage({ onPrepared, failure, clearFailure }: {
     [allowCopying, showToast],
   );
 
+  useEffect(() => {
+    if (!isFullscreen || getPlatformType() !== 'android') return;
+    const bridge = window.NativeIntent;
+    bridge?.setViewerFullscreen?.(true);
+    return () => bridge?.setViewerFullscreen?.(false);
+  }, [isFullscreen]);
+
   const tap = useRef<{ id: number; x: number; y: number; time: number } | null>(null);
   const controlsBusy = isSearchOpen || isEditingPage || mobileThumbnailsOpen || !!passwordPrompt;
   useEffect(() => {
