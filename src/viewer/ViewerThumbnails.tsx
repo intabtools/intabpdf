@@ -49,7 +49,7 @@ export default function ViewerThumbnails({
       {showThumbnails && (
         <aside
           className={`thm ${showThumbnails ? 'visible' : ''}`}
-          aria-label="Page thumbnails"
+          aria-label="Pages"
           onPointerEnter={onPointerEnter}
           onPointerLeave={onPointerLeave}
           onFocus={onFocus}
@@ -80,7 +80,7 @@ export default function ViewerThumbnails({
           onClick={() => setMobileThumbnailsOpen(false)}
           role="dialog"
           aria-modal="true"
-          aria-label="Document thumbnails"
+          aria-label="Pages"
         >
           <div
             className="mobile-thm-sheet"
@@ -96,8 +96,8 @@ export default function ViewerThumbnails({
                 type="button"
                 className="ib sm"
                 onClick={() => setMobileThumbnailsOpen(false)}
-                aria-label="Close thumbnails"
-                title="Close thumbnails"
+                aria-label="Close pages"
+                title="Close pages"
               >
                 <X size={18} />
               </button>

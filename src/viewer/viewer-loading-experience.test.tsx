@@ -542,7 +542,7 @@ describe('Stage 4: Loading-System Verification & Header Wordmark Refinement', ()
       expect(activeToolbarHtml).toContain('class="vtb"');
 
       // Essential viewer controls must be present
-      expect(activeToolbarHtml).toContain('aria-label="Show page thumbnails"');
+      expect(activeToolbarHtml).toContain('aria-label="Show pages"');
       expect(activeToolbarHtml).toContain('aria-label="Close PDF"');
       expect(activeToolbarHtml).toContain('aria-label="Find text in document (Ctrl+F)"');
       expect(activeToolbarHtml).toContain('Fit to width');

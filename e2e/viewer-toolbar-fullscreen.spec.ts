@@ -65,7 +65,7 @@ test.describe('Viewer Toolbar Large Page Counts & Fullscreen Controls', () => {
         // A fixed minimum button count forced undersized controls. Check the
         // primary actions and all displaced actions through the keyboard menu.
         expect(badgeCheck.small).toEqual([]);
-        for (const selector of ['.vtb-close-btn', '[aria-label$="page thumbnails"]', '[aria-label^="Find text"]', '[aria-label^="Enter full screen"]', '.vtb-more-trigger']) {
+        for (const selector of ['.vtb-close-btn', '[aria-label$="pages"]', '[aria-label^="Find text"]', '[aria-label^="Enter full screen"]', '.vtb-more-trigger']) {
           await expect(page.locator('.vtb ' + selector)).toBeVisible();
         }
         const more = page.getByRole('button', { name: 'More document actions' });
@@ -330,8 +330,8 @@ for (const reducedMotion of ['reduce', 'no-preference'] as const) {
       mimeType: 'application/pdf',
       buffer: Buffer.from(await pdf.save()),
     });
-    await page.getByRole('button', { name: 'Hide page thumbnails' }).click();
-    await page.getByRole('button', { name: 'Show page thumbnails' }).click();
+    await page.getByRole('button', { name: 'Hide pages' }).click();
+    await page.getByRole('button', { name: 'Show pages' }).click();
     await expect(page.locator('html')).toHaveAttribute('data-thumbnail-scroll', behavior);
     await page.locator('.cvs').evaluate((root) => {
       root.addEventListener('scroll', () => {
@@ -360,11 +360,11 @@ test.describe('Viewer thumbnail drawer', () => {
       mimeType: 'application/pdf',
       buffer: Buffer.from(await pdf.save()),
     });
-    const toggle = page.locator('.vtb [aria-label$="page thumbnails"]');
-    const drawer = page.getByRole('dialog', { name: 'Document thumbnails' });
+    const toggle = page.locator('.vtb [aria-label$="pages"]');
+    const drawer = page.getByRole('dialog', { name: 'Pages' });
     const expectClosed = async () => {
       await expect(drawer).toBeHidden();
-      await expect(toggle).toHaveAccessibleName('Show page thumbnails');
+      await expect(toggle).toHaveAccessibleName('Show pages');
       await expect(toggle).toHaveAttribute('aria-expanded', 'false');
       await expect(toggle).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
     };
@@ -379,7 +379,7 @@ test.describe('Viewer thumbnail drawer', () => {
       await page.setViewportSize({ width, height: 700 });
       await toggle.tap();
       await expect(toggle).toHaveAttribute('aria-expanded', 'true');
-      await expect(toggle).toHaveAccessibleName('Hide page thumbnails');
+      await expect(toggle).toHaveAccessibleName('Hide pages');
       await expect(toggle).toHaveClass(/active/);
       const sheet = drawer.locator('.mobile-thm-sheet');
       await expect(sheet).toBeInViewport({ ratio: 0.999 });
@@ -392,7 +392,7 @@ test.describe('Viewer thumbnail drawer', () => {
         await expect(thumbnail.locator('canvas')).toHaveAttribute('width', '84');
       }
 
-      if (dismiss === 'close') await drawer.getByRole('button', { name: 'Close thumbnails' }).tap();
+      if (dismiss === 'close') await drawer.getByRole('button', { name: 'Close pages' }).tap();
       else if (dismiss === 'backdrop') await drawer.tap({ position: { x: 10, y: 200 } });
       else if (dismiss === 'escape') await page.keyboard.press('Escape');
       else await drawer.getByRole('button', { name: 'Jump to page 2' }).tap();

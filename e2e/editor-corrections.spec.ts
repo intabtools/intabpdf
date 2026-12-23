@@ -146,7 +146,7 @@ for (const reason of ['pages', 'structure', 'cancel', 'back']) {
     const requests: string[] = [];
     page.on('request', r => requests.push(r.url()));
     await open(page, '/viewer?platform=electron', sample(reason === 'pages' ? 51 : 3, reason === 'structure'));
-    await button(page, 'Hide page thumbnails').click();
+    await button(page, 'Hide pages').click();
     await button(page, 'Rotate view clockwise').click();
     await button(page, 'Zoom in').click();
     await button(page, 'Find text in document (Ctrl+F)').click();
@@ -183,7 +183,7 @@ for (const reason of ['pages', 'structure', 'cancel', 'back']) {
     }
     await expect(page).toHaveURL(/viewer/);
     await expect(query).toHaveValue('Review');
-    await expect(button(page, 'Show page thumbnails')).toBeVisible();
+    await expect(button(page, 'Show pages')).toBeVisible();
     await expect.poll(snapshot).toEqual(before);
     if (reason !== 'back') await expect(edit).toBeFocused();
   });

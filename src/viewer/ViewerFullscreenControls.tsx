@@ -135,8 +135,8 @@ export default function ViewerFullscreenControls({
             }
           }}
           aria-expanded={showThumbnails || mobileThumbnailsOpen}
-          aria-label="Toggle thumbnails"
-          title="Toggle thumbnails"
+          aria-label="Toggle pages"
+          title="Toggle pages"
         >
           <ThumbnailPanelIcon size={15} right={usesThumbnailDrawer} />
         </button>

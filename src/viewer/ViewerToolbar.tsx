@@ -125,7 +125,7 @@ export default function ViewerToolbar({
   const { trigger, menu } = useWorkspaceMenu(moreOpen, setMoreOpen);
 
   const thumbnailsVisible = showThumbnails || mobileThumbnailsOpen;
-  const thumbnailsLabel = thumbnailsVisible ? 'Hide page thumbnails' : 'Show page thumbnails';
+  const thumbnailsLabel = thumbnailsVisible ? 'Hide pages' : 'Show pages';
   const rotateTitleSuffix = viewRotation ? ` (${viewRotation}°)` : '';
   return (
     <div className={`vtb${!pdfDoc ? ' vtb-empty' : ''}`} role="toolbar" aria-label="Document workspace toolbar">

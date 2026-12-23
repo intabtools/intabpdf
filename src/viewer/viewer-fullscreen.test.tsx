@@ -528,7 +528,7 @@ describe('Stage 2 — PDF Viewer Overhaul & Fullscreen Controls', () => {
       expect(fullscreenControlsHtml).not.toContain('Share PDF');
       expect(fullscreenControlsHtml).toContain('Exit full screen (Esc or F)');
       expect(fullscreenControlsHtml).toContain('Find text in document (Ctrl+F)');
-      expect(fullscreenControlsHtml).toContain('Toggle thumbnails');
+      expect(fullscreenControlsHtml).toContain('Toggle pages');
       const labels = fullscreenControlsHtml.replace(/<[^>]+>/g, '');
       expect(labels).toContain('500 / 500');
       expect(labels).toContain('Fit (85%)');

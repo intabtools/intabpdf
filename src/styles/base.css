@@ -3742,6 +3742,22 @@ html[data-platform="android"] *::-webkit-scrollbar {
    Android HomePage Floating Scan Document Action Pill
    ========================================================================== */
 
+.cnt-with-scan-fab {
+  padding-bottom: calc(72px + env(safe-area-inset-bottom, 0px));
+}
+
+@container app (min-width: 520px) {
+  .cnt-with-scan-fab {
+    padding-bottom: calc(56px + env(safe-area-inset-bottom, 0px));
+  }
+}
+
+@media (min-width: 520px) {
+  .cnt-with-scan-fab {
+    padding-bottom: calc(56px + env(safe-area-inset-bottom, 0px));
+  }
+}
+
 .scan-fab-dock {
   position: absolute;
   left: 0;
