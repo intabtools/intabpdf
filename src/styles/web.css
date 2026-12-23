@@ -111,8 +111,9 @@
   order: 5;
   width: 100%;
   display: flex;
+  flex-wrap: wrap;
   gap: 2px;
-  overflow-x: auto;
+  overflow-x: visible;
   padding-bottom: 6px;
 }
 
