@@ -183,10 +183,12 @@ export default function ImageOnlyResults({
             }}
           >
             {zip && <strong>{name}</strong>}
-            <div>
-              {targetMet ? 'Target met' : 'Target not reached'} · {targetBytes.toLocaleString()}{' '}
-              bytes requested
-            </div>
+            {targetBytes !== undefined && (
+              <div>
+                {targetMet ? 'Target met' : 'Target not reached'} · {targetBytes.toLocaleString()}{' '}
+                bytes requested
+              </div>
+            )}
             <div>
               Original {originalBytes.toLocaleString()} → Output {actualBytes.toLocaleString()}{' '}
               bytes
