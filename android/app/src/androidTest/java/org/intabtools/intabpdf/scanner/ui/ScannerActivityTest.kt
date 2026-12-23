@@ -146,13 +146,44 @@ class ScannerActivityTest {
                 }
                 error("$label switch missing or wrong state (available=$available, checked=$checked)")
             }
-            val auto = switch(false, "Auto capture")
+            fun findModeSegment(root: AccessibilityNodeInfo, label: String): AccessibilityNodeInfo? {
+                if (root.text?.toString() == label) {
+                    return generateSequence(root) { it.parent }.firstOrNull { it.isCheckable }
+                }
+                for (i in 0 until root.childCount) {
+                    val child = root.getChild(i) ?: continue
+                    val match = findModeSegment(child, label)
+                    if (match != null) return match
+                }
+                return null
+            }
+            fun modeSegment(label: String, selected: Boolean): AccessibilityNodeInfo {
+                val end = SystemClock.uptimeMillis() + 5_000L
+                var lastSeen = "none"
+                while (SystemClock.uptimeMillis() < end) {
+                    val root = automation.rootInActiveWindow?.takeIf { it.packageName == context.packageName }
+                    val node = root?.let { findModeSegment(it, label) }
+                    @Suppress("DEPRECATION")
+                    if (node != null) {
+                        node.refresh()
+                        lastSeen = "checkable=${node.isCheckable}, checked=${node.isChecked}, selected=${node.isSelected}, clickable=${node.isClickable}, class=${node.className}"
+                        if (node.isCheckable && node.isChecked == selected) return node
+                    } else {
+                        lastSeen = if (root == null) "root=null" else "not found"
+                    }
+                    Thread.sleep(100)
+                }
+                error("$label mode segment missing or wrong selected state (expected=$selected, lastSeen=$lastSeen)")
+            }
+            modeSegment("Manual", true)
+            val auto = modeSegment("Auto", false)
             assertTrue(auto.performAction(AccessibilityNodeInfo.ACTION_CLICK))
             assertTrue(waitUntil(scenario, 2_000L) { it.autoCaptureEnabled }!!.autoCaptureEnabled)
-            val enabled = switch(true, "Auto capture")
-            assertTrue(enabled.performAction(AccessibilityNodeInfo.ACTION_CLICK))
+            modeSegment("Auto", true)
+            val manual = modeSegment("Manual", false)
+            assertTrue(manual.performAction(AccessibilityNodeInfo.ACTION_CLICK))
             assertFalse(waitUntil(scenario, 2_000L) { !it.autoCaptureEnabled }!!.autoCaptureEnabled)
-            switch(false, "Auto capture")
+            modeSegment("Manual", true)
             val control = switch(false)
             if (available) {
                 assertTrue(control.performAction(AccessibilityNodeInfo.ACTION_CLICK))
