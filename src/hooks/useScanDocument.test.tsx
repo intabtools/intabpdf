@@ -178,7 +178,7 @@ describe('Android-only Document Scanner UI entry points and Viewer handoff', () 
     expect(sharePdf).not.toHaveBeenCalled();
     expect(showToastSuccess).toHaveBeenCalledWith('Saved Scan_2.pdf to Documents/InTabPDF');
 
-    // Cancelled SAF picker must NOT show a success toast
+    // Cancelled SAF picker must NOT show a redundant toast
     const showToastCancel = vi.fn();
     const saveCancelled = vi.fn().mockResolvedValue({ saved: false, outcome: 'cancelled' });
     expect(
@@ -193,8 +193,7 @@ describe('Android-only Document Scanner UI entry points and Viewer handoff', () 
       }),
     ).toBe('cancelled');
     expect(loadFile).not.toHaveBeenCalled();
-    expect(showToastCancel).toHaveBeenCalledWith('Save cancelled');
-    expect(showToastCancel.mock.calls.flat().join(' ')).not.toMatch(/Saved Scan/i);
+    expect(showToastCancel).not.toHaveBeenCalled();
 
     // Recovery available attaches retry callback
     const showToastRecovery = vi.fn();

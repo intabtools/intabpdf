@@ -1,7 +1,7 @@
 /* Toast notification matching InTabPDF token styling */
 .intab-toast {
   position: fixed;
-  bottom: 24px;
+  bottom: calc(24px + env(safe-area-inset-bottom, 0px));
   left: 50%;
   transform: translateX(-50%);
   z-index: 9999;
@@ -9,7 +9,7 @@
   align-items: center;
   gap: 8px;
   padding: 8px 18px;
-  max-width: calc(100vw - 32px);
+  max-width: calc(100vw - 32px - env(safe-area-inset-left, 0px) - env(safe-area-inset-right, 0px));
   box-sizing: border-box;
   border-radius: var(--radius-pill);
   background-color: var(--surface);
@@ -53,7 +53,7 @@
 /* Position higher on mobile if bottom nav is present */
 @media (max-width: 519px) {
   .intab-toast {
-    bottom: 74px;
+    bottom: calc(76px + env(safe-area-inset-bottom, 0px));
     width: max-content;
   }
 }

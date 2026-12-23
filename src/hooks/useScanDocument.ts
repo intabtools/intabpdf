@@ -38,7 +38,6 @@ async function handleSaveScannedPdf(
     const res = await saveFn(file.bytes, file.name, 'application/pdf');
     if (res && res.saved === false) {
       if (res.outcome === 'cancelled') {
-        deps.showToast('Save cancelled');
         return 'cancelled';
       }
       if (res.outcome === 'failed_recovery_available' && res.recovery) {
