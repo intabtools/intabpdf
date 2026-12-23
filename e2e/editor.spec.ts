@@ -257,8 +257,8 @@ test('Phase 2A refinements: contextual hints, filename access, sheet visibility 
  const pagesBtn=(await page.getByRole('button',{name:'Toggle pages panel'}).boundingBox())!
  const selectBtn=(await page.getByRole('button',{name:'Select',exact:true}).boundingBox())!
  expect(pagesBtn.x).toBeLessThan(selectBtn.x)
- // 2. Desktop shows keyboard/drag hint; 6. Page switcher stays enabled across pages with count badge
- await expect(page.getByText(/Shift-click or drag canvas/)).toBeVisible()
+ // 2. Desktop omits redundant keyboard/drag hint; 6. Page switcher stays enabled across pages with count badge
+ await expect(page.getByText(/Shift-click or drag canvas/)).toHaveCount(0)
  await expect(page.getByLabel('Page',{exact:true})).toBeEnabled()
  await expect(page.locator('.ed-thumb-count').first()).toHaveText('1')
 
@@ -278,7 +278,7 @@ test('Phase 2A refinements: contextual hints, filename access, sheet visibility 
   // 4. Move rectangle near bottom-right at 200% zoom, then open Properties sheet and verify not obscured
   await mob.getByLabel('Zoom',{exact:true}).selectOption('2')
   await mob.getByRole('button',{name:'Properties'}).click()
-  await expect(mob.getByText(/Drag on canvas to move/)).toBeVisible()
+  await expect(mob.getByText(/Drag on canvas to move/)).toHaveCount(0)
   await expect(mob.getByText(/arrow keys/)).toHaveCount(0)
   await mob.getByText('Position, size and rotation').click()
   await mob.getByLabel('X (pt)').fill('380')

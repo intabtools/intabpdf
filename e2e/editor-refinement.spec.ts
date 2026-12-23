@@ -271,6 +271,24 @@ test('Shapes menu remembers insertion, handles keyboard and focus, and keeps doc
   await expect(button(page, 'Insert image')).toBeFocused();
 });
 
+test('Shapes menu stays open during mobile horizontal toolbar scrolling', async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 700 });
+  await open(page);
+  const trigger = button(page, 'Shapes');
+  await trigger.click();
+  const menu = page.getByRole('menu', { name: 'Shapes' });
+  await expect(menu).toBeVisible();
+  const group = page.locator('.ed-tool-group');
+  await group.evaluate((el) => {
+    el.scrollLeft = 40;
+    el.dispatchEvent(new Event('scroll'));
+  });
+  await expect(menu).toBeVisible();
+  await bounded(menu);
+  await page.keyboard.press('Escape');
+  await expect(menu).toHaveCount(0);
+});
+
 test('focused text controls preview immediately, coalesce edits and save the visible values', async ({ page }) => {
   await open(page);
   await button(page, 'Add text').click();

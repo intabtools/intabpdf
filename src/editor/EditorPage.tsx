@@ -524,6 +524,7 @@ function Workspace({ session, close, onPreviewFailure }: EntryProps & { session:
   const requestLeave = useCallback(
     (action: PendingLeaveAction) => {
       setShapesOpen(false);
+      setSymbolsOpen(false);
       setMoreOpen(false);
       if (!dirty && !busy) {
         executeLeaveAction(action);
@@ -1803,10 +1804,7 @@ function Workspace({ session, close, onPreviewFailure }: EntryProps & { session:
           >
             <PanelLeft size={16} aria-hidden="true" />
           </button>
-          <div className="ed-tool-group" onScroll={() => {
-            setShapesOpen(false);
-            setSymbolsOpen(false);
-          }}>
+          <div className="ed-tool-group">
             <button
               type="button"
               className="ed-btn ed-icon-btn ed-desktop-only"

@@ -23,11 +23,13 @@ export function positionPopup(panel: HTMLElement, anchor: Element | DOMRect) {
   const observer = new ResizeObserver(update);
   observer.observe(panel);
   window.addEventListener('resize', update);
+  window.addEventListener('scroll', update, true);
   viewport?.addEventListener('resize', update);
   viewport?.addEventListener('scroll', update);
   return () => {
     observer.disconnect();
     window.removeEventListener('resize', update);
+    window.removeEventListener('scroll', update, true);
     viewport?.removeEventListener('resize', update);
     viewport?.removeEventListener('scroll', update);
   };

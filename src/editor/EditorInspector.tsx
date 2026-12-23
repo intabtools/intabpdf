@@ -1,6 +1,6 @@
 import { symbolLabels } from '../core/editor/symbols';
 import liberationLicense from '../core/editor/fonts/OFL.txt?raw';
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useLayoutEffect, useRef } from 'react';
 import {
   AlignCenter,
   AlignCenterHorizontal,
@@ -317,21 +317,7 @@ export default function EditorInspector({
 }: EditorInspectorProps) {
   const showProperties = section === 'all' || section === 'properties';
   const showLayers = section === 'all' || section === 'layers';
-  const [hasKeyboardPointer, setHasKeyboardPointer] = useState(() =>
-    typeof window !== 'undefined' && typeof window.matchMedia === 'function'
-      ? window.matchMedia('(hover: hover) and (pointer: fine)').matches
-      : true,
-  );
   const textComposing = useRef(false);
-
-  useEffect(() => {
-    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return;
-    const mq = window.matchMedia('(hover: hover) and (pointer: fine)');
-    const update = () => setHasKeyboardPointer(mq.matches);
-    update();
-    mq.addEventListener('change', update);
-    return () => mq.removeEventListener('change', update);
-  }, []);
 
   const objects = pageScene.objects;
   const selectedUnits = getSelectedUnits(pageScene, selectedIds);
@@ -1193,11 +1179,6 @@ export default function EditorInspector({
                   <span>Delete</span>
                 </button>
               </div>
-              <p className="ed-hint">
-                {hasKeyboardPointer
-                  ? 'Move with arrow keys. Shift-click or drag canvas to select more.'
-                  : 'Drag on canvas to move. Hold for actions.'}
-              </p>
             </>
           )}
         </section>
