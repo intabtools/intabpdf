@@ -238,14 +238,23 @@ class OpenCvDocumentDetector : DocumentDetector {
                     return DetectionResult.empty(SystemClock.elapsedRealtime() - startMs)
                 }
 
-                val quad = refined.quad
-                val supported = quad.hasPageBoundary(rawGrayBytes, wInt, hInt)
+                val outline = refined.outline
+                val ambiguous = bridgesSheets(refined.quad, outline, rawGrayBytes, wInt, hInt)
+                // A fourth corner inferred from the other three is only a manual suggestion.
+                val recovered = if (ambiguous && mode == DetectionMode.STILL_CAPTURE) {
+                    separatePage(outline, rawGrayBytes, wInt, hInt)
+                } else null
+                val quad = recovered ?: refined.quad
+                val supported = (!ambiguous || recovered != null) && quad.hasPageBoundary(rawGrayBytes, wInt, hInt)
+                val score = if (recovered == null) refined.score else {
+                    scoreQuad(quad, workGrayBytes, workGradBytes, rawGrayBytes, needsLowLightEnhance, wInt, hInt)
+                }
                 return DetectionResult(
                     normalizedQuad = quad,
-                    confidence = refined.score.coerceIn(0f, 1f),
+                    confidence = score.coerceIn(0f, 1f),
                     areaFraction = quad.areaFraction(),
                     touchesOuterMargin = quad.touchesOuterMargin(),
-                    hasPageBoundary = supported && (mode == DetectionMode.LIVE_PREVIEW || refined.score >= 0.30f),
+                    hasPageBoundary = supported && (mode == DetectionMode.LIVE_PREVIEW || score >= 0.30f),
                     inferenceTimeMs = SystemClock.elapsedRealtime() - startMs,
                 )
             } catch (_: Throwable) {
@@ -589,7 +598,98 @@ class OpenCvDocumentDetector : DocumentDetector {
     private data class ScoredCandidate(
         val quad: NormalizedQuad,
         val score: Float,
+        val outline: Array<Point>,
     )
+
+    private fun outwardSearch(minDim: Int) = max(3, (minDim * 0.014).roundToInt())
+    private fun inwardSearch(minDim: Int) = max(8, (minDim * 0.048).roundToInt())
+
+    // The finest hull approximation still contains corners discarded by the four-line fit.
+    // A protruding corner beyond the ridge search plus a missing edge indicates a bridge.
+    private fun bridgesSheets(
+        quad: NormalizedQuad, outline: Array<Point>, gray: ByteArray, w: Int, h: Int,
+    ): Boolean {
+        if (outline.size <= 4) return false
+        val corners = quad.points().map { Point(it.x * w.toDouble(), it.y * h.toDouble()) }
+        val tolerance = inwardSearch(min(w, h))
+        for (i in corners.indices) {
+            val a = corners[i]
+            val b = corners[(i + 1) % 4]
+            val dx = b.x - a.x
+            val dy = b.y - a.y
+            val length = hypot(dx, dy)
+            val limit = tolerance * length
+            for (j in outline.indices) {
+                val p = outline[j]
+                if (dy * (p.x - a.x) - dx * (p.y - a.y) <= limit) continue
+                // A bowed spine can also protrude. Require a straight alternative side
+                // from the discarded corner to the far end of the suspected bridge.
+                val nearStart = hypot(p.x - a.x, p.y - a.y) < hypot(p.x - b.x, p.y - b.y)
+                val far = if (nearStart) b else a
+                val neighbor = outline[(j + (if (nearStart) 1 else outline.size - 1)) % outline.size]
+                if (hypot(neighbor.x - far.x, neighbor.y - far.y) <= tolerance &&
+                    !edgeVisible(a, b, gray, w, h)
+                ) return true
+            }
+        }
+        return false
+    }
+
+    private fun separatePage(outline: Array<Point>, gray: ByteArray, w: Int, h: Int): NormalizedQuad? {
+        var page: NormalizedQuad? = null
+        for (i in outline.indices) {
+            val a = outline[(i + outline.size - 1) % outline.size]
+            val b = outline[i]
+            val c = outline[(i + 1) % outline.size]
+            // For a roughly front-facing page, opposite edges are nearly parallel.
+            // Treat this intersection as a hypothesis until the seam corroborates it.
+            val d = Point(a.x + c.x - b.x, a.y + c.y - b.y)
+            if (d.x !in 0.0..(w - 1.0) || d.y !in 0.0..(h - 1.0)) continue
+            val quad = NormalizedQuad.orderClockwise(listOf(a, b, c, d).map {
+                NormalizedPoint((it.x / w).toFloat(), (it.y / h).toFloat())
+            }) ?: continue
+            // Two exposed sides and a seam across the overlap must agree on a single sheet.
+            if (!quad.isValidConvex() || !edgeVisible(a, b, gray, w, h) || !edgeVisible(b, c, gray, w, h)) continue
+            if (!edgeVisible(c, d, gray, w, h, seam = true) &&
+                !edgeVisible(d, a, gray, w, h, seam = true)
+            ) continue
+            if (page != null) return null
+            page = quad
+        }
+        return page
+    }
+
+    private fun edgeVisible(
+        a: Point, b: Point, gray: ByteArray, w: Int, h: Int, seam: Boolean = false,
+    ): Boolean {
+        val dx = b.x - a.x
+        val dy = b.y - a.y
+        val length = hypot(dx, dy)
+        val radius = outwardSearch(min(w, h))
+        var lighter = 0
+        var darker = 0
+        // Like hasPageBoundary, require a consistent step across an exterior edge.
+        // Only the internal seam may be a narrow shadow between similar papers.
+        for (step in 2..12) {
+            val x = a.x + dx * step / 14
+            val y = a.y + dy * step / 14
+            fun sample(offset: Int): Int {
+                val sx = (x - dy * offset / length).roundToInt().coerceIn(0, w - 1)
+                val sy = (y + dx * offset / length).roundToInt().coerceIn(0, h - 1)
+                return gray[sy * w + sx].toInt() and 255
+            }
+            val outside = sample(-radius)
+            val inside = sample(radius)
+            if (seam) {
+                val shoulder = min(outside, inside)
+                if ((1 - radius until radius).any { shoulder - sample(it) >= 6 }) darker++
+            } else {
+                if (inside - outside >= 6) lighter++
+                if (outside - inside >= 6) darker++
+            }
+        }
+        return lighter >= 6 || darker >= 6
+    }
 
     private fun evaluateCandidates(
         candidateMaps: List<Mat>,
@@ -632,17 +732,19 @@ class OpenCvDocumentDetector : DocumentDetector {
                             val peri = Imgproc.arcLength(hull2f, true)
                             if (peri <= 12.0) continue
 
+                            lateinit var outline: Array<Point>
                             val candidateQuads = mutableListOf<NormalizedQuad>()
 
                             // Dense orientation-clustered least-squares 4-line fit on smoothed hull/contour
                             fitLinearSideQuad(pts, hull2f, peri, width, height)?.let { candidateQuads += it }
 
                             // Polygon approximation candidates + curved-edge N-gon reduction to 4 corners
-                            for (factor in listOf(0.015, 0.025, 0.04, 0.06)) {
+                            for ((index, factor) in listOf(0.015, 0.025, 0.04, 0.06).withIndex()) {
                                 val approx = MatOfPoint2f()
                                 Imgproc.approxPolyDP(hull2f, approx, factor * peri, true)
                                 val approxPts = approx.toArray()
                                 approx.release()
+                                if (index == 0) outline = approxPts
                                 val quadPts = when {
                                     approxPts.size == 4 -> approxPts.toList()
                                     approxPts.size in 5..10 -> reduceConvexPolygonToQuad(approxPts)
@@ -668,7 +770,7 @@ class OpenCvDocumentDetector : DocumentDetector {
                                 }
                                 val score = scoreQuad(quad, workGrayBytes, workGradBytes, rawGrayBytes, useRawFloorGuard, imgW, imgH)
                                 if (best == null || score > best.score) {
-                                    best = ScoredCandidate(quad, score)
+                                    best = ScoredCandidate(quad, score, outline)
                                 }
                             }
                         } finally {
@@ -928,8 +1030,8 @@ class OpenCvDocumentDetector : DocumentDetector {
         val polarity = if (netContrast >= 0.0) 1.0 else -1.0
 
         val minDim = min(w, h)
-        val maxOutward = max(3, (minDim * 0.014).roundToInt())
-        val maxInward = max(8, (minDim * 0.048).roundToInt())
+        val maxOutward = outwardSearch(minDim)
+        val maxInward = inwardSearch(minDim)
 
         val refinedLines = ArrayList<Pair<Point, Point>>(4)
         var anyShifted = false
@@ -1027,7 +1129,7 @@ class OpenCvDocumentDetector : DocumentDetector {
         if (!refinedQuad.isValidConvex()) return candidate
         val refinedScore = scoreQuad(refinedQuad, grayBytes, gradBytes, rawGrayBytes, useRawFloorGuard, w, h)
         return if (refinedScore >= candidate.score) {
-            ScoredCandidate(refinedQuad, refinedScore)
+            candidate.copy(quad = refinedQuad, score = refinedScore)
         } else {
             candidate
         }
@@ -1271,7 +1373,7 @@ class OpenCvDocumentDetector : DocumentDetector {
         val rescored = scoreQuad(refinedQuad, grayBytes, gradBytes, rawGrayBytes, useRawFloorGuard, w, h)
         // Preserve usable confidence even when adjacent underlying sheets reduce local contrast vs desk
         val effectiveScore = maxOf(rescored, candidate.score * 0.88f).coerceIn(0f, 1f)
-        return ScoredCandidate(refinedQuad, effectiveScore)
+        return candidate.copy(quad = refinedQuad, score = effectiveScore)
     }
 
     private fun scoreQuad(
