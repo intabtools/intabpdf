@@ -122,26 +122,37 @@ class ScannerActivityTest {
             val available = ready!!.hasFlashUnit
             // Compose exposes virtual children. Text search on the parent View
             // does not reliably include their content descriptions.
-            fun findFlash(node: AccessibilityNodeInfo): AccessibilityNodeInfo? {
-                if (node.contentDescription?.toString() == if (available) "Flash" else "Flash unavailable") return node
+            fun findSwitch(node: AccessibilityNodeInfo, label: String): AccessibilityNodeInfo? {
+                // Compose exposes the visible label beneath its checkable row.
+                if (label == "Auto capture" && node.text?.toString() == label) {
+                    return generateSequence(node) { it.parent }.firstOrNull { it.isCheckable }
+                }
+                if (label != "Auto capture" && node.contentDescription?.toString() == label) return node
                 for (index in 0 until node.childCount) {
                     val child = node.getChild(index) ?: continue
-                    findFlash(child)?.let { return it }
+                    findSwitch(child, label)?.let { return it }
                 }
                 return null
             }
-            fun switch(checked: Boolean): AccessibilityNodeInfo {
+            fun switch(checked: Boolean, label: String = if (available) "Flash" else "Flash unavailable"): AccessibilityNodeInfo {
                 val deadline = SystemClock.uptimeMillis() + 5_000
                 while (SystemClock.uptimeMillis() < deadline) {
                     val node = automation.rootInActiveWindow?.takeIf { it.packageName == context.packageName }
-                        ?.let(::findFlash)
-                    if (node != null && node.isCheckable && node.isChecked == checked && node.isEnabled == available) {
+                        ?.let { findSwitch(it, label) }
+                    if (node != null && node.isCheckable && node.isChecked == checked && node.isEnabled == (available || label == "Auto capture")) {
                         return node
                     }
                     Thread.sleep(100)
                 }
-                error("Flash switch missing or wrong state (available=$available, checked=$checked)")
+                error("$label switch missing or wrong state (available=$available, checked=$checked)")
             }
+            val auto = switch(false, "Auto capture")
+            assertTrue(auto.performAction(AccessibilityNodeInfo.ACTION_CLICK))
+            assertTrue(waitUntil(scenario, 2_000L) { it.autoCaptureEnabled }!!.autoCaptureEnabled)
+            val enabled = switch(true, "Auto capture")
+            assertTrue(enabled.performAction(AccessibilityNodeInfo.ACTION_CLICK))
+            assertFalse(waitUntil(scenario, 2_000L) { !it.autoCaptureEnabled }!!.autoCaptureEnabled)
+            switch(false, "Auto capture")
             val control = switch(false)
             if (available) {
                 assertTrue(control.performAction(AccessibilityNodeInfo.ACTION_CLICK))

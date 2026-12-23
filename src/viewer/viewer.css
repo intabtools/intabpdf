@@ -1039,20 +1039,20 @@
   .zoom-label-full {
     display: none !important;
   }
-  .zoom-label-compact > span { display: block; }
+
   .zoom-label-compact {
     display: inline !important;
   }
 }
 
-/* At 360px eight 44px targets fit with 4px side insets. Keep long
-   page counts on two lines and the jump field at full touch height. */
+/* At 360px eight 44px targets fit with 4px side insets. Keep the
+   jump field at full touch height. */
 @media (max-width: 411.98px) {
   .vtb { gap: 0; }
   .vtb .vtb-page-badge {
     max-width: 44px;
     padding: 2px;
-    white-space: normal;
+    white-space: nowrap;
     line-height: 1.35;
   }
   .vtb .vtb-page-form { position: relative; }
@@ -1584,4 +1584,48 @@ html[data-platform="android"] .mobile-thm-list::-webkit-scrollbar {
 }
 @media (prefers-reduced-motion: reduce) {
   .viewer-selection-menu { animation: none; }
+}
+
+.reading-mobile { display: none; }
+@media (max-width: 599.98px), (pointer: coarse) and (max-width: 959.98px) {
+  .viewer-counter-total, .vtb-more-menu .menu-catalog, .reading-desktop,
+  .viewer-shell .zoom-label-full, .viewer-pill-label { display: none; }
+  .reading-mobile, .viewer-shell .zoom-label-compact { display: inline; white-space: nowrap; }
+  .vtb-more-file {
+    flex: none;
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    overflow: hidden;
+  }
+  .vtb-more-menu .menu-reading, .vtb-more-menu button:has(> .lucide-folder-open) {
+    border-top: 1px solid var(--border);
+    border-radius: 0;
+  }
+  .viewer-shell .viewer-pill {
+    gap: 0;
+    padding: 0;
+    box-shadow: 0 2px 6px rgb(0 0 0 / 12%);
+  }
+  .viewer-pill .viewer-pill-badge { padding-inline: 4px; }
+}
+@media (pointer: coarse) and (max-width: 959.98px) {
+  .viewer-pill-bc, .viewer-pill-br {
+    bottom: max(10px, env(safe-area-inset-bottom, 0px));
+  }
+  .viewer-pill-bc {
+    left: auto;
+    right: calc(50% + 4px);
+  }
+  .viewer-pill-bc.visible { transform: none; }
+  .viewer-pill-bc.hidden { transform: translateY(6px); }
+  .viewer-pill-br { left: calc(50% + 4px); right: auto; }
+  .viewer-pill .vtb-page-form { position: relative; }
+  .viewer-pill .vtb-page-input { width: 52px; height: 44px; padding: 0 2px 14px; }
+  .viewer-pill .vtb-page-total {
+    position: absolute;
+    inset: auto 0 3px;
+    text-align: center;
+    pointer-events: none;
+  }
 }

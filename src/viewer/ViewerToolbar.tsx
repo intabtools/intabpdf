@@ -230,7 +230,6 @@ export default function ViewerToolbar({
               {isFitToWidth ? `Fit (${Math.round(fitScale * 100)}%)` : `${zoom}%`}
             </span>
             <span className="zoom-label-compact">
-              {isFitToWidth && <span>Fit</span>}
               {isFitToWidth ? Math.round(fitScale * 100) : zoom}%
             </span>
           </button>
@@ -473,19 +472,13 @@ export default function ViewerToolbar({
                   <span>Open in Editor</span>
                 </button>
               )}
-              <button type="button" role="menuitem" className="menu-phone" onClick={() => {
-                setMoreOpen(false);
-                onToggleFitOrZoom();
-              }}>{isFitToWidth ? <Plus size={16} /> : <Minus size={16} />}
-                {isFitToWidth ? 'Zoom to 100%' : 'Fit to width'}
-              </button>
               {onSharePdf && getPlatformType() !== 'electron' && (
                 <button type="button" role="menuitem" className="menu-share" onClick={() => {
                   setMoreOpen(false);
                   onSharePdf();
                 }}><Share2 size={16} /> Share PDF</button>
               )}
-              <button type="button" role="menuitem" onClick={() => {
+              <button className="menu-catalog" type="button" role="menuitem" onClick={() => {
                 setMoreOpen(false);
                 onOpenPalette();
               }}><Search size={16} /> Search tools</button>
@@ -506,6 +499,7 @@ export default function ViewerToolbar({
               <button
                 type="button"
                 role="menuitemcheckbox"
+                className="menu-reading"
                 aria-checked={autoHideControls}
                 onClick={() => {
                   onToggleAutoHide();
@@ -525,7 +519,8 @@ export default function ViewerToolbar({
                 }}
               >
                 {isDistractionFree ? <LockOpen size={15} /> : <Lock size={15} />}
-                <span>Distraction-free mode</span>
+                <span className="reading-desktop">Distraction-free mode</span>
+                <span className="reading-mobile">{isDistractionFree ? 'Show app navigation' : 'Hide app navigation'}</span>
               </button>
             </div>
           )}

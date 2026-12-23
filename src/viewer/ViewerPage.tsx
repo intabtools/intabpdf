@@ -40,6 +40,10 @@ import {
   selectAllTextOnPage,
 } from './pageTextSelection';
 
+function compactReading() {
+  return window.matchMedia('(max-width: 599.98px), (pointer: coarse) and (max-width: 959.98px)').matches;
+}
+
 export type { SearchMatch } from './types';
 
 export default function ViewerPage({ onPrepared, failure, clearFailure }: {
@@ -129,6 +133,8 @@ export default function ViewerPage({ onPrepared, failure, clearFailure }: {
     isFullscreen,
     autoHideControls,
     controlsVisible,
+    setControlsVisible,
+    clearAutoHideTimer,
     revealControlsTemporarily,
     toggleAutoHide,
     handleControlsPointerEnter,
@@ -191,7 +197,9 @@ export default function ViewerPage({ onPrepared, failure, clearFailure }: {
     numPages,
     isFullscreen,
     showThumbnails: railVisible,
-    revealControlsTemporarily,
+    revealControlsTemporarily: useCallback((delay: number) => {
+      if (!compactReading()) revealControlsTemporarily(delay);
+    }, [revealControlsTemporarily]),
     scrollRootRef,
   });
 
@@ -531,6 +539,14 @@ export default function ViewerPage({ onPrepared, failure, clearFailure }: {
     [allowCopying, showToast],
   );
 
+  const tap = useRef<{ id: number; x: number; y: number; time: number } | null>(null);
+  const controlsBusy = isSearchOpen || isEditingPage || mobileThumbnailsOpen || !!passwordPrompt;
+  useEffect(() => {
+    if (!isFullscreen || !compactReading()) return;
+    if (controlsBusy) clearAutoHideTimer();
+    else revealControlsTemporarily();
+  }, [isFullscreen, controlsBusy, clearAutoHideTimer, revealControlsTemporarily]);
+
   const handleReturnHome = useCallback(async () => {
     await resetDocumentState();
     navigate('/');
@@ -542,18 +558,40 @@ export default function ViewerPage({ onPrepared, failure, clearFailure }: {
       className={`viewer-shell ${isFullscreen ? 'is-fullscreen' : ''} ${railVisible ? 'thm-open' : ''}`}
       onCopy={handleShellCopyOrCut}
       onCut={handleShellCopyOrCut}
-      onMouseMove={() => {
-        if (isFullscreen) {
-          revealControlsTemporarily(3000);
+      onPointerDownCapture={(event) => {
+        tap.current = null;
+        if (!isFullscreen || !compactReading() || controlsBusy || !event.isPrimary || event.button !== 0) return;
+        const target = event.target as Element;
+        if (!target.closest('.cvs') || target.closest('a, button, input, select, textarea, [role="link"], [role="button"], .viewer-selection-menu')
+          || !window.getSelection()?.isCollapsed) return;
+        tap.current = { id: event.pointerId, x: event.clientX, y: event.clientY, time: event.timeStamp };
+      }}
+      onPointerMoveCapture={(event) => {
+        const start = tap.current;
+        if (start && Math.hypot(event.clientX - start.x, event.clientY - start.y) > 8) tap.current = null;
+      }}
+      onPointerCancelCapture={() => { tap.current = null; }}
+      onPointerUpCapture={(event) => {
+        const start = tap.current;
+        tap.current = null;
+        if (!start || start.id !== event.pointerId || event.timeStamp - start.time > 350 ||
+          Math.hypot(event.clientX - start.x, event.clientY - start.y) > 8 ||
+          !isFullscreen || controlsBusy || !window.getSelection()?.isCollapsed) return;
+        if (controlsVisible) {
+          clearAutoHideTimer();
+          setControlsVisible(false);
+        } else {
+          revealControlsTemporarily();
         }
+      }}
+      onMouseMove={() => {
+        if (isFullscreen && !compactReading()) revealControlsTemporarily(3000);
       }}
       onTouchStart={() => {
-        if (isFullscreen) {
-          revealControlsTemporarily(3000);
-        }
+        if (isFullscreen && !compactReading()) revealControlsTemporarily(3000);
       }}
       onClick={() => {
-        if (isFullscreen && !controlsVisible) {
+        if (isFullscreen && !controlsVisible && !compactReading()) {
           revealControlsTemporarily(3500);
         }
       }}
@@ -632,7 +670,7 @@ export default function ViewerPage({ onPrepared, failure, clearFailure }: {
 
       {pdfDoc && isFullscreen && (
         <ViewerFullscreenControls
-          controlsVisible={controlsVisible}
+          controlsVisible={controlsVisible || (controlsBusy && compactReading())}
           onPointerEnter={handleControlsPointerEnter}
           onPointerLeave={handleControlsPointerLeave}
           onFocus={handleControlsFocus}

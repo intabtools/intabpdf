@@ -81,7 +81,7 @@ export default function ViewerPageNavigation({
           aria-label={`Page ${currentPage} of ${numPages}. Click to enter page number`}
           title="Click to enter page number"
         >
-          {`${currentPage} / ${numPages}`}
+          {currentPage}<span className="viewer-counter-total"> / {numPages}</span>
         </button>
       )}
       <button

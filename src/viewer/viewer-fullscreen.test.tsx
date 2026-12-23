@@ -529,8 +529,9 @@ describe('Stage 2 — PDF Viewer Overhaul & Fullscreen Controls', () => {
       expect(fullscreenControlsHtml).toContain('Exit full screen (Esc or F)');
       expect(fullscreenControlsHtml).toContain('Find text in document (Ctrl+F)');
       expect(fullscreenControlsHtml).toContain('Toggle thumbnails');
-      expect(fullscreenControlsHtml).toContain('500 / 500');
-      expect(fullscreenControlsHtml).toContain('Fit (85%)');
+      const labels = fullscreenControlsHtml.replace(/<[^>]+>/g, '');
+      expect(labels).toContain('500 / 500');
+      expect(labels).toContain('Fit (85%)');
     });
 
     it('hides toolbar Share PDF button on Electron Desktop while preserving it on Android and Web', () => {

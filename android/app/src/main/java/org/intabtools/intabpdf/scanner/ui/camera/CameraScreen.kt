@@ -31,6 +31,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -184,18 +185,15 @@ fun CameraFoundationScreen(
                     .clip(RoundedCornerShape(999.dp))
                     .height(48.dp)
                     .toggleable(uiState.autoCaptureEnabled, role = Role.Switch, onValueChange = controller::setAutoCaptureEnabled)
-                    .semantics { contentDescription = "Automatic capture" },
             ) {
-                Text(
-                    text = if (uiState.autoCaptureEnabled) "Auto" else "Manual",
-                    color = if (uiState.autoCaptureEnabled) {
-                        MaterialTheme.colorScheme.onPrimaryContainer
-                    } else {
-                        MaterialTheme.colorScheme.onSurface
-                    },
-                    style = MaterialTheme.typography.labelLarge,
-                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-                )
+                Row(
+                    modifier = Modifier.padding(start = 12.dp, end = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Text("Auto capture", style = MaterialTheme.typography.labelLarge)
+                    Switch(checked = uiState.autoCaptureEnabled, onCheckedChange = null)
+                }
             }
 
             TorchButton(uiState.hasFlashUnit, uiState.isTorchEnabled, controller::toggleTorch)

@@ -1,5 +1,5 @@
 // Floating pill controls for distraction-free and fullscreen reading modes.
-import type { CSSProperties, Dispatch, FocusEvent, ReactNode, RefObject, SetStateAction } from 'react';
+import type { CSSProperties, Dispatch, FocusEvent, PointerEvent, ReactNode, RefObject, SetStateAction } from 'react';
 import {
   ChevronLeft,
   ChevronRight,
@@ -73,6 +73,12 @@ export default function ViewerFullscreenControls({
   fitScale,
   onToggleFitOrZoom,
 }: ViewerFullscreenControlsProps): ReactNode {
+  // Android WebView can synthesize mouse hover at the last control position
+  // as the pills reappear, even though the touch ended on the document.
+  const ignoreHover = (event: PointerEvent) =>
+    event.pointerType === 'mouse' && window.matchMedia('(pointer: coarse) and (max-width: 959.98px)').matches;
+  const enter = (event: PointerEvent) => { if (!ignoreHover(event)) onPointerEnter(); };
+  const leave = (event: PointerEvent) => { if (!ignoreHover(event)) onPointerLeave(); };
   const pageDigits = Math.max(2, String(numPages).length);
   const parsedInput = parseInt(pageInputValue.trim(), 10);
   const isInvalidInput =
@@ -84,8 +90,8 @@ export default function ViewerFullscreenControls({
       {/* Top-Left: Exit Fullscreen */}
       <div
         className={`viewer-pill viewer-pill-tl ${controlsVisible ? 'visible' : 'hidden'}`}
-        onPointerEnter={onPointerEnter}
-        onPointerLeave={onPointerLeave}
+        onPointerEnter={enter}
+        onPointerLeave={leave}
         onFocus={onFocus}
         onBlur={onBlur}
       >
@@ -104,8 +110,8 @@ export default function ViewerFullscreenControls({
       {/* Top-Right: Search and Thumbnails */}
       <div
         className={`viewer-pill viewer-pill-tr ${controlsVisible ? 'visible' : 'hidden'}`}
-        onPointerEnter={onPointerEnter}
-        onPointerLeave={onPointerLeave}
+        onPointerEnter={enter}
+        onPointerLeave={leave}
         onFocus={onFocus}
         onBlur={onBlur}
       >
@@ -139,8 +145,8 @@ export default function ViewerFullscreenControls({
       {/* Bottom-Center: Page Navigation */}
       <div
         className={`viewer-pill viewer-pill-bc ${controlsVisible ? 'visible' : 'hidden'}`}
-        onPointerEnter={onPointerEnter}
-        onPointerLeave={onPointerLeave}
+        onPointerEnter={enter}
+        onPointerLeave={leave}
         onFocus={onFocus}
         onBlur={onBlur}
         role="navigation"
@@ -192,7 +198,7 @@ export default function ViewerFullscreenControls({
             aria-label={`Page ${currentPage} of ${numPages}. Click to enter page number`}
             title="Click to enter page number"
           >
-            {`${currentPage} / ${numPages}`}
+            <span>{currentPage}<span className="viewer-counter-total"> / {numPages}</span></span>
           </button>
         )}
         <button
@@ -210,8 +216,8 @@ export default function ViewerFullscreenControls({
       {/* Bottom-Right: Zoom Controls */}
       <div
         className={`viewer-pill viewer-pill-br ${controlsVisible ? 'visible' : 'hidden'}`}
-        onPointerEnter={onPointerEnter}
-        onPointerLeave={onPointerLeave}
+        onPointerEnter={enter}
+        onPointerLeave={leave}
         onFocus={onFocus}
         onBlur={onBlur}
         role="group"
@@ -242,7 +248,9 @@ export default function ViewerFullscreenControls({
               : `Zoom level: ${zoom}% - click to fit to width`
           }
         >
-          {isFitToWidth ? `Fit (${Math.round(fitScale * 100)}%)` : `${zoom}%`}
+          {isFitToWidth ? (
+            <span><span className="zoom-label-full">Fit (</span>{Math.round(fitScale * 100)}%<span className="zoom-label-full">)</span></span>
+          ) : `${zoom}%`}
         </button>
         <button
           type="button"
