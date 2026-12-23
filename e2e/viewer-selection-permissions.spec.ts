@@ -118,6 +118,7 @@ test.describe('Phase 4, 5, 6 & 7: PDF Viewer Selection, Rotation, Copy & Permiss
     await page.waitForTimeout(150);
     const clipText = await page.evaluate(() => navigator.clipboard.readText());
     expect(clipText).toContain('FirstPage');
+    await expect(page.locator('.intab-toast')).toHaveText('Copied to clipboard');
 
     // 5. Scroll far down to page 5 while selection is active on page 1 -> page 1 selection survives
     await page.locator('.pg-item[data-page="5"]').scrollIntoViewIfNeeded();
@@ -135,6 +136,7 @@ test.describe('Phase 4, 5, 6 & 7: PDF Viewer Selection, Rotation, Copy & Permiss
     await page.locator('.viewer-selection-menu button', { hasText: 'Select All on Page' }).click();
     await page.waitForTimeout(200);
 
+    expect(await page.locator('.intab-toast').allTextContents()).not.toContainEqual(expect.stringContaining('Selected text on page'));
     const selectAllCheck = await page.evaluate(() => {
       const cvs = document.querySelector('.cvs')!;
       const menu = document.querySelector('.viewer-selection-menu');

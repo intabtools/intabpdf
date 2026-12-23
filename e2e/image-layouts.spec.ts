@@ -19,6 +19,7 @@ test('multi-image preview, reorder, rotation, overrides and overflow agree with 
   const radio = (name: string) => page.getByRole('radio', { name, exact: true });
   const button = (name: string) => page.getByRole('button', { name, exact: true });
   await expect(radio('1')).toHaveAttribute('aria-checked', 'true');
+  expect(await page.locator('.intab-toast').count()).toBe(0);
   await radio('Letter').click();
   await radio('2').click();
   await expect(page.getByText('Page 1 of 4', { exact: true })).toBeVisible();
@@ -52,6 +53,7 @@ test('multi-image preview, reorder, rotation, overrides and overflow agree with 
   const download = page.waitForEvent('download');
   await button('Save PDF').click();
   const pdf = await PDFDocument.load(await readFile(await (await download).path()));
+  await expect(page.locator('.intab-toast')).toContainText('Download started');
   expect(pdf.getPages().map((p) => p.node.normalizedEntries().XObject.keys().length)).toEqual([
     2, 4, 1,
   ]);

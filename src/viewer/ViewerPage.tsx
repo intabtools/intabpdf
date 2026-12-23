@@ -296,11 +296,7 @@ export default function ViewerPage({ onPrepared, failure, clearFailure }: {
     }
 
     setSelectAllSignal((prev) => prev + 1);
-
-    if (numPages > 1) {
-      showToast(`Selected text on page ${targetPage} of ${numPages}`);
-    }
-  }, [allowCopying, currentPage, numPages, showToast]);
+  }, [allowCopying, currentPage, showToast]);
 
   const handleRotateView = useCallback(
     (delta: 90 | 270) => {

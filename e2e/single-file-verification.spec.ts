@@ -35,6 +35,11 @@ test.describe('Section 3: Exhaustive Single-File and Multi-File Handling Verific
       const toast = page.locator('.intab-toast');
       await expect(toast).toBeVisible({ timeout: 5000 });
       await expect(toast).toContainText(/accepts only one PDF at a time/i);
+      await page.setViewportSize({ width: 360, height: 740 });
+      await expect(toast).toHaveAttribute('role', 'status');
+      const bounds = await toast.boundingBox();
+      expect(bounds!.width).toBeGreaterThan(180);
+      expect(bounds!.width).toBeLessThanOrEqual(328);
 
       // 4. No files staged
       const stagedItems = page.locator('.card.fi');

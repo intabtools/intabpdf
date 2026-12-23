@@ -49,8 +49,30 @@ test('cancelling final-page PNG encoding discards the result and allows retry', 
   await expect(convert).toBeEnabled();
   await expect(orbit).toHaveCount(0);
   await expect(result).toBeHidden();
+  expect(await page.locator(".intab-toast").count()).toBe(0);
 
   await convert.click();
   await expect(result.getByRole('button', { name: 'Save PNG' })).toBeVisible();
   await expect(orbit).toHaveCount(0);
+});
+
+test('image conversion failures keep the actionable alert without a duplicate toast', async ({ page }) => {
+  await page.addInitScript(() => {
+    const encode = HTMLCanvasElement.prototype.toBlob;
+    HTMLCanvasElement.prototype.toBlob = function (callback, type, quality) {
+      if (this.width === 180 && this.height === 240 && type === 'image/png') {
+        throw new Error('Test encoder failed');
+      }
+      return encode.call(this, callback, type, quality);
+    };
+  });
+  const pdf = await PDFDocument.create();
+  pdf.addPage([90, 120]);
+  await page.goto('/tool/pdf-to-images');
+  await page.locator('input[type="file"]').first().setInputFiles({
+    name: 'one-page.pdf', mimeType: 'application/pdf', buffer: Buffer.from(await pdf.save()),
+  });
+  await page.getByRole('button', { name: /^Convert / }).click();
+  await expect(page.getByRole('alert')).toContainText('Operation failed');
+  expect(await page.locator('.intab-toast').count()).toBe(0);
 });
