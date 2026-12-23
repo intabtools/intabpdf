@@ -1,4 +1,11 @@
 const { app, BrowserWindow, Menu, clipboard, dialog, ipcMain, screen, session, shell } = require('electron');
+// AppRun can silently add --no-sandbox if its user namespace probe fails.
+if (process.platform === 'linux' && app.isPackaged && process.env.APPIMAGE &&
+    app.commandLine.hasSwitch('no-sandbox')) {
+  console.error('InTabPDF requires the Chromium sandbox. Check Linux user namespace support.');
+  app.exit(1);
+}
+
 const path = require('path');
 const { fileURLToPath } = require('url');
 const fs = require('fs');

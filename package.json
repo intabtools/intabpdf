@@ -112,6 +112,10 @@
       "runAfterFinish": false,
       "artifactName": "${name}-${version}-windows-x64-setup.${ext}"
     },
+    "appImage": {
+      "compression": "gzip",
+      "executableArgs": []
+    },
     "linux": {
       "artifactName": "${name}-${version}-linux-x64.${ext}",
       "target": [
