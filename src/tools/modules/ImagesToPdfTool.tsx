@@ -523,12 +523,12 @@ export default function ImagesToPdfTool({
           <Info size={14} style={{ flexShrink: 0 }} />
           <span>
             {pageSize !== 'fit'
-              ? `Creating ${pages.length} uniform ${PAPER_SIZES[pageSize].name} ${
+              ? `${pages.length} ${pages.length === 1 ? 'page' : 'pages'} · ${PAPER_SIZES[pageSize].name} ${
                   orientation === 'auto'
                     ? `${auto} (auto-detected)`
                     : orientation
-                } ${pages.length === 1 ? 'page' : 'pages'}.`
-              : `Creating ${fileCount} ${
+                }`
+              : `${fileCount} ${
                   fileCount === 1 ? 'page' : 'pages'
                 } sized proportionally to each photo's natural shape.`}
           </span>

@@ -27,10 +27,10 @@ test('image-only Manual mode supports DPI/quality, preserves consent, and omits 
   await page.locator('.dz input[type=file]').first().setInputFiles(await samplePdf());
 
   // Text-preserving compression is default
-  await expect(page.getByRole('button', { name: 'Preserve text' })).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByRole('radio', { name: 'Preserve text' })).toBeChecked();
 
   // Switch to image-only mode -> Target size is default method
-  await page.getByRole('button', { name: 'Image-only (advanced)' }).click();
+  await page.getByRole('radio', { name: 'Image-only (advanced)' }).click();
   await expect(page.getByRole('radio', { name: 'Target size' })).toBeChecked();
   await expect(page.getByRole('switch', { name: 'Allow extreme compression' })).toBeVisible();
 
@@ -77,7 +77,7 @@ test('image-only Manual mode supports DPI/quality, preserves consent, and omits 
   await page.evaluate(() => localStorage.setItem('intab.theme', 'light'));
   await page.reload();
   await page.locator('.dz input[type=file]').first().setInputFiles(await samplePdf());
-  await page.getByRole('button', { name: 'Image-only (advanced)' }).click();
+  await page.getByRole('radio', { name: 'Image-only (advanced)' }).click();
   await page.getByRole('radio', { name: 'Manual' }).click();
   await expect(page.getByLabel('JPEG quality')).toBeVisible();
   await page.screenshot({ path: path.join(SHOT_DIR, 'compress-manual-light-mobile.png') });

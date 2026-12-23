@@ -4719,3 +4719,10 @@ html:not([data-platform="android"]) .app:not(.web) .cnt:has(> .tool-file-picker)
     transform: none !important;
   }
 }
+
+/* Hide dev-only "Website view" switcher below 400px so tool titles stay untruncated */
+@media (max-width: 399px) {
+  .hdr-dev-switch {
+    display: none;
+  }
+}

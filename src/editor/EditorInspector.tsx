@@ -22,6 +22,7 @@ import {
   Crop,
   Ellipsis,
   Group,
+  ImagePlus,
   Italic,
   Link2,
   Lock,
@@ -676,27 +677,28 @@ export default function EditorInspector({
                           </label>
                         ))}
                       </div>
-                      <button type="button" className="ed-btn" aria-label="Lock aspect ratio"
+                      <button type="button" className="ed-btn ed-img-action" aria-label="Lock aspect ratio"
                         aria-pressed={singleItem.aspectLocked} disabled={!ready}
                         onClick={() => onCommitProps(singleItem.id, { aspectLocked: !singleItem.aspectLocked })}>
                         {singleItem.aspectLocked ? <Link2 size={16} aria-hidden="true" /> : <Unlink2 size={16} aria-hidden="true" />}
                         Aspect ratio {singleItem.aspectLocked ? 'locked' : 'unlocked'}
                       </button>
                       {onStartCrop && (
-                        <button type="button" className="ed-btn" disabled={!ready}
+                        <button type="button" className="ed-btn ed-img-action" disabled={!ready}
                           onClick={() => onStartCrop(singleItem.id)}>
                           <Crop size={16} aria-hidden="true" />
                           Crop {singleItem.signature ? 'signature' : 'image'}
                         </button>
                       )}
                       {onResetCrop && singleItem.crop && (
-                        <button type="button" className="ed-btn" disabled={!ready}
+                        <button type="button" className="ed-btn ed-img-action" disabled={!ready}
                           onClick={() => onResetCrop(singleItem.id)}>
                           <RotateCcw size={16} aria-hidden="true" />
                           Reset crop
                         </button>
                       )}
-                      <button className="ed-btn" type="button" onClick={() => onReplace(singleItem.id)}>
+                      <button className="ed-btn ed-img-action" type="button" onClick={() => onReplace(singleItem.id)}>
+                        <ImagePlus size={16} aria-hidden="true" />
                         Replace {singleItem.signature ? 'signature' : 'image'}
                       </button>
                     </>

@@ -4,6 +4,7 @@ import type { ReactNode } from 'react';
 import { FileDown, Gauge, Info, Sparkles, Target, Zap } from 'lucide-react';
 import OutputFilenameInput from '../../components/OutputFilenameInput';
 import NoticeBanner from '../../components/NoticeBanner';
+import SegmentedControl from '../../components/SegmentedControl';
 import type { ToolComponentProps } from '../types';
 import type { CompressionPreset } from '../../core/compress';
 import { analyzePdfDocument } from '../../core/document-analysis';
@@ -253,12 +254,18 @@ export default function CompressTool({
         </NoticeBanner>
       )}
 
-      <div role="group" aria-label="Compression method" className="compress-mode-grid">
-        <button type="button" className="preset-chip" aria-pressed={!imageOnly}
-          disabled={isProcessing} onClick={() => setImageOnly(false)}>Preserve text</button>
-        <button type="button" className="preset-chip" aria-pressed={imageOnly}
-          disabled={isProcessing} onClick={() => setImageOnly(true)}>Image-only (advanced)</button>
-      </div>
+      <SegmentedControl<'preserve' | 'image-only'>
+        ariaLabel="Compression method"
+        size="sm"
+        value={imageOnly ? 'image-only' : 'preserve'}
+        options={[
+          { value: 'preserve', label: 'Preserve text' },
+          { value: 'image-only', label: 'Image-only (advanced)' },
+        ]}
+        onChange={(next) => {
+          if (!isProcessing) setImageOnly(next === 'image-only');
+        }}
+      />
       {imageOnly ? (
         <ImageOnlySettings
           key={JSON.stringify(stagedFiles.map(f => f.id))}

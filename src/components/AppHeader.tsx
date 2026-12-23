@@ -123,6 +123,7 @@ export default function AppHeader({
           onSwitchToWeb && (
             <button
               type="button"
+              className="hdr-dev-switch"
               onClick={onSwitchToWeb}
               style={{
                 opacity: 0.85,

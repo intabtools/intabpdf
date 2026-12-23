@@ -1247,6 +1247,10 @@
 /* Contextual inspector and anchored document actions */
 .ed-section-head h2 { font-size: 14px; }
 .ed-section .ed-btn:not(:hover, [aria-pressed="true"]) { border-color: transparent; }
+.ed-section .ed-btn.ed-img-action:not([aria-pressed="true"]) {
+  border-color: var(--border);
+  background: var(--surface-2);
+}
 .ed-section .ed-actions { color: var(--accent); }
 .ed-section summary {
   padding: 10px 0;
