@@ -285,13 +285,13 @@ export default function ViewerPage({ onPrepared, failure, clearFailure }: {
 
   const selectCurrentPageText = useCallback(() => {
     if (!allowCopying) {
-      showToast('Copying text is restricted by this PDF\'s permissions.');
+      showToast('Copying text is restricted by this PDF\'s permissions.', undefined, 'warning');
       return;
     }
     const targetPage = resolveSelectionPageNumber(shellRef.current) ?? currentPage;
     const selected = selectAllTextOnPage(targetPage, shellRef.current);
     if (!selected) {
-      showToast(`Page ${targetPage} text is still loading…`);
+      showToast(`Page ${targetPage} text is still loading…`, undefined, 'info');
       return;
     }
 
@@ -326,13 +326,18 @@ export default function ViewerPage({ onPrepared, failure, clearFailure }: {
         'application/pdf',
       );
       if (result?.saved) {
-        showToast(result.cleanupWarning?.message || (result.outcome === 'saved' || result.outcome === 'replaced'
-          ? 'PDF copy saved.' : 'Download started. Check your downloads.'));
+        const isConfirmed = result.outcome === 'saved' || result.outcome === 'replaced';
+        showToast(
+          result.cleanupWarning?.message || (isConfirmed
+            ? 'PDF copy saved.' : 'Download started. Check your downloads.'),
+          undefined,
+          result.cleanupWarning ? 'warning' : (isConfirmed ? 'success' : 'neutral'),
+        );
       } else if (result?.outcome !== 'cancelled') {
-        showToast('Could not save a copy of this PDF.');
+        showToast('Could not save a copy of this PDF.', undefined, 'error');
       }
     } catch {
-      showToast('Could not save a copy of this PDF.');
+      showToast('Could not save a copy of this PDF.', undefined, 'error');
     }
   }, [activeDocFile, fileName, showToast]);
 
@@ -408,7 +413,7 @@ export default function ViewerPage({ onPrepared, failure, clearFailure }: {
       bytes: activeDocFile?.bytes,
     });
     if (outcome.status !== 'canceled' && outcome.status !== 'shared') {
-      showToast(outcome.message);
+      showToast(outcome.message, undefined, outcome.ok ? 'info' : 'error');
     }
   }, [activeDocFile, fileName, showToast]);
 
@@ -450,7 +455,7 @@ export default function ViewerPage({ onPrepared, failure, clearFailure }: {
         return 'passthrough';
       }
       if (!allowCopying) {
-        showToast('Copying text is restricted by this PDF\'s permissions.');
+        showToast('Copying text is restricted by this PDF\'s permissions.', undefined, 'warning');
         return 'restricted';
       }
       const targetPage = resolveSelectionPageNumber(shellRef.current) ?? currentPage;
@@ -458,7 +463,7 @@ export default function ViewerPage({ onPrepared, failure, clearFailure }: {
       if (selected) {
         clampSelectionToPdfTextLayers(shellRef.current);
       } else {
-        showToast(`Page ${targetPage} text is still loading…`);
+        showToast(`Page ${targetPage} text is still loading…`, undefined, 'info');
       }
       return 'handled';
     };
@@ -496,9 +501,9 @@ export default function ViewerPage({ onPrepared, failure, clearFailure }: {
     printing.current = job;
     try {
       const feedback = await printDocument(pdfDoc, activeDocFile, job.signal);
-      if (feedback && !job.signal.aborted) showToast(feedback);
+      if (feedback && !job.signal.aborted) showToast(feedback, undefined, 'warning');
     } catch {
-      if (!job.signal.aborted) showToast('Unable to open printing for this PDF.');
+      if (!job.signal.aborted) showToast('Unable to open printing for this PDF.', undefined, 'error');
     } finally {
       if (printing.current === job) printing.current = null;
     }
@@ -529,7 +534,7 @@ export default function ViewerPage({ onPrepared, failure, clearFailure }: {
     (event: ReactClipboardEvent<HTMLDivElement>) => {
       if (!allowCopying) {
         event.preventDefault();
-        showToast('Copying text is restricted by this PDF\'s permissions.');
+        showToast('Copying text is restricted by this PDF\'s permissions.', undefined, 'warning');
       }
     },
     [allowCopying, showToast],
@@ -602,7 +607,7 @@ export default function ViewerPage({ onPrepared, failure, clearFailure }: {
       onDrop={(e) => {
         if (e.dataTransfer.files.length > 1) {
           e.preventDefault();
-          showToast('Please drop one PDF at a time.');
+          showToast('Please drop one PDF at a time.', undefined, 'warning');
           return;
         }
         // The empty card's DropZone already owns accepted and rejected drops.

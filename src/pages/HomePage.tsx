@@ -43,7 +43,7 @@ export default function HomePage(): ReactNode {
       if (getPlatformType() === 'web') {
         const opened = openPdfInNewTab(files[0].bytes, files[0].name);
         if (!opened) {
-          showToast('Pop-up was blocked. Please allow pop-ups for this site.');
+          showToast('Pop-up was blocked. Please allow pop-ups for this site.', undefined, 'warning');
         }
         setIsLoading(false);
       } else {
@@ -220,7 +220,7 @@ export default function HomePage(): ReactNode {
         }}
         onFilesSelected={handleFilesSelected}
         onFileRejected={(message) => {
-          showToast(message);
+          showToast(message, undefined, 'warning');
         }}
       />
 

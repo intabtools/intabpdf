@@ -144,7 +144,7 @@ describe('Android-only Document Scanner UI entry points and Viewer handoff', () 
       }),
     ).toBe('error');
     expect(setIsLoading).toHaveBeenCalledWith(false);
-    expect(showToast).toHaveBeenCalledWith('Could not read scanned PDF (HTTP 404).');
+    expect(showToast).toHaveBeenCalledWith('Could not read scanned PDF (HTTP 404).', undefined, 'error');
     expect(loadFile).not.toHaveBeenCalled();
   });
 
@@ -176,7 +176,7 @@ describe('Android-only Document Scanner UI entry points and Viewer handoff', () 
     expect(saveSuccess).toHaveBeenCalledWith(scannedFile.bytes, 'Scan_2.pdf', 'application/pdf');
     expect(loadFile).not.toHaveBeenCalled();
     expect(sharePdf).not.toHaveBeenCalled();
-    expect(showToastSuccess).toHaveBeenCalledWith('Saved Scan_2.pdf to Documents/InTabPDF');
+    expect(showToastSuccess).toHaveBeenCalledWith('Saved Scan_2.pdf to Documents/InTabPDF', undefined, 'success');
 
     // Cancelled SAF picker must NOT show a redundant toast
     const showToastCancel = vi.fn();
@@ -218,7 +218,7 @@ describe('Android-only Document Scanner UI entry points and Viewer handoff', () 
       }),
     ).toBe('error');
     expect(attachRetrySave).toHaveBeenCalledTimes(1);
-    expect(showToastRecovery).toHaveBeenCalledWith('SAF write interrupted', 4000);
+    expect(showToastRecovery).toHaveBeenCalledWith('SAF write interrupted', 4000, 'warning');
     expect(loadFile).not.toHaveBeenCalled();
   });
 
