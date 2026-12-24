@@ -143,6 +143,9 @@ fun CameraFoundationScreen(
     }
 
     val isLandscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
+    LaunchedEffect(isLandscape) {
+        focusTapPoint = null
+    }
     val effectiveCount = maxOf(uiState.capturedCount, sessionPageCount)
     val closeButton: @Composable () -> Unit = {
         Surface(
@@ -164,6 +167,8 @@ fun CameraFoundationScreen(
             }
         }
     }
+    // Re-attach the active CameraX Preview use case whenever Compose swaps between
+    // portrait and landscape layouts without tearing down the bound camera session.
     val previewContent: @Composable (Modifier) -> Unit = { previewModifier ->
         Box(
             modifier = previewModifier
@@ -182,6 +187,18 @@ fun CameraFoundationScreen(
                             controller.bindToLifecycle(lifecycleOwner)
                         }
                     }
+                },
+                update = { view ->
+                    controller.attachPreviewView(view)
+                    if (!latestIsImportingGallery && latestCanBindCamera()) {
+                        val bindState = controller.uiState.value.bindState
+                        if (bindState is CameraBindState.Idle) {
+                            controller.bindToLifecycle(lifecycleOwner)
+                        }
+                    }
+                },
+                onRelease = { view ->
+                    controller.detachPreviewView(view)
                 },
                 modifier = Modifier.fillMaxSize(),
             )

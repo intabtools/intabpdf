@@ -2,9 +2,13 @@ package org.intabtools.intabpdf.scanner.ui
 
 import android.Manifest
 import android.app.Activity
+import android.app.UiAutomation
 import android.content.Intent
 import android.os.SystemClock
 import android.view.KeyEvent
+import android.view.Surface
+import androidx.camera.view.PreviewView
+import androidx.lifecycle.Lifecycle
 import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -141,7 +145,7 @@ class ScannerActivityLifecycleTest {
             assertEquals(Activity.RESULT_CANCELED, lightScenario.result.resultCode)
         }
 
-        // Reopen in explicit dark mode without leaking prior light state
+            // Reopen in explicit dark mode without leaking prior light state
         val darkIntent = ScannerLaunchOptions(
             autoCaptureDefault = false,
             theme = ScannerThemeMode.DARK,
@@ -156,6 +160,126 @@ class ScannerActivityLifecycleTest {
                 activity.onBackPressedDispatcher.onBackPressed()
             }
             assertEquals(Activity.RESULT_CANCELED, darkScenario.result.resultCode)
+        }
+    }
+
+    @Test
+    fun rotationPreservesLivePreviewStreamTorchCapturedPagesAndTargetRotation() {
+        val context = ApplicationProvider.getApplicationContext<android.content.Context>()
+        val automation = InstrumentationRegistry.getInstrumentation().uiAutomation
+        automation.grantRuntimePermission(context.packageName, Manifest.permission.CAMERA)
+
+        val intent = ScannerLaunchOptions(autoCaptureDefault = false)
+            .applyToIntent(Intent(context, ScannerActivity::class.java))
+
+        try {
+            automation.setRotation(UiAutomation.ROTATION_FREEZE_0)
+            ActivityScenario.launchActivityForResult<ScannerActivity>(intent).use { scenario ->
+                val initial = waitUntilCamera(scenario, timeoutMs = 10_000L) {
+                    it.bindState is CameraBindState.Ready
+                }
+                assertTrue("Expected initial CameraX Ready state", initial?.bindState is CameraBindState.Ready)
+                assertTrue(
+                    "Expected initial portrait PreviewView STREAMING",
+                    waitUntilActivity(scenario, timeoutMs = 8_000L) { activity ->
+                        val pv = activity.cameraControllerForTest().previewViewForTest()
+                        pv != null && pv.previewStreamState.value == PreviewView.StreamState.STREAMING
+                    },
+                )
+
+                scenario.onActivity { activity ->
+                    val ctrl = activity.cameraControllerForTest()
+                    assertTrue("Preview surface must be attached", ctrl.isPreviewSurfaceAttachedForTest())
+                    assertTrue("DisplayListener must be registered while bound", ctrl.hasDisplayListenerForTest())
+                    assertEquals(Surface.ROTATION_0, ctrl.targetRotationForTest())
+                }
+
+                // Capture page 1 in portrait before rotating
+                scenario.onActivity { activity ->
+                    activity.onKeyDown(KeyEvent.KEYCODE_VOLUME_DOWN, KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_VOLUME_DOWN))
+                }
+                val afterP1 = waitUntilCamera(scenario, timeoutMs = 12_000L) {
+                    it.capturedCount == 1 && it.captureFeedback !is CaptureFeedbackState.Capturing
+                }
+                assertEquals(1, afterP1?.capturedCount)
+
+                // Enable torch if available
+                val hasFlash = afterP1?.hasFlashUnit == true
+                if (hasFlash) {
+                    scenario.onActivity { it.cameraControllerForTest().toggleTorch() }
+                    assertTrue(
+                        "Expected torch ON before rotation",
+                        waitUntilCamera(scenario, timeoutMs = 5_000L) { it.isTorchEnabled }?.isTorchEnabled == true,
+                    )
+                }
+
+                // Rotate across portrait -> landscape (90) -> reverse landscape (270) -> portrait (0)
+                val sequence = listOf(
+                    UiAutomation.ROTATION_FREEZE_90 to Surface.ROTATION_90,
+                    UiAutomation.ROTATION_FREEZE_270 to Surface.ROTATION_270,
+                    UiAutomation.ROTATION_FREEZE_0 to Surface.ROTATION_0,
+                )
+                for ((freezeConst, expectedRotation) in sequence) {
+                    automation.setRotation(freezeConst)
+                    assertTrue(
+                        "Expected targetRotation=$expectedRotation and STREAMING after rotation",
+                        waitUntilActivity(scenario, timeoutMs = 8_000L) { activity ->
+                            val ctrl = activity.cameraControllerForTest()
+                            val pv = ctrl.previewViewForTest()
+                            ctrl.targetRotationForTest() == expectedRotation &&
+                                ctrl.isPreviewSurfaceAttachedForTest() &&
+                                pv != null &&
+                                pv.previewStreamState.value == PreviewView.StreamState.STREAMING &&
+                                activity.currentUiStateForTest().bindState is CameraBindState.Ready &&
+                                activity.currentUiStateForTest().capturedCount == 1 &&
+                                (!hasFlash || activity.currentUiStateForTest().isTorchEnabled)
+                        },
+                    )
+                }
+
+                // Rotate to landscape again and capture immediately -> page count becomes 2
+                automation.setRotation(UiAutomation.ROTATION_FREEZE_90)
+                assertTrue(
+                    waitUntilActivity(scenario, timeoutMs = 8_000L) { activity ->
+                        activity.cameraControllerForTest().targetRotationForTest() == Surface.ROTATION_90 &&
+                            activity.cameraControllerForTest().previewViewForTest()?.previewStreamState?.value ==
+                            PreviewView.StreamState.STREAMING
+                    },
+                )
+                scenario.onActivity { activity ->
+                    activity.onKeyDown(KeyEvent.KEYCODE_VOLUME_DOWN, KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_VOLUME_DOWN))
+                }
+                val afterP2 = waitUntilCamera(scenario, timeoutMs = 12_000L) {
+                    it.capturedCount == 2 && it.captureFeedback !is CaptureFeedbackState.Capturing
+                }
+                assertEquals(2, afterP2?.capturedCount)
+
+                // Background and resume in landscape -> must unbind cleanly and rebind STREAMING without losing pages
+                scenario.moveToState(Lifecycle.State.CREATED)
+                val stopped = waitUntilCamera(scenario, timeoutMs = 5_000L) {
+                    it.bindState !is CameraBindState.Ready
+                }
+                assertTrue(stopped?.bindState !is CameraBindState.Ready)
+                scenario.onActivity { assertFalse(it.cameraControllerForTest().hasDisplayListenerForTest()) }
+
+                scenario.moveToState(Lifecycle.State.RESUMED)
+                assertTrue(
+                    "Expected landscape preview STREAMING after background/resume",
+                    waitUntilActivity(scenario, timeoutMs = 10_000L) { activity ->
+                        val ctrl = activity.cameraControllerForTest()
+                        ctrl.isPreviewSurfaceAttachedForTest() &&
+                            ctrl.hasDisplayListenerForTest() &&
+                            ctrl.previewViewForTest()?.previewStreamState?.value == PreviewView.StreamState.STREAMING &&
+                            activity.currentSessionStateForTest().pages.size == 2
+                    },
+                )
+
+                // Clean exit
+                scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
+                assertEquals(Activity.RESULT_CANCELED, scenario.result.resultCode)
+            }
+        } finally {
+            automation.setRotation(UiAutomation.ROTATION_UNFREEZE)
         }
     }
 
