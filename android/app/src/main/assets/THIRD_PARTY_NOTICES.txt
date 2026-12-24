@@ -36,3 +36,8 @@ This Android application includes the following third-party open-source software
 
 8. Lucide Icons (lucide-react)
    License: ISC License
+
+9. Bundled Editor Fonts (lazy-loaded static TrueType faces)
+   - Liberation Sans, Liberation Serif, Liberation Mono, Caladea, Carlito, Noto Sans, Noto Serif: SIL Open Font License 1.1
+   - DejaVu Sans: Bitstream Vera License (DejaVu additions in public domain)
+   See public/fonts/editor/FONT_LICENSES.md, OFL.txt, and DEJAVU_LICENSE.txt in the repository (and bundled in assets/public/fonts/editor/).

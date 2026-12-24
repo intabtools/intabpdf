@@ -1,9 +1,14 @@
 package org.intabtools.intabpdf.scanner.ui.camera
 
 import android.content.Context
+import android.hardware.display.DisplayManager
+import android.os.Handler
+import android.os.Looper
 import android.os.SystemClock
 import android.util.Log
 import android.util.Size
+import android.view.Display
+import android.view.Surface
 import androidx.camera.core.Camera
 import androidx.camera.core.CameraSelector
 import androidx.camera.core.CameraState
@@ -13,6 +18,7 @@ import androidx.camera.core.ImageCapture
 import androidx.camera.core.ImageCaptureException
 import androidx.camera.core.ImageProxy
 import androidx.camera.core.Preview
+import androidx.camera.core.TorchState
 import androidx.camera.core.resolutionselector.AspectRatioStrategy
 import androidx.camera.core.resolutionselector.ResolutionSelector
 import androidx.camera.core.resolutionselector.ResolutionStrategy
@@ -113,17 +119,95 @@ class CameraPreviewController(
     private var cameraProvider: ProcessCameraProvider? = null
     private var boundCamera: Camera? = null
     private var previewView: PreviewView? = null
+    private var attachedSurfacePreviewView: PreviewView? = null
+    private var previewUseCase: Preview? = null
     private var imageCapture: ImageCapture? = null
     private var imageAnalysis: ImageAnalysis? = null
     private var cameraStateObserver: Observer<CameraState>? = null
-    private var observedLifecycleOwner: LifecycleOwner? = null
+    private var torchStateObserver: Observer<Int>? = null
+    private var restoreTorchOnOpen = false
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private val displayManager: DisplayManager? = appContext.getSystemService(DisplayManager::class.java)
+    private var displayListenerRegistered = false
+    private var trackedDisplayId: Int = Display.DEFAULT_DISPLAY
+    private var lastTargetRotation: Int = Surface.ROTATION_0
+    private val displayListener = object : DisplayManager.DisplayListener {
+        override fun onDisplayAdded(displayId: Int) = Unit
+        override fun onDisplayRemoved(displayId: Int) = Unit
+        override fun onDisplayChanged(displayId: Int) {
+            if (isShutdown.get() || boundCamera == null) return
+            if (displayId != trackedDisplayId && displayId != Display.DEFAULT_DISPLAY) return
+            updateTargetRotation(currentDisplayRotation(previewView))
+        }
+    }
 
     fun createPreviewView(): PreviewView {
         return PreviewView(appContext).apply {
             implementationMode = PreviewView.ImplementationMode.PERFORMANCE
             scaleType = PreviewView.ScaleType.FIT_CENTER
         }.also { view ->
-            previewView = view
+            attachPreviewView(view)
+        }
+    }
+
+    /**
+     * Keeps the active CameraX Preview use case attached to the current PreviewView
+     * if Compose moves or recreates the AndroidView across configuration changes.
+     */
+    fun attachPreviewView(view: PreviewView) {
+        previewView = view
+        view.display?.displayId?.let { trackedDisplayId = it }
+        val activePreview = previewUseCase ?: return
+        if (attachedSurfacePreviewView !== view) {
+            activePreview.surfaceProvider = view.surfaceProvider
+            attachedSurfacePreviewView = view
+        }
+        updateTargetRotation(currentDisplayRotation(view))
+    }
+
+    /**
+     * Clears stale references only if the releasing view is still the active PreviewView.
+     */
+    fun detachPreviewView(view: PreviewView) {
+        if (attachedSurfacePreviewView === view) {
+            previewUseCase?.surfaceProvider = null
+            attachedSurfacePreviewView = null
+        }
+        if (previewView === view) {
+            previewView = null
+        }
+    }
+
+    private fun currentDisplayRotation(view: PreviewView?): Int {
+        view?.display?.rotation?.let { return it }
+        return displayManager?.getDisplay(Display.DEFAULT_DISPLAY)?.rotation ?: Surface.ROTATION_0
+    }
+
+    private fun registerDisplayListener() {
+        if (displayListenerRegistered) return
+        displayManager?.registerDisplayListener(displayListener, mainHandler)
+        displayListenerRegistered = true
+    }
+
+    private fun unregisterDisplayListener() {
+        if (!displayListenerRegistered) return
+        runCatching { displayManager?.unregisterDisplayListener(displayListener) }
+        displayListenerRegistered = false
+    }
+
+    internal fun updateTargetRotation(rotation: Int) {
+        if (rotation == lastTargetRotation) return
+        lastTargetRotation = rotation
+        previewUseCase?.targetRotation = rotation
+        imageAnalysis?.targetRotation = rotation
+        imageCapture?.targetRotation = rotation
+        stabilizer.reset()
+        _uiState.update {
+            it.copy(
+                overlayQuad = null,
+                isQuadLocked = false,
+                autoCaptureProgress = 0f,
+            )
         }
     }
 
@@ -146,7 +230,7 @@ class CameraPreviewController(
     fun bindToLifecycle(lifecycleOwner: LifecycleOwner) {
         if (isShutdown.get()) return
         if (lifecycleOwner.lifecycle.currentState == Lifecycle.State.DESTROYED) return
-        val view = previewView ?: return
+        if (previewView == null) return
         val currentBind = _uiState.value.bindState
         if (currentBind is CameraBindState.Binding || currentBind is CameraBindState.Ready) return
 
@@ -160,9 +244,17 @@ class CameraPreviewController(
             if (_uiState.value.bindState !is CameraBindState.Binding) {
                 return@addListener
             }
+            val activeView = previewView
+            if (activeView == null) {
+                _uiState.update { it.copy(bindState = CameraBindState.Idle) }
+                return@addListener
+            }
             try {
                 val provider = future.get()
                 cameraProvider = provider
+                val targetRotation = currentDisplayRotation(activeView)
+                activeView.display?.displayId?.let { trackedDisplayId = it }
+                lastTargetRotation = targetRotation
 
                 val previewResolutionSelector = ResolutionSelector.Builder()
                     .setAspectRatioStrategy(AspectRatioStrategy.RATIO_4_3_FALLBACK_AUTO_STRATEGY)
@@ -170,8 +262,9 @@ class CameraPreviewController(
 
                 val preview = Preview.Builder()
                     .setResolutionSelector(previewResolutionSelector)
+                    .setTargetRotation(targetRotation)
                     .build()
-                    .also { it.surfaceProvider = view.surfaceProvider }
+                    .also { it.surfaceProvider = activeView.surfaceProvider }
 
                 val analysisResolutionSelector = ResolutionSelector.Builder()
                     .setAspectRatioStrategy(AspectRatioStrategy.RATIO_4_3_FALLBACK_AUTO_STRATEGY)
@@ -185,6 +278,7 @@ class CameraPreviewController(
 
                 val analysis = ImageAnalysis.Builder()
                     .setResolutionSelector(analysisResolutionSelector)
+                    .setTargetRotation(targetRotation)
                     .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
                     .setOutputImageFormat(ImageAnalysis.OUTPUT_IMAGE_FORMAT_RGBA_8888)
                     .build()
@@ -193,7 +287,6 @@ class CameraPreviewController(
                             processAnalysisFrame(imageProxy)
                         }
                     }
-                imageAnalysis = analysis
 
                 val captureResolutionSelector = ResolutionSelector.Builder()
                     .setAspectRatioStrategy(AspectRatioStrategy.RATIO_4_3_FALLBACK_AUTO_STRATEGY)
@@ -201,9 +294,9 @@ class CameraPreviewController(
 
                 val capture = ImageCapture.Builder()
                     .setResolutionSelector(captureResolutionSelector)
+                    .setTargetRotation(targetRotation)
                     .setCaptureMode(ImageCapture.CAPTURE_MODE_MINIMIZE_LATENCY)
                     .build()
-                imageCapture = capture
 
                 provider.unbindAll()
                 val camera = provider.bindToLifecycle(
@@ -213,9 +306,19 @@ class CameraPreviewController(
                     analysis,
                     capture,
                 )
+                previewUseCase = preview
+                attachedSurfacePreviewView = activeView
+                imageAnalysis = analysis
+                imageCapture = capture
+                registerDisplayListener()
                 attachCamera(camera, lifecycleOwner)
                 _uiState.update { it.copy(bindState = CameraBindState.Ready) }
             } catch (ex: Exception) {
+                unregisterDisplayListener()
+                previewUseCase = null
+                attachedSurfacePreviewView = null
+                imageAnalysis = null
+                imageCapture = null
                 Log.e(TAG, "Failed to bind CameraX use cases", ex)
                 _uiState.update {
                     it.copy(
@@ -281,7 +384,7 @@ class CameraPreviewController(
             detectedQuad = rotatedQuad,
             confidence = detection.confidence,
             quality = quality,
-            autoCaptureEnabled = autoEnabled,
+            autoCaptureEnabled = autoEnabled && detection.hasPageBoundary,
             nowMs = nowMs,
         )
 
@@ -441,32 +544,45 @@ class CameraPreviewController(
     }
 
     private fun attachCamera(camera: Camera, lifecycleOwner: LifecycleOwner) {
-        detachCameraObserver()
+        detachCameraObservers()
         boundCamera = camera
-        val hasFlash = camera.cameraInfo.hasFlashUnit()
+        val info = camera.cameraInfo
+        val hasFlash = info.hasFlashUnit()
         _uiState.update { state ->
             state.copy(
                 hasFlashUnit = hasFlash,
-                isTorchEnabled = if (hasFlash) state.isTorchEnabled else false,
+                isTorchEnabled = hasFlash && info.torchState.value == TorchState.ON,
             )
         }
-
-        val observer = Observer<CameraState> { state ->
-            if (state.type == CameraState.Type.OPEN && _uiState.value.hasFlashUnit) {
-                camera.cameraControl.enableTorch(_uiState.value.isTorchEnabled)
-            }
+        if (!hasFlash) {
+            restoreTorchOnOpen = false
+            return
         }
-        camera.cameraInfo.cameraState.observe(lifecycleOwner, observer)
-        cameraStateObserver = observer
-        observedLifecycleOwner = lifecycleOwner
+
+        // A request can fail or CameraX can switch the torch off independently.
+        val torchObserver = Observer<Int> { state ->
+            _uiState.update { it.copy(isTorchEnabled = state == TorchState.ON) }
+        }
+        torchStateObserver = torchObserver
+        info.torchState.observe(lifecycleOwner, torchObserver)
+
+        if (restoreTorchOnOpen) {
+            val observer = Observer<CameraState> { state ->
+                if (state.type == CameraState.Type.OPEN && restoreTorchOnOpen) {
+                    restoreTorchOnOpen = false
+                    camera.cameraControl.enableTorch(true)
+                }
+            }
+            cameraStateObserver = observer
+            info.cameraState.observe(lifecycleOwner, observer)
+        }
     }
 
     fun toggleTorch() {
         val camera = boundCamera ?: return
         if (!_uiState.value.hasFlashUnit) return
-        val next = !_uiState.value.isTorchEnabled
-        _uiState.update { it.copy(isTorchEnabled = next) }
-        camera.cameraControl.enableTorch(next)
+        restoreTorchOnOpen = false
+        camera.cameraControl.enableTorch(!_uiState.value.isTorchEnabled)
     }
 
     fun tapToFocus(tapOffset: Offset) {
@@ -480,16 +596,23 @@ class CameraPreviewController(
     }
 
     fun unbind() {
-        detachCameraObserver()
+        unregisterDisplayListener()
+        if (boundCamera != null) restoreTorchOnOpen = _uiState.value.isTorchEnabled
+        detachCameraObservers()
         runCatching { imageAnalysis?.clearAnalyzer() }
+        runCatching { previewUseCase?.surfaceProvider = null }
         runCatching { cameraProvider?.unbindAll() }
         boundCamera = null
+        previewUseCase = null
+        attachedSurfacePreviewView = null
         imageAnalysis = null
         imageCapture = null
         if (!isShutdown.get()) {
             _uiState.update {
                 it.copy(
                     bindState = CameraBindState.Idle,
+                    hasFlashUnit = false,
+                    isTorchEnabled = false,
                     overlayQuad = null,
                     isQuadLocked = false,
                     autoCaptureProgress = 0f,
@@ -497,6 +620,19 @@ class CameraPreviewController(
             }
         }
     }
+
+    @androidx.annotation.VisibleForTesting
+    internal fun previewViewForTest(): PreviewView? = previewView
+
+    @androidx.annotation.VisibleForTesting
+    internal fun targetRotationForTest(): Int = lastTargetRotation
+
+    @androidx.annotation.VisibleForTesting
+    internal fun hasDisplayListenerForTest(): Boolean = displayListenerRegistered
+
+    @androidx.annotation.VisibleForTesting
+    internal fun isPreviewSurfaceAttachedForTest(): Boolean =
+        previewUseCase != null && attachedSurfacePreviewView != null && attachedSurfacePreviewView === previewView
 
     fun shutdown() {
         if (!isShutdown.compareAndSet(false, true)) return
@@ -508,14 +644,12 @@ class CameraPreviewController(
         scope.cancel()
     }
 
-    private fun detachCameraObserver() {
-        val existingObserver = cameraStateObserver
-        val existingOwner = observedLifecycleOwner
-        if (existingObserver != null && existingOwner != null) {
-            boundCamera?.cameraInfo?.cameraState?.removeObserver(existingObserver)
-        }
+    private fun detachCameraObservers() {
+        val info = boundCamera?.cameraInfo
+        cameraStateObserver?.let { info?.cameraState?.removeObserver(it) }
+        torchStateObserver?.let { info?.torchState?.removeObserver(it) }
         cameraStateObserver = null
-        observedLifecycleOwner = null
+        torchStateObserver = null
     }
 
     private companion object {

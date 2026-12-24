@@ -16,6 +16,17 @@
 
 .wmain {
   flex: 1;
+  display: flex;
+  flex-direction: column;
+}
+
+.wmain.flush {
+  min-height: 0;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  padding: 0;
 }
 
 .wp {
@@ -102,8 +113,9 @@
   order: 5;
   width: 100%;
   display: flex;
+  flex-wrap: wrap;
   gap: 2px;
-  overflow-x: auto;
+  overflow-x: visible;
   padding-bottom: 6px;
 }
 
@@ -307,6 +319,175 @@
 
 .tc:active {
   transform: translateY(0) scale(0.99);
+}
+
+/* Web-only tool activation & two-stage navigation loading feedback */
+.tc.tc-pending {
+  transform: scale(0.98);
+  transition: transform 120ms cubic-bezier(0.2, 0, 0, 1), border-color 120ms, background-color 120ms, box-shadow 120ms;
+  border-color: color-mix(in srgb, var(--accent) 45%, var(--border));
+  background: color-mix(in srgb, var(--accent-soft) 50%, var(--surface));
+  cursor: progress;
+}
+
+:root[data-theme="dark"] .tc.tc-pending {
+  border-color: color-mix(in srgb, var(--accent) 52%, rgba(255, 255, 255, 0.14));
+  background: color-mix(in srgb, var(--accent-soft) 65%, var(--surface));
+}
+
+.tc-copy-stack {
+  display: grid;
+}
+
+.tc-copy-stack > span {
+  grid-area: 1 / 1;
+  min-width: 0;
+}
+
+.tc-copy-hidden {
+  visibility: hidden;
+}
+
+.tc-copy-opening {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+}
+
+.tc-copy-opening small {
+  color: var(--accent);
+  font-weight: 500;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.tc-spinner {
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  border: 2.5px solid color-mix(in srgb, var(--accent) 24%, transparent);
+  border-top-color: var(--accent);
+  animation: web-nav-spin 0.7s linear infinite;
+  flex: none;
+}
+
+.chip.chip-pending {
+  transform: scale(0.98);
+  border-color: color-mix(in srgb, var(--accent) 45%, var(--border));
+  background: color-mix(in srgb, var(--accent-soft) 45%, var(--surface));
+  transition: transform 120ms cubic-bezier(0.2, 0, 0, 1), border-color 120ms, background-color 120ms;
+  cursor: progress;
+}
+
+.chip-spinner {
+  width: 16px;
+  height: 16px;
+  border-width: 2px;
+}
+
+@keyframes web-nav-spin {
+  to { transform: rotate(360deg); }
+}
+
+.web-nav-sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
+}
+
+.web.is-web-nav-loading .wf {
+  margin-top: 0;
+}
+
+.web-ws-loader {
+  position: relative;
+  flex: 1 1 auto;
+  width: 100%;
+  min-height: 260px;
+  background: var(--bg);
+}
+
+/* Mathematically center the artwork itself (not artwork + text) in .wmain. */
+.web-ws-loader-anchor {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 72px;
+  height: 72px;
+  transform: translate(-50%, -50%);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.web-ws-loader-label {
+  position: absolute;
+  top: calc(50% + 48px);
+  left: 50%;
+  transform: translateX(-50%);
+  width: min(360px, calc(100% - 32px));
+  margin: 0;
+  text-align: center;
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--text);
+  letter-spacing: -0.015em;
+  line-height: 1.35;
+}
+
+.web-ws-loader-error {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  width: min(400px, calc(100% - 32px));
+  padding: 24px 20px;
+  border-radius: var(--radius-lg);
+  border: 1px solid var(--border);
+  background: var(--surface);
+  text-align: center;
+  box-shadow: var(--shadow-sm);
+}
+
+.web-ws-loader-error b {
+  display: block;
+  font-size: 16px;
+  color: var(--text);
+}
+
+.web-ws-loader-error p {
+  margin: 8px 0 18px;
+  font-size: 13.5px;
+  color: var(--text-muted);
+  line-height: 1.45;
+}
+
+.web-ws-loader-actions {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tc.tc-pending,
+  .chip.chip-pending {
+    transform: none;
+    transition: none;
+  }
+  .tc-spinner {
+    animation: none;
+    border-color: var(--accent);
+    border-top-color: color-mix(in srgb, var(--accent) 30%, transparent);
+  }
 }
 
 .tc.active {
@@ -749,4 +930,119 @@ html[data-shell="web"] ::-webkit-scrollbar-thumb:hover {
 html[data-theme="dark"] .web .theme-moon,
 html:not([data-theme="dark"]) .web .theme-sun {
   display: none;
+}
+
+.web .tool-guide {
+  max-width: 68ch;
+  margin: 32px 0;
+  line-height: 1.6;
+  user-select: text;
+}
+
+.tool-guide ol {
+  padding-inline-start: 24px;
+}
+
+.tool-guide li + li {
+  margin-top: 6px;
+}
+
+.web .faq a,
+.tool-guide a {
+  color: var(--accent);
+  text-decoration: underline;
+}
+
+.web .guide-page {
+  max-width: 74ch;
+  padding: 20px 0 48px;
+  line-height: 1.65;
+  user-select: text;
+}
+
+.web .guide-cta-row {
+  margin: 18px 0 12px;
+}
+
+.web .guide-cta-row .cta {
+  text-decoration: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.web .guide-note {
+  margin: 12px 0 24px;
+  padding: 12px 16px;
+  border-radius: var(--radius-md);
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  font-size: 0.92rem;
+  color: var(--text-muted);
+}
+
+.web .guide-section {
+  margin-top: 28px;
+}
+
+.web .guide-section h2 {
+  font-size: 1.25rem;
+  margin-bottom: 10px;
+}
+
+.web .guide-section ol,
+.web .guide-section ul {
+  padding-inline-start: 24px;
+  margin: 10px 0;
+}
+
+.web .guide-section li + li {
+  margin-top: 6px;
+}
+
+.web .guide-table-wrap {
+  overflow-x: auto;
+  margin: 14px 0;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+}
+
+.web .guide-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.92rem;
+  text-align: left;
+}
+
+.web .guide-table caption {
+  padding: 10px 14px;
+  text-align: left;
+  font-weight: 600;
+  color: var(--text-muted);
+  background: var(--surface-2);
+  border-bottom: 1px solid var(--border);
+}
+
+.web .guide-table th,
+.web .guide-table td {
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--border);
+  vertical-align: top;
+}
+
+.web .guide-table tr:last-child td {
+  border-bottom: none;
+}
+
+.web .guide-faq {
+  margin-top: 32px;
+}
+
+.web .guide-related {
+  margin-top: 32px;
+}
+
+.web .wfl {
+  flex-wrap: wrap;
+  gap: 8px 16px;
 }

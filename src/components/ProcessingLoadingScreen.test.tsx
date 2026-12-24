@@ -196,4 +196,30 @@ describe('ProcessingLoadingScreen Unit & UI Regression Tests', () => {
       label: undefined,
     });
   });
+
+  it('enforces full-screen loader with no compact bottom processing pill in shared architecture', async () => {
+    const { readFileSync } = await import('node:fs');
+    const { resolve } = await import('node:path');
+
+    const html = renderToString(<ProcessingLoadingScreen message="Preparing PDF…" />);
+    expect(html).toContain('processing-full-loading-screen');
+    expect(html).not.toContain('processing-compact');
+
+    const stageSrc = readFileSync(resolve('src/hooks/useLoadingStage.ts'), 'utf8');
+    expect(stageSrc).not.toContain("'inline'");
+    expect(stageSrc).toContain("setStage('full')");
+
+    const cssSrc = readFileSync(resolve('src/components/processing.css'), 'utf8');
+    expect(cssSrc).not.toContain('.processing-compact');
+
+    const appShellSrc = readFileSync(resolve('src/components/AppShell.tsx'), 'utf8');
+    expect(appShellSrc).not.toContain('compact=');
+
+    const webShellSrc = readFileSync(resolve('src/components/WebShell.tsx'), 'utf8');
+    expect(webShellSrc).not.toContain('compact=');
+
+    const viewerSrc = readFileSync(resolve('src/viewer/ViewerPage.tsx'), 'utf8');
+    expect(viewerSrc).toContain('<ProcessingLoadingScreen');
+    expect(viewerSrc).not.toContain('<PaperOrbit');
+  });
 });

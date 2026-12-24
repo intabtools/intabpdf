@@ -78,7 +78,7 @@ test.describe('Phase 2 Button Consistency and Mobile Ergonomics', () => {
     const fileInput = page.locator('input[type="file"]').first();
     await fileInput.setInputFiles(samplePdf);
 
-    const reverseBtn = page.getByRole('button', { name: /Reverse/i });
+    const reverseBtn = page.getByRole('button', { name: 'Reverse all pages', exact: true });
     await expect(reverseBtn).toBeVisible({ timeout: 10000 });
 
     const box = await reverseBtn.boundingBox();

@@ -249,6 +249,7 @@ class PdfViewerSelectionInstrumentationTest {
         assertFalse("$label must NOT contain 'InTabPDF', got: $text", text.contains("InTabPDF"))
         assertFalse("$label must NOT contain header 'InTab', got: $text", text.contains("InTab"))
         assertFalse("$label must NOT contain header 'PDF', got: $text", text.contains("PDF"))
+        assertFalse("$label must exclude the Viewer filename, got: $text", text.contains("viewer-selection-"))
         assertFalse("$label must NOT contain 'Search tools' UI text, got: $text", text.contains("Search tools"))
     }
 
@@ -256,7 +257,7 @@ class PdfViewerSelectionInstrumentationTest {
         // External launches reject our own FileProvider. Publish only the finished PDF.
         val resolver = context.contentResolver
         val values = ContentValues().apply {
-            put(MediaStore.Downloads.DISPLAY_NAME, "viewer-selection-${UUID.randomUUID()}.pdf")
+            put(MediaStore.Downloads.DISPLAY_NAME, "viewer-selection-InTabPDF-${UUID.randomUUID()}.pdf")
             put(MediaStore.Downloads.MIME_TYPE, "application/pdf")
             put(MediaStore.Downloads.IS_PENDING, 1)
         }
@@ -327,12 +328,12 @@ class PdfViewerSelectionInstrumentationTest {
     }
 
     @Test
-    fun nativeAndroidSelectAllAndCopyExcludesInTabPdfLogoAndChromeAndPreservesUnicode() {
+    fun nativeAndroidSelectAllAndCopyExcludesViewerFilenameAndChromeAndPreservesUnicode() {
         val context = ApplicationProvider.getApplicationContext<Context>()
         launchPdfAndWaitForTextLayer(context) { webView ->
-            // Confirm header logo exists in the viewer DOM
-            val headerLogo = evalJsSync(webView, "document.querySelector('.hdr .hb')?.textContent || ''")
-            assertTrue("Expected header brand to exist in viewer DOM, got '$headerLogo'", headerLogo.contains("InTab"))
+            // The dedicated Viewer replaces the global header. Keep the brand sentinel in real toolbar text.
+            val filename = evalJsSync(webView, "document.querySelector('.vtb .vtb-doc-name')?.textContent || ''")
+            assertTrue("Expected the test PDF name in the Viewer toolbar, got '$filename'", filename.contains("viewer-selection-InTabPDF-"))
 
             // Locate the first word in page 1 textLayer
             val coordsJson = evalJsSync(
@@ -379,7 +380,7 @@ class PdfViewerSelectionInstrumentationTest {
             val searchIdx = afterSelectAll.indexOf("SearchTarget")
             assertTrue("Expected correct reading order in Select All: alpha=$alphaIdx, cafe=$cafeIdx, search=$searchIdx", alphaIdx in 0 until cafeIdx && cafeIdx < searchIdx)
 
-            // Confirm selection bounds and endpoints stay strictly inside .vwr .textLayer below header branding
+            // Confirm selection bounds and endpoints stay strictly inside .vwr .textLayer below the Viewer toolbar
             val boundsCheck = evalJsSync(
                 webView,
                 """
@@ -387,7 +388,7 @@ class PdfViewerSelectionInstrumentationTest {
                   var sel = window.getSelection();
                   if (!sel || sel.rangeCount === 0) return 'none';
                   var r = sel.getRangeAt(0);
-                  var hdrRect = document.querySelector('.hdr')?.getBoundingClientRect();
+                  var hdrRect = document.querySelector('.vtb')?.getBoundingClientRect();
                   var selRect = r.getBoundingClientRect();
                   var anchorEl = sel.anchorNode ? (sel.anchorNode.nodeType === 1 ? sel.anchorNode : sel.anchorNode.parentElement) : null;
                   var focusEl = sel.focusNode ? (sel.focusNode.nodeType === 1 ? sel.focusNode : sel.focusNode.parentElement) : null;
@@ -397,12 +398,12 @@ class PdfViewerSelectionInstrumentationTest {
                   var fOk = !!(focusEl && focusEl.closest('.pg-item[data-page="1"] .textLayer'));
                   var sOk = !!(startEl && startEl.closest('.pg-item[data-page="1"] .textLayer') && startEl.tagName !== 'BR' && !startEl.closest('.endOfContent'));
                   var eOk = !!(endEl && endEl.closest('.pg-item[data-page="1"] .textLayer') && endEl.tagName !== 'BR' && !endEl.closest('.endOfContent'));
-                  var belowHdr = !hdrRect || selRect.top >= hdrRect.bottom - 1;
+                  var belowHdr = !!hdrRect && selRect.top >= hdrRect.bottom - 1;
                   return aOk + ':' + fOk + ':' + sOk + ':' + eOk + ':' + belowHdr;
                 })()
                 """.trimIndent()
             )
-            assertTrue("Selection must stay strictly inside page 1 .textLayer below header, got $boundsCheck", boundsCheck == "true:true:true:true:true")
+            assertTrue("Selection must stay strictly inside page 1 .textLayer below Viewer toolbar, got $boundsCheck", boundsCheck == "true:true:true:true:true")
 
             // Verify CSS suppresses left-edge <br>::selection artifacts
             val brSelectionBg = evalJsSync(

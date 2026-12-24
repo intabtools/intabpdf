@@ -252,16 +252,16 @@ export default function ViewerSelectionMenu({
 
   const handleCopy = async () => {
     if (!allowCopying) {
-      showToast('Copying text is restricted by this PDF\'s permissions');
+      showToast('Copying text is restricted by this PDF\'s permissions', undefined, 'warning');
       return;
     }
     const copied = await copyTextToClipboard(selectionState.text);
-    showToast(copied ? 'Copied to clipboard' : 'Failed to copy');
+    showToast(copied ? 'Copied to clipboard' : 'Failed to copy', undefined, copied ? 'success' : 'error');
   };
 
   const handleSelectAll = () => {
     if (!allowCopying) {
-      showToast('Copying text is restricted by this PDF\'s permissions');
+      showToast('Copying text is restricted by this PDF\'s permissions', undefined, 'warning');
       return;
     }
     if (onSelectAllPage) {
@@ -277,18 +277,18 @@ export default function ViewerSelectionMenu({
 
   const handleShare = async () => {
     if (!allowCopying) {
-      showToast('Sharing selected text is restricted by this PDF\'s permissions');
+      showToast('Sharing selected text is restricted by this PDF\'s permissions', undefined, 'warning');
       return;
     }
     const outcome = await shareSelectedText(selectionState.text);
     if (outcome.status !== 'shared') {
-      showToast(outcome.message);
+      showToast(outcome.message, undefined, outcome.ok ? 'info' : 'error');
     }
   };
 
   const handleSearchWeb = () => {
     if (!allowCopying) {
-      showToast('Searching selected text is restricted by this PDF\'s permissions');
+      showToast('Searching selected text is restricted by this PDF\'s permissions', undefined, 'warning');
       return;
     }
     const query = encodeURIComponent(selectionState.text.trim().slice(0, 200));

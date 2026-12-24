@@ -12,6 +12,7 @@ import ViewerFullscreenControls from './ViewerFullscreenControls';
 import ViewerPageNavigation from './ViewerPageNavigation';
 import * as platformModule from '../platform';
 import type { PdfDocument } from './renderPage';
+import { rotatePageSize } from './types';
 
 // Mock renderPage functions for unit tests
 vi.mock('./renderPage', () => {
@@ -153,8 +154,6 @@ describe('Stage 2 — PDF Viewer Overhaul & Fullscreen Controls', () => {
           onToggleFullscreen={() => {}}
           autoHideControls={false}
           onToggleAutoHide={() => {}}
-          isDistractionFree={false}
-          onToggleDistractionFree={() => {}}
         />
       );
 
@@ -198,8 +197,6 @@ describe('Stage 2 — PDF Viewer Overhaul & Fullscreen Controls', () => {
           onToggleFullscreen={() => {}}
           autoHideControls={false}
           onToggleAutoHide={() => {}}
-          isDistractionFree={false}
-          onToggleDistractionFree={() => {}}
         />
       );
 
@@ -208,6 +205,14 @@ describe('Stage 2 — PDF Viewer Overhaul & Fullscreen Controls', () => {
       expect(activeToolbarHtml).toContain('class="vtb"');
       expect(activeToolbarHtml).toContain('Open another PDF');
       expect(activeToolbarHtml).toContain('Close PDF');
+    });
+
+    it('swaps page dimensions symmetrically across 0, 90, 180, and 270 degree non-destructive view rotations', () => {
+      const portrait = { width: 595, height: 842 };
+      expect(rotatePageSize(portrait, 0)).toEqual({ width: 595, height: 842 });
+      expect(rotatePageSize(portrait, 90)).toEqual({ width: 842, height: 595 });
+      expect(rotatePageSize(portrait, 180)).toEqual({ width: 595, height: 842 });
+      expect(rotatePageSize(portrait, 270)).toEqual({ width: 842, height: 595 });
     });
 
     it('retains central DropZone file picker and AppHeader search on the empty desktop home screen', () => {
@@ -477,8 +482,6 @@ describe('Stage 2 — PDF Viewer Overhaul & Fullscreen Controls', () => {
           onToggleFullscreen={() => {}}
           autoHideControls={false}
           onToggleAutoHide={() => {}}
-          isDistractionFree={false}
-          onToggleDistractionFree={() => {}}
           onSharePdf={() => {}}
         />
       );
@@ -519,9 +522,10 @@ describe('Stage 2 — PDF Viewer Overhaul & Fullscreen Controls', () => {
       expect(fullscreenControlsHtml).not.toContain('Share PDF');
       expect(fullscreenControlsHtml).toContain('Exit full screen (Esc or F)');
       expect(fullscreenControlsHtml).toContain('Find text in document (Ctrl+F)');
-      expect(fullscreenControlsHtml).toContain('Toggle thumbnails');
-      expect(fullscreenControlsHtml).toContain('500 / 500');
-      expect(fullscreenControlsHtml).toContain('Fit (85%)');
+      expect(fullscreenControlsHtml).toContain('Toggle pages');
+      const labels = fullscreenControlsHtml.replace(/<[^>]+>/g, '');
+      expect(labels).toContain('500 / 500');
+      expect(labels).toContain('Fit (85%)');
     });
 
     it('hides toolbar Share PDF button on Electron Desktop while preserving it on Android and Web', () => {
@@ -560,8 +564,6 @@ describe('Stage 2 — PDF Viewer Overhaul & Fullscreen Controls', () => {
             onToggleFullscreen={() => {}}
             autoHideControls={false}
             onToggleAutoHide={() => {}}
-            isDistractionFree={false}
-            onToggleDistractionFree={() => {}}
             onSharePdf={() => {}}
           />
         );

@@ -1,58 +1,100 @@
 /* Toast notification matching InTabPDF token styling */
 .intab-toast {
   position: fixed;
-  bottom: 24px;
+  bottom: calc(24px + env(safe-area-inset-bottom, 0px));
   left: 50%;
   transform: translateX(-50%);
   z-index: 9999;
   display: inline-flex;
   align-items: center;
-  gap: 8px;
-  padding: 8px 18px;
-  max-width: calc(100vw - 32px);
+  justify-content: center;
+  padding: 9px 16px;
+  max-width: min(440px, calc(100vw - 32px - env(safe-area-inset-left, 0px) - env(safe-area-inset-right, 0px)));
   box-sizing: border-box;
-  border-radius: var(--radius-pill);
+  border-radius: var(--radius-md);
   background-color: var(--surface);
   border: 1px solid var(--border);
   color: var(--text);
-  font-family: var(--font-sans);
+  font-family: var(--font);
   font-size: 13.5px;
   font-weight: 500;
-  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.22);
-  animation: toast-in 0.2s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  line-height: 1.4;
+  box-shadow: var(--shadow-md);
+  animation: toast-in 0.16s ease-out forwards;
   pointer-events: none;
 }
 
-.intab-toast-dot {
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  background-color: var(--accent);
-  flex-shrink: 0;
+.intab-toast-msg {
+  letter-spacing: -0.005em;
+  min-width: 0;
+  text-align: center;
+  overflow-wrap: break-word;
 }
 
-.intab-toast-msg {
-  letter-spacing: -0.01em;
-  min-width: 0;
-  line-height: 1.35;
-  text-align: center;
-  word-break: break-word;
+/* Restrained semantic tones using existing theme tokens (opaque surface base prevents bleed-through) */
+:root .intab-toast--info,
+:root[data-theme="dark"] .intab-toast--info {
+  background: linear-gradient(var(--accent-soft), var(--accent-soft)), var(--surface);
+  border-color: var(--accent);
+  color: var(--accent);
+  box-shadow: var(--shadow-md);
+}
+
+:root .intab-toast--success,
+:root[data-theme="dark"] .intab-toast--success {
+  background: linear-gradient(var(--success-soft), var(--success-soft)), var(--surface);
+  border-color: var(--success);
+  color: var(--success);
+  box-shadow: var(--shadow-md);
+}
+
+:root .intab-toast--warning,
+:root[data-theme="dark"] .intab-toast--warning {
+  background: linear-gradient(var(--warning-soft), var(--warning-soft)), var(--surface);
+  border-color: var(--warning);
+  color: var(--warning);
+  box-shadow: var(--shadow-md);
+}
+
+:root .intab-toast--error,
+:root[data-theme="dark"] .intab-toast--error {
+  background: linear-gradient(var(--danger-soft), var(--danger-soft)), var(--surface);
+  border-color: var(--danger);
+  color: var(--danger);
+  box-shadow: var(--shadow-md);
 }
 
 @keyframes toast-in {
   from {
     opacity: 0;
-    transform: translate(-50%, 12px) scale(0.96);
+    transform: translate(-50%, 8px);
   }
   to {
     opacity: 1;
-    transform: translate(-50%, 0) scale(1);
+    transform: translate(-50%, 0);
   }
 }
 
-/* Position higher on mobile if bottom nav is present */
+/* Context-aware bottom offsets above persistent navigation and Editor bars */
 @media (max-width: 519px) {
   .intab-toast {
-    bottom: 74px;
+    bottom: calc(76px + env(safe-area-inset-bottom, 0px));
+    width: max-content;
+  }
+}
+
+@media (max-width: 959px) {
+  html:not([data-platform="electron"]):has(.ed-bottom-bar):not(:has(.ed-crop-bar)) .intab-toast {
+    bottom: calc(68px + env(safe-area-inset-bottom, 0px));
+  }
+}
+
+html:has(.ed-crop-bar) .intab-toast {
+  bottom: calc(78px + env(safe-area-inset-bottom, 0px));
+}
+
+@media (max-width: 959px) {
+  html:has(.ed-crop-bar) .intab-toast {
+    bottom: calc(134px + env(safe-area-inset-bottom, 0px));
   }
 }

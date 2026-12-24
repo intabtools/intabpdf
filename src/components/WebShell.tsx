@@ -2,9 +2,11 @@
 import { useContext, useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { Moon, Search, Sun } from 'lucide-react';
-import { Link, useLocation } from 'react-router-dom';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
 import CommandPalette from './CommandPalette';
 import Logo from './Logo';
+import { WebWorkspaceLoader } from './WebToolNavigation';
+import { useWebToolNavigation } from './webToolNavigationDef';
 import { useWebHeader } from '../hooks/useWebHeader';
 import { useShell } from '../hooks/useShell';
 import { useRouteScrollRestoration } from '../hooks/useRouteScrollRestoration';
@@ -28,11 +30,15 @@ export default function WebShell({
   showAppLayout = true,
 }: WebShellProps): ReactNode {
   const location = useLocation();
-  const { setShowAppLayout } = useShell();
+  const navigate = useNavigate();
+  const webNav = useWebToolNavigation();
+  const isWebWorkspaceLoading =
+    webNav.enabled && (webNav.pending?.stage === 'workspace' || webNav.error !== null);
+  const { setShowAppLayout, activeWorkspace = 'none', isDark: ctxDark, toggleTheme: ctxToggleTheme } = useShell();
   const webScrollRef = useRef<HTMLDivElement>(null);
   useRouteScrollRestoration(webScrollRef);
 
-  const [isDark, setIsDark] = useState<boolean>(() => {
+  const [localDark, setLocalDark] = useState<boolean>(() => {
     try {
       const saved = localStorage.getItem('intab.theme');
       if (saved) return saved === 'dark';
@@ -49,20 +55,24 @@ export default function WebShell({
   const [isPaletteOpen, setIsPaletteOpen] = useState(false);
 
   useEffect(() => {
-    document.documentElement.dataset.theme = isDark ? 'dark' : 'light';
+    if (ctxDark !== undefined) return;
+    document.documentElement.dataset.theme = localDark ? 'dark' : 'light';
     try {
-      localStorage.setItem('intab.theme', isDark ? 'dark' : 'light');
+      localStorage.setItem('intab.theme', localDark ? 'dark' : 'light');
     } catch {
       // Ignore
     }
-  }, [isDark]);
+  }, [ctxDark, localDark]);
 
   const viewer = useContext(ViewerContext);
   const processing = useContext(ProcessingContext);
   const isViewerLoading = viewer?.isLoading ?? false;
   const isProcessingActive = processing?.isProcessing ?? false;
-  const isFullScreenOverlay = isViewerLoading || isProcessingActive;
-  useWebHeader(webScrollRef, showAppLayout && !isFullScreenOverlay, location.key);
+  const feedback = processing?.feedback ?? 'full';
+  const isFullScreenOverlay = isViewerLoading || (isProcessingActive && feedback === 'full');
+  const isDedicatedWorkspace = activeWorkspace !== 'none';
+  const showWebChrome = showAppLayout && !isFullScreenOverlay && !isDedicatedWorkspace;
+  useWebHeader(webScrollRef, showWebChrome, location.key);
 
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
@@ -93,13 +103,13 @@ export default function WebShell({
 
   return (
     <div
-      className={`app web ${!showAppLayout || isFullScreenOverlay ? 'full-bleed' : ''} ${
-        isViewerLoading ? 'is-loading-pdf' : ''
-      } ${isProcessingActive ? 'is-loading-processing' : ''}`}
-      style={!showAppLayout ? { height: '100%', overflow: 'hidden' } : undefined}
+      className={`app web ${!showAppLayout || isFullScreenOverlay || isDedicatedWorkspace ? 'full-bleed' : ''} ${
+        isDedicatedWorkspace ? 'is-workspace' : ''
+      } ${isWebWorkspaceLoading ? 'is-web-nav-loading' : ''} ${isViewerLoading ? 'is-loading-pdf' : ''} ${isProcessingActive ? 'is-loading-processing' : ''}`}
+      style={!showAppLayout || isDedicatedWorkspace ? { height: '100%', overflow: 'hidden' } : undefined}
     >
       {isViewerLoading && <PdfLoadingScreen message="Opening PDF…" />}
-      {!isViewerLoading && isProcessingActive && (
+      {!isViewerLoading && isProcessingActive && feedback !== 'pending' && (
         <ProcessingLoadingScreen
           message={processing?.message || 'Processing PDF…'}
           description={processing?.description}
@@ -112,11 +122,25 @@ export default function WebShell({
         ref={webScrollRef}
         className="wscroll"
         id="m"
-        style={isFullScreenOverlay ? { display: 'none' } : undefined}
+        style={
+          isFullScreenOverlay
+            ? { display: 'none' }
+            : isDedicatedWorkspace
+              ? { display: 'flex', flexDirection: 'column', height: '100%', overflow: 'hidden' }
+              : undefined
+        }
+        inert={isProcessingActive || undefined}
         aria-hidden={isFullScreenOverlay ? true : undefined}
       >
-        {showAppLayout && !isFullScreenOverlay && (
-          <header className="wh">
+        {showWebChrome && (
+          <header
+            className="wh"
+            onClick={(e) => {
+              if (webNav.enabled && (webNav.pending || webNav.error) && (e.target as Element | null)?.closest('a')) {
+                webNav.cancelNavigation();
+              }
+            }}
+          >
           <div className="whi">
             <Link to="/" className="wlogo" aria-label="InTab PDF home">
               <Logo size={30} />
@@ -132,6 +156,11 @@ export default function WebShell({
               >
                 Tools
               </Link>
+              {import.meta.env.DEV && (
+                <Link to="/viewer" aria-current={location.pathname === '/viewer' ? 'page' : undefined}>
+                  Viewer
+                </Link>
+              )}
               <Link
                 to="/about"
                 className={isAboutActive ? 'on' : ''}
@@ -193,7 +222,7 @@ export default function WebShell({
             <button
               type="button"
               className="ib"
-              onClick={() => setIsDark((prev) => !prev)}
+              onClick={() => (ctxToggleTheme ? ctxToggleTheme() : setLocalDark((prev) => !prev))}
               aria-label="Toggle light/dark theme"
             >
               <Sun className="theme-sun" size={22} strokeWidth={1.8} />
@@ -203,21 +232,42 @@ export default function WebShell({
         </header>
       )}
 
-      <main className="wmain">{children}</main>
+      <main className={`wmain ${isDedicatedWorkspace ? 'flush' : ''}`}>
+        {isWebWorkspaceLoading ? (
+          <WebWorkspaceLoader
+            label={webNav.error?.label ?? webNav.pending?.label ?? 'tool'}
+            error={webNav.error?.message ?? null}
+            onRetry={webNav.retryNavigation}
+            onDismiss={() => {
+              webNav.clearError();
+              if (location.pathname !== '/') navigate('/');
+            }}
+          />
+        ) : (
+          children
+        )}
+      </main>
 
-      {showAppLayout && !isFullScreenOverlay && (
+      {showWebChrome && (
         <footer className="wf">
           <div className="wp wfi">
             <div className="wfa">
               <Logo size={30} />
               <div>
                 <b>InTab PDF</b>
-                <small>Privacy-first PDF tools, made by students for everyone.</small>
+                <small>Privacy-first PDF tools published by InTab Tools.</small>
               </div>
             </div>
 
             <div className="wfl">
               <Link to="/">Tools</Link>
+              <Link to="/compress-pdf-to-50kb">50 KB guide</Link>
+              <Link to="/compress-pdf-to-100kb">100 KB guide</Link>
+              <Link to="/compress-pdf-to-200kb">200 KB guide</Link>
+              <Link to="/guides/compress-pdf-for-indian-forms">India forms</Link>
+              <Link to="/hi/compress-pdf">Hindi / Hinglish</Link>
+              <Link to="/alternatives">Alternatives</Link>
+              <Link to="/download">Downloads</Link>
               <Link to="/about">About</Link>
               <a
                 href="https://github.com/intabtools/intabpdf"

@@ -85,7 +85,7 @@ export default function MergeTool({
       >
         <Layers size={16} style={{ flexShrink: 0 }} />
         <span style={{ minWidth: 0, textAlign: 'center', lineHeight: 1.3 }}>
-          {isProcessing ? 'Merging...' : `Merge ${stagedFiles.length} files`}
+          {isProcessing ? 'Merging...' : `Merge ${stagedFiles.length} file${stagedFiles.length === 1 ? '' : 's'}`}
         </span>
       </button>
     </div>

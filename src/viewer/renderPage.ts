@@ -108,11 +108,25 @@ export async function readDocumentAllowCopying(doc: PdfDocument): Promise<boolea
 export const MAX_CANVAS_DIMENSION = 4096;
 export const MAX_CANVAS_PIXELS = 16777216; // 16 megapixels
 
+function getPageViewport(
+  page: pdfjsLib.PDFPageProxy,
+  scale: number,
+  viewRotation = 0,
+) {
+  const normalized = ((viewRotation % 360) + 360) % 360;
+  if (!normalized) {
+    return page.getViewport({ scale });
+  }
+  const rotation = ((((page.rotate ?? 0) + normalized) % 360) + 360) % 360;
+  return page.getViewport({ scale, rotation });
+}
+
 export function drawPageOnCanvas(
   doc: PdfDocument,
   pageNumber: number,
   canvas: HTMLCanvasElement,
   scale: number,
+  viewRotation = 0,
 ): { promise: Promise<void>; cancel: () => void } {
   let renderTask: pdfjsLib.RenderTask | null = null;
   let cancelled = false;
@@ -122,10 +136,10 @@ export function drawPageOnCanvas(
     if (cancelled) return;
 
     const devicePixelRatio = Math.min(window.devicePixelRatio || 1, 2);
-    const displayViewport = page.getViewport({ scale });
+    const displayViewport = getPageViewport(page, scale, viewRotation);
 
     let renderScale = scale * devicePixelRatio;
-    const testViewport = page.getViewport({ scale: renderScale });
+    const testViewport = getPageViewport(page, renderScale, viewRotation);
     const unconstrainedWidth = testViewport.width;
     const unconstrainedHeight = testViewport.height;
 
@@ -142,7 +156,7 @@ export function drawPageOnCanvas(
       renderScale *= Math.min(dimFactor, pixelFactor, 1);
     }
 
-    const renderViewport = page.getViewport({ scale: renderScale });
+    const renderViewport = getPageViewport(page, renderScale, viewRotation);
     const targetWidth = Math.max(1, Math.floor(renderViewport.width));
     const targetHeight = Math.max(1, Math.floor(renderViewport.height));
     const dispWidth = `${Math.floor(displayViewport.width)}px`;
@@ -156,63 +170,64 @@ export function drawPageOnCanvas(
     // Use offscreen staging canvas so rendering occurs in the background without wiping
     // the currently visible canvas bitmap before the new rasterization finishes.
     const stagingCanvas = document.createElement('canvas');
-    stagingCanvas.width = targetWidth;
-    stagingCanvas.height = targetHeight;
-
-    const stagingContext = stagingCanvas.getContext('2d');
-    if (!stagingContext) throw new Error('Canvas 2D context unavailable');
-
     try {
-      renderTask = page.render({
-        canvas: stagingCanvas,
-        canvasContext: stagingContext,
-        viewport: renderViewport,
-      });
-      await renderTask.promise;
-    } catch (renderError) {
-      if (cancelled) return;
-      if (
-        renderError instanceof Error &&
-        (renderError.name === 'RenderingCancelledException' ||
-          renderError.name === 'AbortException')
-      ) {
-        throw renderError;
+      stagingCanvas.width = targetWidth;
+      stagingCanvas.height = targetHeight;
+
+      const stagingContext = stagingCanvas.getContext('2d');
+      if (!stagingContext) throw new Error('Canvas 2D context unavailable');
+
+      try {
+        renderTask = page.render({
+          canvas: stagingCanvas,
+          canvasContext: stagingContext,
+          viewport: renderViewport,
+        });
+        await renderTask.promise;
+      } catch (renderError) {
+        if (cancelled) return;
+        if (
+          renderError instanceof Error &&
+          (renderError.name === 'RenderingCancelledException' ||
+            renderError.name === 'AbortException')
+        ) {
+          throw renderError;
+        }
+
+        // Memory limit recovery: if rendering at higher scale/DPR fails, fallback to 1x scale
+        console.warn(
+          `High-resolution render failed for page ${pageNumber}, retrying at 1x DPR:`,
+          renderError,
+        );
+        const fallbackViewport = getPageViewport(page, Math.min(scale, renderScale), viewRotation);
+        stagingCanvas.width = Math.max(1, Math.floor(fallbackViewport.width));
+        stagingCanvas.height = Math.max(1, Math.floor(fallbackViewport.height));
+        renderTask = page.render({
+          canvas: stagingCanvas,
+          canvasContext: stagingContext,
+          viewport: fallbackViewport,
+        });
+        await renderTask.promise;
       }
 
-      // Memory limit recovery: if rendering at higher scale/DPR fails, fallback to 1x scale
-      console.warn(
-        `High-resolution render failed for page ${pageNumber}, retrying at 1x DPR:`,
-        renderError,
-      );
-      const fallbackViewport = page.getViewport({ scale });
-      stagingCanvas.width = Math.max(1, Math.floor(fallbackViewport.width));
-      stagingCanvas.height = Math.max(1, Math.floor(fallbackViewport.height));
-      renderTask = page.render({
-        canvas: stagingCanvas,
-        canvasContext: stagingContext,
-        viewport: fallbackViewport,
-      });
-      await renderTask.promise;
+      if (cancelled) return;
+
+      // In a single synchronous turn, update destination canvas dimensions and blit the newly
+      // completed raster image. Because width assignment and drawImage occur in the same JS tick,
+      // the browser never paints a blank white frame.
+      canvas.width = stagingCanvas.width;
+      canvas.height = stagingCanvas.height;
+      canvas.style.width = dispWidth;
+      canvas.style.height = dispHeight;
+
+      const destContext = canvas.getContext('2d');
+      if (destContext && typeof destContext.drawImage === 'function') {
+        destContext.drawImage(stagingCanvas, 0, 0);
+      }
+    } finally {
+      stagingCanvas.width = 0;
+      stagingCanvas.height = 0;
     }
-
-    if (cancelled) return;
-
-    // In a single synchronous turn, update destination canvas dimensions and blit the newly
-    // completed raster image. Because width assignment and drawImage occur in the same JS tick,
-    // the browser never paints a blank white frame.
-    canvas.width = stagingCanvas.width;
-    canvas.height = stagingCanvas.height;
-    canvas.style.width = dispWidth;
-    canvas.style.height = dispHeight;
-
-    const destContext = canvas.getContext('2d');
-    if (destContext && typeof destContext.drawImage === 'function') {
-      destContext.drawImage(stagingCanvas, 0, 0);
-    }
-
-    // Immediately release staging canvas buffer memory
-    stagingCanvas.width = 0;
-    stagingCanvas.height = 0;
   })();
 
   return {
@@ -614,6 +629,7 @@ export function renderPageTextLayer(
   pageNumber: number,
   container: HTMLDivElement,
   scale: number,
+  viewRotation = 0,
 ): { promise: Promise<void>; cancel: () => void } {
   let cancelled = false;
   let completed = false;
@@ -627,7 +643,10 @@ export function renderPageTextLayer(
       const page = await doc.getPage(pageNumber);
       if (cancelled) return;
 
-      const viewport = page.getViewport({ scale });
+      const viewport = getPageViewport(page, scale, viewRotation);
+      const textContentSource = await page.getTextContent();
+      if (cancelled) return;
+
       container.innerHTML = '';
       container.style.width = `${Math.floor(viewport.width)}px`;
       container.style.height = `${Math.floor(viewport.height)}px`;
@@ -635,9 +654,6 @@ export function renderPageTextLayer(
       container.style.setProperty('--total-scale-factor', `${viewport.scale}`);
       container.style.setProperty('--scale-round-x', '1px');
       container.style.setProperty('--scale-round-y', '1px');
-
-      const textContentSource = await page.getTextContent();
-      if (cancelled) return;
 
       if (
         textContentSource &&
@@ -719,6 +735,7 @@ export function renderPageAnnotationLayer(
   container: HTMLDivElement,
   scale: number,
   linkService: PdfLinkService,
+  viewRotation = 0,
 ): { promise: Promise<void>; cancel: () => void } {
   let cancelled = false;
   let annotationLayerInstance: pdfjsLib.AnnotationLayer | null = null;
@@ -727,7 +744,10 @@ export function renderPageAnnotationLayer(
     const page = await doc.getPage(pageNumber);
     if (cancelled) return;
 
-    const viewport = page.getViewport({ scale });
+    const viewport = getPageViewport(page, scale, viewRotation);
+    const annotations = await page.getAnnotations({ intent: 'display' });
+    if (cancelled) return;
+
     container.innerHTML = '';
     container.style.width = `${Math.floor(viewport.width)}px`;
     container.style.height = `${Math.floor(viewport.height)}px`;
@@ -735,9 +755,6 @@ export function renderPageAnnotationLayer(
     container.style.setProperty('--total-scale-factor', `${viewport.scale}`);
     container.style.setProperty('--scale-round-x', '1px');
     container.style.setProperty('--scale-round-y', '1px');
-
-    const annotations = await page.getAnnotations({ intent: 'display' });
-    if (cancelled) return;
 
     if (!annotations || annotations.length === 0) {
       return;

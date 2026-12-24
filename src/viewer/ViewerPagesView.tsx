@@ -8,7 +8,7 @@ import VisiblePage from './VisiblePage';
 import { useViewerDragPan } from './useViewerDragPan';
 import type { PageSize, PdfDocument } from './renderPage';
 import type { PdfLinkService } from './pdfLinks';
-import type { SearchMatch } from './types';
+import type { SearchMatch, ViewRotation } from './types';
 
 const DEFAULT_PAGE_SIZE: PageSize = { width: 595, height: 842 };
 
@@ -35,6 +35,7 @@ interface ViewerPagesViewProps {
   selectedMatch?: SearchMatch | null;
   linkService?: PdfLinkService;
   allowCopying?: boolean;
+  viewRotation?: ViewRotation;
 }
 
 export default function ViewerPagesView({
@@ -60,6 +61,7 @@ export default function ViewerPagesView({
   selectedMatch,
   linkService,
   allowCopying = true,
+  viewRotation = 0,
 }: ViewerPagesViewProps): ReactNode {
   const { canPan, isPanning } = useViewerDragPan({
     scrollRootRef,
@@ -142,6 +144,7 @@ export default function ViewerPagesView({
                 selectedMatch={selectedMatch?.pageNumber === pageNumber ? selectedMatch : null}
                 linkService={linkService}
                 allowCopying={allowCopying}
+                viewRotation={viewRotation}
               />
             );
           })}

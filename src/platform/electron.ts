@@ -4,6 +4,11 @@ import type { OpenedFile, PdfExternalLinkResult } from './types';
 declare global {
     interface Window {
         intab?: {
+            platform?: string;
+            openDefaultAppsSettings?(): Promise<boolean>;
+            previewPrintPdf?(bytes: Uint8Array): Promise<boolean>;
+            setDocumentState?(state: { workspace: 'none' } | { workspace: 'viewer'; name: string } |
+                { workspace: 'editor'; name: string; dirty: boolean }): void;
             hasPendingPdf?(): boolean;
             clearPendingPdf?(): void;
             onOpenPdf(callback: (file: OpenedFile) => void): () => void;
@@ -16,6 +21,7 @@ declare global {
             onContextSelectAll?(callback: () => void): () => void;
         };
         NativeIntent?: {
+            setViewerFullscreen?(active: boolean): void;
             setSystemBarTheme?(dark: boolean, headerRgb: number, navigationRgb: number): void;
             hasPendingPdf?(): boolean;
             getPendingPdf?(): string;

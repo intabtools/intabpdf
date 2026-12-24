@@ -1,5 +1,6 @@
 import { useState, type ReactNode } from 'react';
 import { FileDown } from 'lucide-react';
+import SegmentedControl from '../../../components/SegmentedControl';
 import SelectField from '../../../components/SelectField';
 import type { ImageOnlyOptions } from './imageOnly';
 import NoticeBanner from '../../../components/NoticeBanner';
@@ -8,7 +9,26 @@ import { executeBatchCompression } from './batchCompress';
 import { imageTargetBytes, type ImageUnit } from './imageTargetSize';
 import TargetSizeSection from './TargetSizeSection';
 
-type Settings = { value: string; unit: ImageUnit; color: NonNullable<ImageOnlyOptions['color']>; extreme: boolean };
+type Method = 'target' | 'manual';
+type ManualDpi = 72 | 100 | 150 | 200 | 300;
+const DPI_OPTIONS: { value: ManualDpi; label: string }[] = [
+  { value: 72, label: '72' },
+  { value: 100, label: '100' },
+  { value: 150, label: '150' },
+  { value: 200, label: '200' },
+  { value: 300, label: '300' },
+];
+
+type Settings = {
+  method: Method;
+  value: string;
+  unit: ImageUnit;
+  color: NonNullable<ImageOnlyOptions['color']>;
+  extreme: boolean;
+  dpi: ManualDpi;
+  quality: number;
+};
+
 type Props = Pick<
   ToolComponentProps,
   'stagedFiles' | 'isProcessing' | 'extraState' | 'onExecute' | 'onExtraStateChange'
@@ -25,32 +45,44 @@ export default function ImageOnlySettings({
   const [settings, setSettings] = useState<Settings>(
     () =>
       (extraState?.imageSettings as Settings | undefined) ?? {
+        method: 'target',
         value: '500',
         unit: 'KB',
         color: 'color',
         extreme: false,
+        dpi: 150,
+        quality: 80,
       }
   );
   const [accepted, setAccepted] = useState(false);
-  const { value, unit, color, extreme } = settings;
+  const { method, value, unit, color, extreme, dpi, quality } = settings;
+  const isManual = method === 'manual';
   const targetBytes = imageTargetBytes(value, unit);
+  const canRun = accepted && !isProcessing && (isManual || Boolean(targetBytes));
   const change = (patch: Partial<Settings>) => {
     setSettings({ ...settings, ...patch });
     setAccepted(false);
   };
 
   function run() {
-    if (!accepted || !targetBytes || isProcessing) return;
+    if (!canRun) return;
     void onExecute(async (signal, updateMessage, updateProgress) => {
       const output = await executeBatchCompression(
         stagedFiles,
         {
           mode: 'target',
-          imageOnly: {
-            targetBytes,
-            color,
-            allowExtreme: extreme,
-          },
+          imageOnly: isManual
+            ? {
+                manual: true,
+                dpi,
+                jpegQuality: color === 'monochrome' ? undefined : quality / 100,
+                color,
+              }
+            : {
+                targetBytes: targetBytes!,
+                color,
+                allowExtreme: extreme,
+              },
         },
         { signal, updateMessage, updateProgress, onExtraStateChange }
       );
@@ -61,17 +93,70 @@ export default function ImageOnlySettings({
 
   return (
     <>
-      <TargetSizeSection
-        imageOnly
-        file={stagedFiles.length === 1 ? stagedFiles[0] : undefined}
-        targetValue={value}
-        targetUnit={unit}
-        targetBytes={targetBytes}
-        targetLabel={null}
-        onTargetValueChange={(value) => change({ value })}
-        onTargetUnitChange={(unit) => change({ unit })}
-        onApplyPreset={({ value, unit }) => change({ value, unit })}
-      />
+      <div className="sw" style={{ flexWrap: 'wrap', gap: 8 }}>
+        <span>Mode</span>
+        <SegmentedControl<Method>
+          ariaLabel="Image-only compression method"
+          size="sm"
+          value={method}
+          options={[
+            { value: 'target', label: 'Target size' },
+            { value: 'manual', label: 'Manual' },
+          ]}
+          onChange={(nextMethod) => change({ method: nextMethod })}
+        />
+      </div>
+
+      {isManual ? (
+        <>
+          <div className="sw" style={{ flexWrap: 'wrap', gap: 8 }}>
+            <span>Resolution (DPI)</span>
+            <SegmentedControl<ManualDpi>
+              ariaLabel="Resolution (DPI)"
+              size="sm"
+              value={dpi}
+              options={DPI_OPTIONS}
+              onChange={(nextDpi) => change({ dpi: nextDpi })}
+            />
+          </div>
+          {color !== 'monochrome' && (
+            <div className="sw" style={{ flexDirection: 'column', alignItems: 'stretch', gap: 6 }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                <label htmlFor="image-only-quality">JPEG quality</label>
+                <span aria-live="polite" style={{ fontVariantNumeric: 'tabular-nums', fontWeight: 600 }}>
+                  {quality}%
+                </span>
+              </div>
+              <input
+                id="image-only-quality"
+                type="range"
+                min={40}
+                max={95}
+                step={1}
+                value={quality}
+                aria-label="JPEG quality"
+                onChange={(e) => change({ quality: Number(e.target.value) })}
+                style={{ width: '100%', accentColor: 'var(--accent)' }}
+              />
+            </div>
+          )}
+        </>
+      ) : (
+        <div style={{ marginTop: 12 }}>
+          <TargetSizeSection
+            imageOnly
+            file={stagedFiles.length === 1 ? stagedFiles[0] : undefined}
+            targetValue={value}
+            targetUnit={unit}
+            targetBytes={targetBytes}
+            targetLabel={null}
+            onTargetValueChange={(value) => change({ value })}
+            onTargetUnitChange={(unit) => change({ unit })}
+            onApplyPreset={({ value, unit }) => change({ value, unit })}
+          />
+        </div>
+      )}
+
       <div className="sw">
         <span>Color mode</span>
         <SelectField<Settings['color']>
@@ -86,21 +171,25 @@ export default function ImageOnlySettings({
           onChange={(color) => change({ color })}
         />
       </div>
-      <div className="sw">
-        <span>
-          Allow extreme compression
-          <small>Allow lower quality down to 72 DPI. Check small print in the preview.</small>
-        </span>
-        <button
-          type="button"
-          role="switch"
-          aria-label="Allow extreme compression"
-          aria-checked={extreme}
-          className={extreme ? 'tg on' : 'tg'}
-          onClick={() => change({ extreme: !extreme })}
-        />
-      </div>
-      <NoticeBanner variant="warning" title="Every page becomes a picture">
+
+      {!isManual && (
+        <div className="sw">
+          <span>
+            Allow extreme compression
+            <small>Allow lower quality down to 72 DPI. Check small print in the preview.</small>
+          </span>
+          <button
+            type="button"
+            role="switch"
+            aria-label="Allow extreme compression"
+            aria-checked={extreme}
+            className={extreme ? 'tg on' : 'tg'}
+            onClick={() => change({ extreme: !extreme })}
+          />
+        </div>
+      )}
+
+      <NoticeBanner variant="warning" title="Every page becomes a picture" style={{ marginTop: 12 }}>
         <span id="image-only-loss">
           The copy loses searchable and selectable text, interactive forms, clickable links, live
           annotations, vector sharpness, accessibility structure and digital signatures. Small print
@@ -115,7 +204,8 @@ export default function ImageOnlySettings({
           alignItems: 'flex-start',
           gap: 8,
           fontSize: 13,
-          paddingBlock: 12,
+          paddingTop: 12,
+          paddingBottom: 2,
         }}
       >
         <input
@@ -127,14 +217,14 @@ export default function ImageOnlySettings({
         />
         <span id="image-only-consent">
           I accept these losses for {stagedFiles.length === 1 ? 'this PDF' : 'all selected PDFs'}
-          {extreme ? ' and authorize extreme compression' : ''}.
+          {!isManual && extreme ? ' and authorize extreme compression' : ''}.
         </span>
       </label>
       {children}
       <button
         type="button"
         className="cta"
-        disabled={!accepted || !targetBytes || isProcessing}
+        disabled={!canRun}
         aria-describedby="image-only-consent"
         onClick={run}
       >

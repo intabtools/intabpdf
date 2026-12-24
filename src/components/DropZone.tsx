@@ -2,7 +2,7 @@ import { useRef, useState } from 'react';
 import type { DragEvent, ReactNode } from 'react';
 import { FileText, Plus } from 'lucide-react';
 import { getPlatformType, type OpenedFile } from '../platform';
-import { readFileSelection } from './readFileSelection';
+import { readFileSelection, type ReadFailureDetail } from './readFileSelection';
 import {
   validateAndroidPdfSelectionSize,
   validateFileSelectionCount,
@@ -10,6 +10,8 @@ import {
 
 export interface ReadFailure {
   names: string[];
+  details?: ReadFailureDetail[];
+  importedCount?: number;
   retry: () => void;
 }
 
@@ -26,6 +28,7 @@ interface DropZoneProps {
   className?: string;
   artwork?: ReactNode;
   showDropHint?: boolean;
+  describedBy?: string;
 }
 
 export default function DropZone({
@@ -41,6 +44,7 @@ export default function DropZone({
   className = '',
   artwork,
   showDropHint = false,
+  describedBy,
 }: DropZoneProps): ReactNode {
   const [isDragging, setIsDragging] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -54,12 +58,15 @@ export default function DropZone({
     const importId = typeof requestId === 'number' ? requestId : undefined;
     // Yield to the event loop so the browser paints the loading screen immediately
     await new Promise((resolve) => setTimeout(resolve, 0));
-    const { opened, failed } = await readFileSelection(fileList);
+    const { opened, failed, details, failedFiles } = await readFileSelection(fileList);
     if (failed.length) {
       if (importId === undefined) onFileRejected?.(`Could not read ${failed.join(', ')}.`);
-      onFilesSelected([], importId, {
+      const retained = multiple ? opened : [];
+      onFilesSelected(retained, importId, {
         names: failed,
-        retry: () => void processFileList(fileList),
+        details,
+        importedCount: retained.length,
+        retry: () => void processFileList(multiple ? failedFiles : fileList),
       });
       return;
     }
@@ -103,6 +110,7 @@ export default function DropZone({
     <button
       type="button"
       className={`dz ${isDragging ? 'drag' : ''} ${className}`}
+      aria-describedby={describedBy}
       onClick={handleClick}
       onDragOver={handleDragOver}
       onDragLeave={handleDragLeave}

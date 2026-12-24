@@ -70,10 +70,10 @@ class FrameQualityAnalyzer {
 
         val mean = Core.mean(center).`val`[0].toFloat()
 
-        // Under moderately dim indoor light (35..95), suppress 1px ISO speckle with a 3x3 median
-        // filter before measuring Laplacian variance and apply a mild, bounded luminance boost.
+        // Denoise the downsampled dim ROI without discarding narrow text strokes.
+        // Nearby pixels with a similar luminance contribute more than those across an edge.
         val sharpnessTarget = if (mean in 35f..95f) {
-            Imgproc.medianBlur(center, denoisedCenter, 3)
+            Imgproc.bilateralFilter(center, denoisedCenter, 5, 8.0, 2.0)
             denoisedCenter
         } else {
             center

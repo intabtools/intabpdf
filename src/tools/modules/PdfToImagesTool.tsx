@@ -4,7 +4,6 @@ import type { ReactNode } from 'react';
 import { AlertCircle, CheckCircle2, FileImage, Image as ImageIcon, Info, Layers, Sliders } from 'lucide-react';
 import OutputFilenameInput from '../../components/OutputFilenameInput';
 import SegmentedControl from '../../components/SegmentedControl';
-import { useToast } from '../../hooks/useToast';
 import { getPdfPageCount } from '../../core/split';
 import type { ToolComponentProps } from '../types';
 import { parseImagePageSelection } from './pdfToImages/pageSelection';
@@ -30,7 +29,6 @@ export default function PdfToImagesTool({
 }: ToolComponentProps): ReactNode {
   const file = stagedFiles.length === 1 ? stagedFiles[0] : undefined;
   const isMultiFile = stagedFiles.length > 1;
-  const { showToast } = useToast();
 
   const [pageCount, setPageCount] = useState<number | null>(null);
   const [pageError, setPageError] = useState<string | null>(null);
@@ -100,67 +98,55 @@ export default function PdfToImagesTool({
     }
 
     await onExecute(async (signal, updateMessage, updateProgress) => {
-      try {
-        if (file) {
-          const result = await renderPdfToImages(file.bytes, {
-            format,
-            scale,
-            jpegQuality,
-            pages: selectionValidation.pages,
-            signal,
-            onProgress: (progress) => {
-              updateMessage?.(
-                `Converting page ${progress.current} of ${progress.total} (${progress.percent}%)…`
-              );
-              updateProgress?.({
-                current: progress.current,
-                total: progress.total,
-                percent: progress.percent,
-                label: `Page ${progress.current} of ${progress.total}`,
-              });
-            },
-          });
-
-          onExtraStateChange?.('outputExtension', result.outputExtension);
-          onExtraStateChange?.('imageCount', result.pageCount);
-          onExtraStateChange?.('imageFormat', format.toUpperCase());
-          onExtraStateChange?.('scale', scale);
-          onExtraStateChange?.('isZip', result.isZip);
-
-          return result.outputBytes;
-        }
-
-        const { zipBytes, imageCount } = await convertPdfBatchToImages({
-          stagedFiles,
+      if (file) {
+        const result = await renderPdfToImages(file.bytes, {
           format,
           scale,
           jpegQuality,
-          pageSelectionMode,
-          rangeInput,
-          updateMessage,
-          updateProgress,
-          onExtraStateChange,
+          pages: selectionValidation.pages,
           signal,
+          onProgress: (progress) => {
+            updateMessage?.(
+              `Converting page ${progress.current} of ${progress.total} (${progress.percent}%)…`
+            );
+            updateProgress?.({
+              current: progress.current,
+              total: progress.total,
+              percent: progress.percent,
+              label: `Page ${progress.current} of ${progress.total}`,
+            });
+          },
         });
 
-        onExtraStateChange?.('outputExtension', '.zip');
-        onExtraStateChange?.('imageCount', imageCount);
+        onExtraStateChange?.('outputExtension', result.outputExtension);
+        onExtraStateChange?.('imageCount', result.pageCount);
         onExtraStateChange?.('imageFormat', format.toUpperCase());
         onExtraStateChange?.('scale', scale);
-        onExtraStateChange?.('isZip', true);
+        onExtraStateChange?.('isZip', result.isZip);
 
-        return zipBytes;
-      } catch (err: unknown) {
-        if (
-          signal.aborted ||
-          (err instanceof Error && (err.name === 'AbortError' || err.message === 'Conversion cancelled'))
-        ) {
-          showToast('Conversion cancelled');
-        } else {
-          showToast(err instanceof Error ? err.message : 'Conversion failed');
-        }
-        throw err;
+        return result.outputBytes;
       }
+
+      const { zipBytes, imageCount } = await convertPdfBatchToImages({
+        stagedFiles,
+        format,
+        scale,
+        jpegQuality,
+        pageSelectionMode,
+        rangeInput,
+        updateMessage,
+        updateProgress,
+        onExtraStateChange,
+        signal,
+      });
+
+      onExtraStateChange?.('outputExtension', '.zip');
+      onExtraStateChange?.('imageCount', imageCount);
+      onExtraStateChange?.('imageFormat', format.toUpperCase());
+      onExtraStateChange?.('scale', scale);
+      onExtraStateChange?.('isZip', true);
+
+      return zipBytes;
     });
   };
 

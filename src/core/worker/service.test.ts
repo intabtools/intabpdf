@@ -48,6 +48,40 @@ describe('PdfProcessingService Dedicated Worker & Cancellation Architecture', ()
     vi.useRealTimers();
   });
 
+  it('cancels queued and active editor saves and ignores late results', async () => {
+    const buffer = await createTestPdf();
+    const scene = { id: 'a'.repeat(32), page: 0, objects: [] };
+    const active = new AbortController();
+    const queued = new AbortController();
+    const save = (signal: AbortSignal) => pdfProcessingService.execute(
+      'editor-save', { buffer, scene, plain: false }, { signal },
+    );
+    const first = save(active.signal);
+    const second = save(queued.signal);
+    const worker = createdWorkers[0];
+    const late = worker.onmessage!;
+    const id = worker.postMessage.mock.calls[0][0].id;
+    queued.abort();
+    await expect(second).rejects.toMatchObject({ name: 'AbortError' });
+    active.abort();
+    await expect(first).rejects.toMatchObject({ name: 'AbortError' });
+    const retry = pdfProcessingService.execute('editor-open', { buffer }, { timeoutMs: 5 });
+    late({ data: { id, ok: true, result: buffer } } as MessageEvent);
+    vi.advanceTimersByTime(6);
+    await expect(retry).rejects.toMatchObject({ name: 'TimeoutError' });
+    expect(createdWorkers).toHaveLength(2);
+    for (const w of createdWorkers) expect(w.terminate).toHaveBeenCalledTimes(1);
+  });
+
+  it('requires a terminable editor worker after runtime or startup failure', async () => {
+    const buffer = await createTestPdf();
+    const job = pdfProcessingService.execute('editor-open', { buffer });
+    createdWorkers[0].onerror?.(new Error('failed'));
+    await expect(job).rejects.toThrow('failed');
+    vi.stubGlobal('Worker', undefined);
+    await expect(pdfProcessingService.execute('editor-open', { buffer })).rejects.toThrow('worker');
+  });
+
   describe('1. Dedicated Worker Lifecycle & Outcome Termination', () => {
     it('spawns a dedicated worker and terminates it immediately on successful completion', async () => {
       const pdf = await createTestPdf();

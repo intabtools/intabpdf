@@ -39,7 +39,7 @@ data class ReversiblePageRecord(
     val selectedFilter: ScanFilter = ScanFilter.AUTO,
 ) {
     val activeQuad: NormalizedQuad
-        get() = userQuad ?: detectedQuad ?: NormalizedQuad.defaultInset()
+        get() = userQuad ?: detectedQuad ?: NormalizedQuad.fullFrame()
 }
 
 data class RenderedPageResult(
@@ -213,7 +213,7 @@ class NonDestructivePagePipeline(
 
     suspend fun resetCropToAuto(pageId: String): ReversiblePageRecord = mutex.withLock {
         val current = records[pageId] ?: error("Unknown pageId: $pageId")
-        val autoQuad = current.detectedQuad ?: NormalizedQuad.defaultInset()
+        val autoQuad = current.detectedQuad ?: NormalizedQuad.fullFrame()
         val updated = current.copy(
             userQuad = if (current.detectedQuad != null) null else autoQuad,
             quadVersion = current.quadVersion + 1,

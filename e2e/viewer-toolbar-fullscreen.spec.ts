@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { PDFDocument } from 'pdf-lib';
+import { PDFDocument, PDFName } from 'pdf-lib';
 
 async function createBlankPdf(pageCount: number): Promise<Buffer> {
   const doc = await PDFDocument.create();
@@ -54,16 +54,44 @@ test.describe('Viewer Toolbar Large Page Counts & Fullscreen Controls', () => {
           return {
             overflow: Math.round(vtb.scrollWidth - vtb.clientWidth),
             clipped,
-            visibleCount: visibleControls.length,
+            small: visibleControls.filter(el => {
+              const r = el.getBoundingClientRect();
+              return r.width < 44 || r.height < 44;
+            }).map(el => el.getAttribute('aria-label')),
           };
         });
         expect(badgeCheck.overflow).toBeLessThanOrEqual(0);
         expect(badgeCheck.clipped).toEqual([]);
-        expect(badgeCheck.visibleCount).toBeGreaterThanOrEqual(10);
+        // A fixed minimum button count forced undersized controls. Check the
+        // primary actions and all displaced actions through the keyboard menu.
+        expect(badgeCheck.small).toEqual([]);
+        for (const selector of ['.vtb-close-btn', '[aria-label$="pages"]', '[aria-label^="Find text"]', '[aria-label^="Enter full screen"]', '.vtb-more-trigger']) {
+          await expect(page.locator('.vtb ' + selector)).toBeVisible();
+        }
+        const more = page.getByRole('button', { name: 'More document actions' });
+        await more.click();
+        for (const name of [/Open in Editor/, /Rotate view right/, /Save a copy/, /Rotate view left/]) {
+          await expect(page.getByRole('menuitem', { name })).toBeVisible();
+        }
+        await expect(page.getByRole('menuitem', { name: /Zoom to 100%|Fit to width|Search tools/ })).toHaveCount(0);
+        await page.keyboard.press('End');
+        await expect(page.getByRole('menuitemcheckbox', { name: /Auto-hide fullscreen controls/ })).toBeFocused();
+        await expect(page.getByRole('menuitemcheckbox', { name: /Hide app navigation|Show app navigation/ })).toHaveCount(0);
+        await page.keyboard.press('Escape');
+        await expect(more).toBeFocused();
+
+        expect(await page.locator('.vtb-page-badge').innerText()).toBe(String(count));
+        const zoom = page.locator('.vtb .zoom-badge');
+        expect(await zoom.innerText()).toMatch(/^\d+%$/);
+        await zoom.click();
+        expect(await zoom.innerText()).toBe('100%');
+        await zoom.click();
+        await expect(zoom).toHaveAccessibleName(/Fit to width/);
 
         // Verify inline page-edit mode also stays within viewport without clipping controls
         await page.click('.vtb-page-badge');
         await expect(page.locator('.vtb .vtb-page-input')).toBeVisible();
+        await expect(page.locator('.vtb-page-total')).toHaveText('/ ' + count);
         const editCheck = await page.evaluate(() => {
           const vtb = document.querySelector('.vtb') as HTMLElement;
           const vr = vtb.getBoundingClientRect();
@@ -303,8 +331,8 @@ for (const reducedMotion of ['reduce', 'no-preference'] as const) {
       mimeType: 'application/pdf',
       buffer: Buffer.from(await pdf.save()),
     });
-    await page.getByRole('button', { name: 'Hide page thumbnails' }).click();
-    await page.getByRole('button', { name: 'Show page thumbnails' }).click();
+    await page.getByRole('button', { name: 'Hide pages' }).click();
+    await page.getByRole('button', { name: 'Show pages' }).click();
     await expect(page.locator('html')).toHaveAttribute('data-thumbnail-scroll', behavior);
     await page.locator('.cvs').evaluate((root) => {
       root.addEventListener('scroll', () => {
@@ -333,11 +361,11 @@ test.describe('Viewer thumbnail drawer', () => {
       mimeType: 'application/pdf',
       buffer: Buffer.from(await pdf.save()),
     });
-    const toggle = page.locator('.vtb [aria-label$="page thumbnails"]');
-    const drawer = page.getByRole('dialog', { name: 'Document thumbnails' });
+    const toggle = page.locator('.vtb [aria-label$="pages"]');
+    const drawer = page.getByRole('dialog', { name: 'Pages' });
     const expectClosed = async () => {
       await expect(drawer).toBeHidden();
-      await expect(toggle).toHaveAccessibleName('Show page thumbnails');
+      await expect(toggle).toHaveAccessibleName('Show pages');
       await expect(toggle).toHaveAttribute('aria-expanded', 'false');
       await expect(toggle).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
     };
@@ -352,7 +380,7 @@ test.describe('Viewer thumbnail drawer', () => {
       await page.setViewportSize({ width, height: 700 });
       await toggle.tap();
       await expect(toggle).toHaveAttribute('aria-expanded', 'true');
-      await expect(toggle).toHaveAccessibleName('Hide page thumbnails');
+      await expect(toggle).toHaveAccessibleName('Hide pages');
       await expect(toggle).toHaveClass(/active/);
       const sheet = drawer.locator('.mobile-thm-sheet');
       await expect(sheet).toBeInViewport({ ratio: 0.999 });
@@ -365,7 +393,7 @@ test.describe('Viewer thumbnail drawer', () => {
         await expect(thumbnail.locator('canvas')).toHaveAttribute('width', '84');
       }
 
-      if (dismiss === 'close') await drawer.getByRole('button', { name: 'Close thumbnails' }).tap();
+      if (dismiss === 'close') await drawer.getByRole('button', { name: 'Close pages' }).tap();
       else if (dismiss === 'backdrop') await drawer.tap({ position: { x: 10, y: 200 } });
       else if (dismiss === 'escape') await page.keyboard.press('Escape');
       else await drawer.getByRole('button', { name: 'Jump to page 2' }).tap();
@@ -410,4 +438,181 @@ test('search leaves fullscreen clickable and keeps result navigation available',
     await input.press('Escape');
     await expect(input).toBeHidden();
   }
+});
+
+test('phone toolbar shows the live fit percentage and manual zoom without clipping', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 720 });
+  await page.goto('/viewer?platform=android');
+  const name = 'Measurements and reference material December 2026.pdf';
+  await page.locator('input[type=file]').first().setInputFiles({
+    name, mimeType: 'application/pdf', buffer: await createBlankPdf(10),
+  });
+  await page.locator('.vtb-page-badge').waitFor();
+  const zoom = page.locator('.vtb .zoom-badge');
+  for (const width of [320, 359, 360, 375, 390, 411, 599, 600]) {
+    await page.setViewportSize({ width, height: 720 });
+    await expect(zoom).toBeVisible();
+    await expect.poll(async () => {
+      const percent = (await zoom.getAttribute('aria-label'))?.match(/\d+%/)?.[0];
+      return !!percent && (await zoom.innerText()).includes(percent);
+    }).toBe(true);
+    expect(await page.locator('.vtb').evaluate(el => el.scrollWidth - el.clientWidth)).toBe(0);
+  }
+  await page.setViewportSize({ width: 360, height: 720 });
+  await zoom.click();
+  await expect(zoom).toHaveAccessibleName(/Current zoom 100%/);
+  expect(await zoom.innerText()).toContain('100%');
+  await page.locator('.vtb-more-trigger').click();
+  await expect(page.locator('.vtb-more-file')).toHaveText(name);
+  await page.keyboard.press('Escape');
+  await zoom.click();
+  await expect(zoom).toHaveAccessibleName(/Fit to width/);
+});
+
+test('zoom out cannot enlarge a wide page fitted below 25 percent', async ({ page }) => {
+  const doc = await PDFDocument.create();
+  doc.addPage([9000, 500]);
+  await page.goto('/viewer?platform=electron');
+  await page.locator('input[type=file]').first().setInputFiles({
+    name: 'wide.pdf', mimeType: 'application/pdf', buffer: Buffer.from(await doc.save()),
+  });
+  const badge = page.locator('.vtb .zoom-badge');
+  await expect(badge).toHaveAccessibleName(/Fit to width \(15%\)/);
+  await page.keyboard.press('Control+-');
+  expect(await badge.getAttribute('aria-label')).toMatch(/Fit to width \(15%\)/);
+  await expect(page.locator('.vtb [aria-label="Zoom out"]')).toBeDisabled();
+  await page.click('[aria-label="Enter full screen (F)"]');
+  await expect(page.locator('.viewer-pill-br [aria-label="Zoom out"]')).toBeDisabled();
+  await page.locator('.viewer-pill-br [aria-label="Zoom in"]').click();
+  await expect(page.locator('.viewer-pill-br .viewer-pill-badge')).toHaveText('25%');
+});
+
+test('pinching inward below the manual minimum never enlarges a fitted page', async ({ browser }) => {
+  const page = await browser.newPage({ hasTouch: true, viewport: { width: 360, height: 740 } });
+  try {
+    const doc = await PDFDocument.create();
+    doc.addPage([2400, 900]);
+    await page.goto('/viewer?platform=android');
+    await page.locator('input[type=file]').first().setInputFiles({
+      name: 'panorama.pdf', mimeType: 'application/pdf', buffer: Buffer.from(await doc.save()),
+    });
+    const badge = page.locator('.vtb .zoom-badge');
+    await expect(badge).toHaveAccessibleName(/Fit to width \(15%\)/);
+    const cdp = await page.context().newCDPSession(page);
+    for (const radius of [95, 80, 60, 0]) {
+      await cdp.send('Input.dispatchTouchEvent', {
+        type: radius === 95 ? 'touchStart' : radius ? 'touchMove' : 'touchEnd',
+        touchPoints: radius ? [180 - radius, 180 + radius].map((x, id) => ({ x, y: 140, id })) : [],
+      });
+    }
+    expect(await badge.getAttribute('aria-label')).toMatch(/Fit to width \(15%\)/);
+  } finally {
+    await page.close();
+  }
+});
+
+test.describe('Touch reading', () => {
+  test.use({ hasTouch: true, viewport: { width: 360, height: 740 } });
+
+  test('only deliberate document taps toggle compact fullscreen controls', async ({ page }) => {
+    await page.goto('/viewer?platform=android');
+    await page.locator('input[type=file]').first().setInputFiles({
+      name: 'reading.pdf', mimeType: 'application/pdf', buffer: await createBlankPdf(17),
+    });
+    await page.locator('[aria-label^="Enter full"]').tap();
+    const pills = page.locator('.viewer-pill.visible');
+    const tap = () => page.touchscreen.tap(160, 260);
+    await tap();
+    await expect(pills).toHaveCount(0, { timeout: 800 });
+    const root = page.locator('.cvs');
+    await root.evaluate(el => el.scrollBy(0, 100));
+    await expect.poll(() => root.evaluate(el => el.scrollTop)).toBeGreaterThan(0);
+    await page.waitForTimeout(100);
+    await expect(pills).toHaveCount(0);
+    await root.evaluate(el => el.scrollTo(0, 0));
+    const cdp = await page.context().newCDPSession(page);
+    const touch = (type: 'touchStart' | 'touchMove' | 'touchEnd', ...xs: number[]) =>
+      cdp.send('Input.dispatchTouchEvent', { type, touchPoints: xs.map((x, id) => ({ id, x, y: 260 })) });
+    await touch('touchStart', 160);
+    await page.waitForTimeout(600);
+    await touch('touchEnd');
+    await expect(pills).toHaveCount(0);
+    for (const xs of [[160], [120, 200]]) {
+      await touch('touchStart', ...xs);
+      await touch('touchMove', ...xs.map((x, i) => x + (i ? 50 : -50)));
+      await touch('touchEnd');
+      await expect(pills).toHaveCount(0);
+    }
+    await tap();
+    await expect(pills).toHaveCount(4);
+    await expect(page.locator('.viewer-pill-bc .viewer-pill-badge')).toHaveText(/1 \/ 17/);
+    expect(await page.locator('.viewer-pill-bc .viewer-pill-badge').innerText()).toBe('1');
+    // WebView replays hover over the newly visible controls after touch.
+    await page.locator('.viewer-pill-tr button').first().dispatchEvent('pointerover', { pointerType: 'mouse' });
+    await expect(pills).toHaveCount(0, { timeout: 4500 });
+    await tap();
+    await page.locator('.viewer-pill-tr button').first().tap();
+    await page.waitForTimeout(3600);
+    await expect(pills).toHaveCount(4);
+    await page.getByRole('button', { name: 'Close search' }).tap();
+    await expect(page.locator('.viewer-shell.is-fullscreen')).toBeVisible();
+    await expect(pills).toHaveCount(0);
+    await cdp.send('Emulation.setDeviceMetricsOverride', { width: 740, height: 360, deviceScaleFactor: 1, mobile: false });
+    await page.touchscreen.tap(370, 160);
+    await expect(pills).toHaveCount(4);
+    await page.locator('.viewer-pill-tl button').tap();
+    await expect(page.locator('.vtb-page-badge')).toBeVisible();
+  });
+
+  test('selection dismissal and internal PDF links leave reading controls hidden', async ({ page }) => {
+    const doc = await PDFDocument.create();
+    const first = doc.addPage([400, 1000]);
+    first.drawText('Selectable sentence', { x: 30, y: 850 });
+    const second = doc.addPage([400, 1000]);
+    first.node.set(PDFName.of('Annots'), doc.context.obj([
+      doc.context.register(doc.context.obj({
+        Type: 'Annot', Subtype: 'Link', Rect: [30, 620, 230, 700],
+        Dest: [second.ref, 'Fit'],
+      })),
+    ]));
+    await page.goto('/viewer?platform=android');
+    await page.locator('input[type=file]').first().setInputFiles({
+      name: 'links.pdf', mimeType: 'application/pdf', buffer: Buffer.from(await doc.save()),
+    });
+    await page.locator('[aria-label^="Enter full"]').tap();
+    await page.touchscreen.tap(290, 200);
+    const pills = page.locator('.viewer-pill.visible');
+    await expect(pills).toHaveCount(0, { timeout: 800 });
+    await page.locator('.textLayer span').first().evaluate(el => window.getSelection()?.selectAllChildren(el));
+    expect(await page.evaluate(() => window.getSelection()?.toString())).toContain('Selectable');
+    await page.touchscreen.tap(300, 420);
+    await expect(pills).toHaveCount(0);
+    await page.evaluate(() => window.getSelection()?.removeAllRanges());
+    await page.locator('.annotationLayer a').first().tap({ timeout: 5000 });
+    await expect(page.locator('.viewer-pill-bc .viewer-pill-badge')).toHaveAccessibleName(/Page 2 of 2/);
+    await expect(pills).toHaveCount(0);
+  });
+});
+
+test('desktop reading preferences expose their states without moving the toolbar', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 760 });
+  await page.goto('/viewer?platform=electron');
+  await page.locator('input[type=file]').first().setInputFiles({
+    name: 'desktop.pdf', mimeType: 'application/pdf', buffer: await createBlankPdf(2),
+  });
+  const preferences = page.locator('.vtb-preference');
+  await expect(preferences).toHaveCount(1);
+  await expect(page.getByRole('button', { name: /distraction-free|Hide app navigation|Show app navigation/i })).toHaveCount(0);
+  const positions = () => preferences.evaluateAll(items => items.map(el => el.getBoundingClientRect().x));
+  const initial = await positions();
+  const button = preferences.first();
+  await expect(button).toHaveAttribute('aria-pressed', 'true');
+  await button.click();
+  await expect(button).toHaveAttribute('aria-pressed', 'false');
+  expect(await positions()).toEqual(initial);
+  await button.click();
+  await expect(button).toHaveAttribute('aria-pressed', 'true');
+  await page.getByRole('button', { name: 'More document actions' }).click();
+  await expect(page.getByRole('menuitemcheckbox', { name: /Auto-hide fullscreen controls/ })).toBeVisible();
+  await expect(page.getByRole('menuitemcheckbox', { name: /distraction-free|Hide app navigation|Show app navigation/i })).toHaveCount(0);
 });

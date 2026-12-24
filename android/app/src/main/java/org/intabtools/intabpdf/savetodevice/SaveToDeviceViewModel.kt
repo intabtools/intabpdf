@@ -15,6 +15,7 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.util.concurrent.atomic.AtomicBoolean
@@ -175,7 +176,7 @@ class SaveToDeviceCoordinator(
                     gateway.copySingleToDocumentUri(
                         source = item,
                         destUri = destUri,
-                        isCancelled = { cancelRequested.get() || activeCopyJob?.isActive != true },
+                        isCancelled = { cancelRequested.get() || !isActive },
                         onProgress = { bytes ->
                             _uiState.value = SaveToDeviceUiState.Copying(
                                 currentIndex = 1,
@@ -238,7 +239,7 @@ class SaveToDeviceCoordinator(
                     gateway.copyMultipleToTreeUri(
                         sources = items,
                         treeUri = treeUri,
-                        isCancelled = { cancelRequested.get() || activeCopyJob?.isActive != true },
+                        isCancelled = { cancelRequested.get() || !isActive },
                         onProgress = { idx, total, name, bytes, totalBytes ->
                             _uiState.value = SaveToDeviceUiState.Copying(
                                 currentIndex = idx,

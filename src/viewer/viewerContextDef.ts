@@ -1,6 +1,12 @@
 import { createContext } from 'react';
 import type { OpenedFile } from '../platform';
 import type { PageSize, PdfDocument } from './renderPage';
+import type { ViewRotation } from './types';
+
+export type ExternalFileGuard = (incoming: {
+  file?: OpenedFile;
+  onProceed: () => void;
+}) => void;
 
 export interface ViewerContextType {
   currentFile: OpenedFile | null;
@@ -19,14 +25,21 @@ export interface ViewerContextType {
   currentPage?: number;
   zoom?: number;
   isFitToWidth?: boolean;
+  viewRotation?: ViewRotation;
   saveViewerDocument?: (
     doc: PdfDocument,
     file: OpenedFile,
     pageSizes: PageSize[],
     allowCopying?: boolean,
   ) => void;
-  updateReadingState?: (state: { currentPage?: number; zoom?: number; isFitToWidth?: boolean }) => void;
+  updateReadingState?: (state: {
+    currentPage?: number;
+    zoom?: number;
+    isFitToWidth?: boolean;
+    viewRotation?: ViewRotation;
+  }) => void;
   clearDocumentSession?: () => Promise<void>;
+  setExternalFileGuard?: (guard: ExternalFileGuard | null) => void;
 }
 
 export const ViewerContext = createContext<ViewerContextType | null>(null);

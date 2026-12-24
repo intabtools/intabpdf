@@ -123,6 +123,7 @@ export interface DocumentSavePlugin {
     mimeType: string;
     replaceExisting: boolean;
   }): Promise<WriteToDestinationResult>;
+  printStagedPdf?(options: { transferId: string; pageCount: number }): Promise<void>;
   finalizeStagedShare?(options: {
     transferId: string;
   }): Promise<{ fileUrl: string }>;

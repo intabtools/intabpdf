@@ -4,6 +4,7 @@ import type { ReactNode } from 'react';
 import { FileDown, Gauge, Info, Sparkles, Target, Zap } from 'lucide-react';
 import OutputFilenameInput from '../../components/OutputFilenameInput';
 import NoticeBanner from '../../components/NoticeBanner';
+import SegmentedControl from '../../components/SegmentedControl';
 import type { ToolComponentProps } from '../types';
 import type { CompressionPreset } from '../../core/compress';
 import { analyzePdfDocument } from '../../core/document-analysis';
@@ -253,12 +254,18 @@ export default function CompressTool({
         </NoticeBanner>
       )}
 
-      <div role="group" aria-label="Compression method" className="compress-mode-grid">
-        <button type="button" className="preset-chip" aria-pressed={!imageOnly}
-          disabled={isProcessing} onClick={() => setImageOnly(false)}>Preserve text</button>
-        <button type="button" className="preset-chip" aria-pressed={imageOnly}
-          disabled={isProcessing} onClick={() => setImageOnly(true)}>Image-only (advanced)</button>
-      </div>
+      <SegmentedControl<'preserve' | 'image-only'>
+        ariaLabel="Compression method"
+        size="sm"
+        value={imageOnly ? 'image-only' : 'preserve'}
+        options={[
+          { value: 'preserve', label: 'Preserve text' },
+          { value: 'image-only', label: 'Image-only (advanced)' },
+        ]}
+        onChange={(next) => {
+          if (!isProcessing) setImageOnly(next === 'image-only');
+        }}
+      />
       {imageOnly ? (
         <ImageOnlySettings
           key={JSON.stringify(stagedFiles.map(f => f.id))}
@@ -374,19 +381,38 @@ export default function CompressTool({
         {tool.options.map((opt) => {
           const checked = optionsState[opt.id] ?? opt.defaultValue;
           return (
-            <div key={opt.id} className="sw">
-              <span>
-                {opt.label}
-                <small>{opt.description}</small>
-              </span>
-              <button
-                type="button"
-                role="switch"
-                aria-checked={checked}
-                aria-label={opt.label}
-                className={`tg ${checked ? 'on' : ''}`}
-                onClick={() => toggleOption(opt.id)}
-              />
+            <div key={opt.id}>
+              <div className="sw">
+                <span>
+                  {opt.label}
+                  <small>{opt.description}</small>
+                </span>
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={checked}
+                  aria-label={opt.label}
+                  className={`tg ${checked ? 'on' : ''}`}
+                  onClick={() => toggleOption(opt.id)}
+                />
+              </div>
+              {opt.id === 'strip-meta' && checked && (
+                <p
+                  role="note"
+                  style={{
+                    margin: '6px 0 2px',
+                    padding: '8px 10px',
+                    borderRadius: 'var(--radius-sm)',
+                    background: 'var(--surface)',
+                    border: '1px solid var(--border)',
+                    color: 'var(--text-muted)',
+                    fontSize: '0.82rem',
+                    lineHeight: 1.45,
+                  }}
+                >
+                  Stripping metadata permanently removes saved object-editing records. Previously added text, shapes, or drawings stay visible in the PDF as flattened artwork, but cannot be reopened for editing later.
+                </p>
+              )}
             </div>
           );
         })}

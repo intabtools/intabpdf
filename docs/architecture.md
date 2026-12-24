@@ -16,16 +16,17 @@ flowchart TD
     Pages --> Platform["src/platform (web, electron, android adapters)"]
 ```
 
-- **`src/config/`:** App version (`APP_VERSION` in `version.ts`) and per-platform screen visibility/routing (`screens.ts`: `/viewer` is disabled on `web`, active on `electron` and `android`).
+- **`src/config/`:** App version (`APP_VERSION` in `version.ts`), build-time feature flags (`features.ts`: PDF Editor enabled by default in 2.5.0 unless `VITE_ENABLE_EDITOR=false`), and per-platform screen visibility/routing (`screens.ts`: `/viewer` is disabled on `web`, active on `electron` and `android`).
 - **`src/tools/`:** Single authoritative registry (`toolDefinitions.ts`, re-exported via `registry.ts`) containing all 13 PDF tools (`availability: 'available'`) across 4 categories (`Create`, `Organize`, `Shrink and secure`, `Sign and convert`). Each tool lazy-loads via `getToolComponent(tool)` with no router edits needed. (The Android-only `DocumentScanner` feature is surfaced conditionally outside `TOOLS` via `useScanDocument.ts`.)
-- [AppRouter](../src/platform/AppRouter.tsx) uses `createBrowserRouter` on web and `createHashRouter` in packaged apps. Vite uses `/` and `./` respectively. [App](../src/App.tsx) imports HomePage directly and lazy-loads ToolPage, ViewerPage and AboutPage.
+- [AppRouter](../src/platform/AppRouter.tsx) uses `createBrowserRouter` on web and `createHashRouter` in packaged apps. Vite uses `/` and `./` respectively. [App](../src/App.tsx) imports HomePage directly and lazy-loads ToolPage, ViewerPage, EditorPage and AboutPage.
 - The [web generator](website-seo.md) prerenders empty screens with a memory router. The site hydrates the generated HTML. Keep tool descriptions in [pages.ts](../src/web/pages.ts) in sync with the registry.
 - `src/core/` holds PDF, text and ZIP operations. Keep byte transformations independent of React and native APIs. PDF.js and canvas work have separate rendering lifecycles.
+- **`src/editor/`:** Overlay PDF editor (`EditorPage`, `EditorInspector`, `PageSurface`, `prepare`) with 3 Standard 14 fonts and 8 lazy-loaded, SHA-256 pinned open-source static TrueType font families stored once under `public/fonts/editor/` and fetched directly by both the main thread and ES module Web Worker (`src/core/editor/bundledFonts.ts`).
 - **`src/viewer/`:** Embedded PDF.js reader used on Desktop and Android (canvas rendering, text layer, search, zoom 25% to 400%, thumbnail drawer, window fullscreen, and distraction-free layout toggle).
 
 ## 2. Code splitting & bundle chunks
 
-Vite (`vite.config.ts`) splits heavy PDF libraries into dedicated on-demand chunks (`vendor-pdfjs`, `vendor-pdflib`, `vendor-react`, `vendor-lucide`), separate route chunks, lazy per-tool UI chunks, and `pdfWorker` / `pdf.worker.min` workers so initial startup stays lightweight.
+Vite (`vite.config.ts`) uses `worker: { format: 'es' }` and splits heavy PDF libraries into dedicated on-demand chunks (`vendor-pdfjs`, `vendor-pdflib`, `vendor-react`, `vendor-lucide`), separate route chunks, lazy per-tool UI chunks, and `pdfWorker` / `pdf.worker.min` workers so initial startup stays lightweight. Shared `.ttf` font files live once in `public/fonts/editor/` with zero base64 JS wrapper duplication. On the web, `scripts/prerender.tsx` links `/manifest.webmanifest` for lightweight browser installation without any service worker or custom offline cache.
 
 ## 3. Web Worker pipeline (`src/core/worker/`)
 
@@ -60,5 +61,6 @@ The main process validates IPC senders. The `window.intab` preload API exposes t
 - `openExternalUrl(url)` (HTTPS-only allowlist: canonical GitHub repository & Google Search)
 - `openPdfExternalUrl(url)` (`http:` / `https:` links inside PDF annotations after native user confirmation dialog)
 - `copyText(text)` / `setViewerCopyAllowed(allowed)` / `onContextSelectAll(cb)`
+- `openDefaultAppsSettings()` (zero-argument IPC restricted to `process.platform === 'win32'` and trusted main frames; opens `ms-settings:defaultapps`)
 
 See [Privacy Rules](privacy.md) for platform security details, [Platforms & Builds](platforms.md) for Web/Desktop/Android packaging behavior, and [API Reference](api-reference.md) for full TypeScript signatures.

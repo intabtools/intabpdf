@@ -40,7 +40,7 @@ describe('CommandPalette search and discoverability', () => {
     expect(html).toContain('PDF Viewer');
   });
 
-  it('hides PDF Viewer from CommandPalette on web while keeping it on electron and android', () => {
+  it('shows PDF Viewer in the development web and Android palettes', () => {
     vi.spyOn(platformModule, 'getPlatformType').mockReturnValue('web');
     const webHtml = renderToString(
       <MemoryRouter>
@@ -49,7 +49,7 @@ describe('CommandPalette search and discoverability', () => {
         </ToastProvider>
       </MemoryRouter>,
     );
-    expect(webHtml).not.toContain('PDF Viewer');
+    expect(webHtml).toContain('PDF Viewer');
 
     vi.spyOn(platformModule, 'getPlatformType').mockReturnValue('android');
     const androidHtml = renderToString(

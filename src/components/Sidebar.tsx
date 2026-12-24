@@ -3,6 +3,7 @@ import type { FocusEvent, MouseEvent, ReactNode } from 'react';
 import { Code2, Eye, Info, LayoutGrid, Plus, X } from 'lucide-react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { TOOL_CATEGORIES, getToolsByCategory, isToolImplemented } from '../tools/registry';
+import { EDITOR_ENABLED } from '../config/features';
 import { isAndroidScannerSupported, useScanDocument } from '../hooks/useScanDocument';
 import { useViewer } from '../hooks/useViewer';
 import { useToast } from '../hooks/useToast';
@@ -101,6 +102,7 @@ export default function Sidebar({ onCloseDrawer, isCollapsed }: SidebarProps): R
 
   const isHomeActive = location.pathname === '/';
   const isViewerActive = location.pathname.startsWith('/viewer');
+  const isEditorActive = location.pathname.startsWith('/editor');
   const isAboutActive = location.pathname === '/about';
 
   return (
@@ -171,6 +173,23 @@ export default function Sidebar({ onCloseDrawer, isCollapsed }: SidebarProps): R
             <Eye size={22} strokeWidth={1.8} />
             <span>Viewer</span>
           </Link>
+
+          {EDITOR_ENABLED && (
+            <Link
+              to="/editor"
+              className={`si ${isEditorActive ? 'on' : ''}`}
+              onClick={handleNavClick}
+              onMouseEnter={(e) => handleTooltipShow(e, 'PDF Editor')}
+              onMouseLeave={handleTooltipHide}
+              onFocus={(e) => handleTooltipShow(e, 'PDF Editor')}
+              onBlur={handleTooltipHide}
+              title={isCollapsed ? 'PDF Editor' : undefined}
+              aria-label="PDF Editor"
+            >
+              <ToolIcon name="pen" size={22} />
+              <span>PDF Editor</span>
+            </Link>
+          )}
 
           {TOOL_CATEGORIES.map((category) => {
             const categoryTools = getToolsByCategory(category);

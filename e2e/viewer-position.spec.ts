@@ -111,7 +111,7 @@ test('mixed pages fit one centered scale and keep the reading point across resiz
   await expect(page.locator('.vtb-page-badge')).toHaveText('79 / 120');
   const before = await fraction();
   for (const [name, width] of [['Hide', 1248], ['Show', 1120]] as const) {
-    await page.getByRole('button', { name: name + ' page thumbnails' }).click();
+    await page.getByRole('button', { name: name + ' pages' }).click();
     await expect.poll(geometry).toMatchObject({ width, overflow: 0 });
     expect(await fraction()).toBeCloseTo(before, 3);
     await expect(page.locator('.vtb-page-badge')).toHaveText('79 / 120');

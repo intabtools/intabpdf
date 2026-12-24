@@ -5,7 +5,7 @@
 <h1 align="center">InTabPDF</h1>
 
 <p align="center">
-  Free, open-source PDF tools that process documents locally on your device.<br>
+  Free, open-source PDF tools by <a href="https://intabtools.in/">InTab Tools</a> that process documents locally on your device.<br>
   No account. No tracking. No ads. No automatic uploads.
 </p>
 
@@ -25,7 +25,7 @@
   <a href="SECURITY.md"><strong>Security</strong></a>
 </p>
 
-Open a tool in your browser, choose your files and save the result. For offline use, download the Windows, Linux or Android app.
+Open a tool in your browser, choose your files and save the result. Compatible browsers can also install the site as a standalone web app via its web app manifest (no service worker or custom offline caching). For offline use, download the Windows, Linux or Android app.
 
 ## Screenshots
 
@@ -74,17 +74,18 @@ Open a tool in your browser, choose your files and save the result. For offline 
 
 ## What you can do
 
-- Rotate pages, or merge, split, reorder and remove pages while keeping [supported forms](docs/api-reference.md#interactive-forms-in-page-operations) editable.
-- Create PDFs from images or text. Export pages as PNG or JPEG, or extract existing text. There’s no OCR for scans.
-- Compress a PDF or a batch. Keep text by default, or turn pages into color, grayscale or one-bit black-and-white images.
-- Set a password or [unlock supported PDFs](docs/api-reference.md#editing-protected-pdfs). Draw, type or import a signature. This adds a visual stamp and does not digitally certify the file.
-- Read PDFs in a browser tab or use the built-in Viewer on desktop and Android. On Android you can also scan paper documents.
+- **Create:** **Images to PDF** (JPG, PNG or WebP with configurable multiple-image page layouts and previews) and **Text to PDF** (optional page numbers and monospace font).
+- **Organize:** **Merge** (optional bookmarks and page numbers), **Split** (ranges or one file per page), **Reorder pages**, **Rotate pages** and **Remove pages**, keeping [supported forms](docs/api-reference.md#interactive-forms-in-page-operations) editable.
+- **Shrink and secure:** **Compress** (single or batch; text-preserving by default, or optional **Image-only** color, grayscale or one-bit black-and-white with exact target bytes or manual DPI/quality), **Protect** with a password, and [Unlock supported PDFs](docs/api-reference.md#editing-protected-pdfs).
+- **Sign and convert:** **Sign** (draw, type or import a visual stamp; not a cryptographic digital signature), **PDF to images** (PNG or JPEG) and **Extract text** (existing selectable text only; no OCR for scans).
+- **PDF Editor** (all platforms, `/editor`, and directly from the desktop/Android Viewer): overlay editing for PDFs up to **16 MiB and 50 pages** — text boxes with optional outlines, **11 offline fonts** (3 Standard 14 + 8 lazy-loaded embedded open-source families; complex-script Indic shaping is not yet supported), shapes, arrows, 9 vector symbols, freehand drawing, signatures, reversible image cropping (visual only, **not** secure redaction), resizing, rotation, undo/redo, direct printing, editable PDF save/reopen and plain PDF export. Existing embedded PDF text is not rewritten.
+- **PDF Viewer & Scanner:** Read PDFs in a browser tab on the web, or use the built-in PDF.js Viewer on desktop and Android (compact mobile toolbar, thumbnails, search, fit/zoom bounds, fullscreen controls and distraction-free reading). Android also includes a multi-page camera document scanner with rotation-safe preview, torch toggle and Auto capture safeguards.
 
-For a strict upload limit, choose **Image-only** and enter the exact number of bytes per PDF. This removes searchable text and interactive fields. Check the [compression options](docs/api-reference.md#choosing-a-compression-method) and preview the result. Some files will miss the target or grow.
+For a strict upload limit, choose **Image-only** and enter the exact number of bytes per PDF (or manual DPI and JPEG quality). This removes searchable text and interactive fields. Check the [compression options](docs/api-reference.md#choosing-a-compression-method) and preview the result. Some files will miss the target or grow.
 
 ## Platforms and privacy
 
-The web app processes files in your browser. The desktop apps support Windows and Linux on x64. Android packages support ARM devices. See [installation and download verification](docs/platforms.md#installation) for package choices and the Windows signing warning.
+The web app processes files in your browser and supports lightweight standalone installation via its web app manifest (no service worker, custom offline cache or guaranteed offline website support). Desktop apps support Windows and Linux on x64 with multiple independent windows; the Windows assisted NSIS installer lets you choose your install directory, shortcuts and PDF Open With registration without auto-launching or changing your default viewer (use **About → Open Default Apps settings** on Windows). Android packages support ARM devices with Storage Access Framework saving, recovery backups and incoming share saving. See [installation and download verification](docs/platforms.md#installation) for package choices and the Windows signing warning.
 
 InTabPDF has no document server. If you share a file, save to a synced folder or search the web for selected text, the destination receives what you send. Read [how InTabPDF handles your data](docs/privacy.md).
 
@@ -105,6 +106,7 @@ InTabPDF has no document server. If you share a file, save to a synced folder or
 | [Decisions log](docs/decisions.md) | Why the project made key design choices. |
 | [Maintainer guide](docs/maintainer-guide.md) | Review changes, triage issues and prepare releases. |
 | [Website SEO](docs/website-seo.md) | Prerender public pages, check metadata and verify indexing. |
+| [2.5.0 release notes](docs/releases/v2.5.0.md) | Full summary of changes, verification status and known limitations for v2.5.0. |
 
 Please [report security issues privately](SECURITY.md).
 

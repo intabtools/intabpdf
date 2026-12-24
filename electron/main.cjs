@@ -1,14 +1,28 @@
-const { app, BrowserWindow, Menu, clipboard, dialog, ipcMain, session, shell } = require('electron');
+const { app, BrowserWindow, Menu, clipboard, dialog, ipcMain, nativeTheme, screen, session, shell } = require('electron');
+// AppRun can silently add --no-sandbox if its user namespace probe fails.
+if (process.platform === 'linux' && app.isPackaged && process.env.APPIMAGE &&
+    app.commandLine.hasSwitch('no-sandbox')) {
+  console.error('InTabPDF requires the Chromium sandbox. Check Linux user namespace support.');
+  app.exit(1);
+}
+
 const path = require('path');
 const { fileURLToPath } = require('url');
 const fs = require('fs');
 const {
   isAllowedPermission,
   isViewerUrl,
+  isEditorUrl,
   buildContextMenuTemplate,
   isAllowedExternalUrl,
   createOpenPdfExternalUrlHandler,
 } = require('./security.cjs');
+const {
+  resolveWindowState,
+  getWindowStatePath,
+  loadSavedWindowState,
+  attachWindowStatePersistence,
+} = require('./window-state.cjs');
 
 const isDev = !app.isPackaged && process.argv.includes('--dev');
 // INTAB_TEST_DIST lets the automated tests load a fixture page instead of the
@@ -21,44 +35,63 @@ const frontendDir =
 // Refuse to load absurdly large files into memory / over IPC.
 const MAX_PDF_BYTES = 200 * 1024 * 1024; // 200 MB
 
-let win = null;
-let rendererReady = false;
-let drainingQueue = false;
-let viewerCopyAllowed = true;
-const pendingFiles = [];
-const { resolvePdfArg, findPdf } = require('./args.cjs');
+const windows = new Map();
+let lastFocusedWindow = null;
+const { resolvePdfArg, findPdfs } = require('./args.cjs');
 
-// Queue an incoming PDF until the frontend is ready.
-function queuePdf(filePath) {
-  if (!filePath) return;
-  const resolved = resolvePdfArg(filePath) || path.resolve(filePath);
-  if (!pendingFiles.includes(resolved)) {
-    pendingFiles.push(resolved);
+function getActiveWindowRecord() {
+  const focused = typeof BrowserWindow.getFocusedWindow === 'function' ? BrowserWindow.getFocusedWindow() : null;
+  if (focused && !focused.isDestroyed() && windows.has(focused)) return windows.get(focused);
+  if (lastFocusedWindow && !lastFocusedWindow.isDestroyed() && windows.has(lastFocusedWindow)) {
+    return windows.get(lastFocusedWindow);
   }
-  flushPendingFiles().catch(logQueueFailure);
+  for (const record of windows.values()) {
+    if (!record.window.isDestroyed()) return record;
+  }
+  return null;
+}
+
+function findReusableEmptyWindow() {
+  for (const record of windows.values()) {
+    if (!record.window.isDestroyed() && !record.hasDocument && record.pendingFiles.length === 0) {
+      return record;
+    }
+  }
+  return null;
 }
 
 function logQueueFailure() {
   console.error('Failed to process pending PDFs.');
 }
 
-// Deliver queued PDFs in order.
-async function flushPendingFiles() {
-  if (drainingQueue || !rendererReady || !win || win.isDestroyed()) {
+// Queue an incoming PDF for a specific window until its frontend is ready.
+function queuePdfForWindow(record, filePath) {
+  if (!record || !filePath || record.window.isDestroyed()) return;
+  const resolved = resolvePdfArg(filePath) || path.resolve(filePath);
+  if (!record.pendingFiles.includes(resolved)) {
+    record.pendingFiles.push(resolved);
+  }
+  record.hasDocument = true;
+  flushPendingFiles(record).catch(logQueueFailure);
+}
+
+// Deliver queued PDFs in order to the owning window only.
+async function flushPendingFiles(record) {
+  if (!record || record.drainingQueue || !record.rendererReady || record.window.isDestroyed()) {
     return;
   }
-  drainingQueue = true;
+  const owner = record.window;
+  record.drainingQueue = true;
   try {
     while (
-      rendererReady &&
-      pendingFiles.length > 0 &&
-      win &&
-      !win.isDestroyed()
+      record.rendererReady &&
+      record.pendingFiles.length > 0 &&
+      !owner.isDestroyed()
     ) {
-      const filePath = pendingFiles[0];
+      const filePath = record.pendingFiles[0];
       const fileName = path.basename(filePath);
       try {
-        win.webContents.send('open-pdf-start', { name: fileName });
+        owner.webContents.send('open-pdf-start', { name: fileName });
 
         const stats = await fs.promises.stat(filePath);
 
@@ -74,18 +107,18 @@ async function flushPendingFiles() {
         const bytes = await fs.promises.readFile(filePath);
 
         // The renderer may have reloaded while the file was being read.
-        if (!rendererReady || !win || win.isDestroyed()) {
+        if (!record.rendererReady || owner.isDestroyed()) {
           break;
         }
-        pendingFiles.shift();
-        win.webContents.send('open-pdf', {
+        record.pendingFiles.shift();
+        owner.webContents.send('open-pdf', {
           name: fileName,
           bytes,
         });
       } catch (error) {
-        pendingFiles.shift();
+        record.pendingFiles.shift();
         console.error('Could not open PDF.');
-        if (win && !win.isDestroyed()) {
+        if (!owner.isDestroyed()) {
           let userError =
             'Could not open this PDF. Check whether the file is damaged, unsupported, or accessible.';
           if (error && error.code === 'ENOENT') {
@@ -110,7 +143,7 @@ async function flushPendingFiles() {
             userError =
               'The selected path is a folder or special file, not a standard PDF document.';
           }
-          win.webContents.send('open-pdf-error', {
+          owner.webContents.send('open-pdf-error', {
             name: fileName,
             error: userError,
           });
@@ -118,13 +151,29 @@ async function flushPendingFiles() {
       }
     }
   } finally {
-    drainingQueue = false;
+    record.drainingQueue = false;
     // Resume if new files arrived while the queue was being processed.
-    if (rendererReady && pendingFiles.length > 0) {
+    if (record.rendererReady && record.pendingFiles.length > 0 && !owner.isDestroyed()) {
       queueMicrotask(() => {
-        flushPendingFiles().catch(logQueueFailure);
+        flushPendingFiles(record).catch(logQueueFailure);
       });
     }
+  }
+}
+
+// Open each supplied PDF path in its own independent window (reusing an unused empty Home window once).
+function openPdfPaths(filePaths) {
+  let targetRecord = null;
+  for (const filePath of filePaths) {
+    if (!filePath) continue;
+    const reusable = findReusableEmptyWindow();
+    const record = reusable || createWindow({ cascade: true });
+    queuePdfForWindow(record, filePath);
+    targetRecord = record;
+  }
+  if (targetRecord && !targetRecord.window.isDestroyed()) {
+    if (targetRecord.window.isMinimized()) targetRecord.window.restore();
+    targetRecord.window.focus();
   }
 }
 // Navigation / IPC origin check: only the packaged frontend, or the local
@@ -180,18 +229,68 @@ function configureSessionSecurity() {
   });
 }
 
-function createWindow() {
-  rendererReady = false;
+function setupApplicationMenu() {
+  const template = [
+    {
+      label: 'File',
+      submenu: [
+        {
+          label: 'New Window',
+          accelerator: 'CmdOrCtrl+N',
+          click: () => {
+            createWindow({ cascade: true });
+          },
+        },
+        { type: 'separator' },
+        { role: 'close' },
+      ],
+    },
+    { role: 'editMenu' },
+    { role: 'windowMenu' },
+  ];
+  Menu.setApplicationMenu(Menu.buildFromTemplate(template));
+}
 
-  win = new BrowserWindow({
-    width: 1000,
-    height: 700,
-    minWidth: 800,
-    minHeight: 600,
+function createWindow({ cascade = false } = {}) {
+  const statePath = getWindowStatePath(app);
+  const savedState = loadSavedWindowState(statePath);
+  const primaryWorkArea =
+    screen && typeof screen.getPrimaryDisplay === 'function'
+      ? screen.getPrimaryDisplay().workArea
+      : undefined;
+  const displays =
+    screen && typeof screen.getAllDisplays === 'function' ? screen.getAllDisplays() : [];
+  const windowState = resolveWindowState({ saved: savedState, primaryWorkArea, displays });
+
+  let x = windowState.x;
+  let y = windowState.y;
+  if (cascade && windows.size > 0) {
+    const refRecord = getActiveWindowRecord();
+    if (refRecord && !refRecord.window.isDestroyed()) {
+      const [rx, ry] = refRecord.window.getPosition();
+      x = rx + 28;
+      y = ry + 28;
+      if (primaryWorkArea) {
+        const maxX = primaryWorkArea.x + Math.max(0, primaryWorkArea.width - windowState.width);
+        const maxY = primaryWorkArea.y + Math.max(0, primaryWorkArea.height - windowState.height);
+        if (x > maxX || y > maxY) {
+          x = primaryWorkArea.x + 28;
+          y = primaryWorkArea.y + 28;
+        }
+      }
+    }
+  }
+
+  const owner = new BrowserWindow({
+    width: windowState.width,
+    height: windowState.height,
+    ...(Number.isFinite(x) && Number.isFinite(y) ? { x, y } : {}),
+    minWidth: windowState.minWidth,
+    minHeight: windowState.minHeight,
     autoHideMenuBar: true,
     title: 'InTabPDF',
     icon: path.join(__dirname, 'icon.png'),
-    backgroundColor: '#ffffff',
+    backgroundColor: nativeTheme?.shouldUseDarkColors ? '#0C0E18' : '#F2F4FA',
     webPreferences: {
       preload: path.join(__dirname, 'preload.cjs'),
       contextIsolation: true,
@@ -201,49 +300,94 @@ function createWindow() {
       allowRunningInsecureContent: false,
     },
   });
-  win.setMenuBarVisibility(false);
-  win.removeMenu();
-  win.setTitle('InTabPDF');
-  win.on('page-title-updated', (event) => {
+  if (windows.size === 0) {
+    attachWindowStatePersistence(owner, statePath, windowState);
+    if (windowState.maximized && typeof owner.maximize === 'function') {
+      owner.maximize();
+    }
+  }
+  owner.setMenuBarVisibility(false);
+  owner.setTitle('InTabPDF');
+  owner.on('page-title-updated', (event) => {
     event.preventDefault();
   });
-  const wc = win.webContents;
+
+  const record = {
+    window: owner,
+    rendererReady: false,
+    drainingQueue: false,
+    viewerCopyAllowed: true,
+    hasDocument: false,
+    pendingFiles: [],
+    openPdfExternalUrl: createOpenPdfExternalUrlHandler({
+      getWindow: () => owner,
+      isAllowedNavigation,
+      dialog,
+      shell,
+      logger: console,
+    }),
+  };
+  windows.set(owner, record);
+  lastFocusedWindow = owner;
+
+  owner.on('focus', () => {
+    lastFocusedWindow = owner;
+  });
+
+  const wc = owner.webContents;
   // Reset readiness and viewer permission state on top-level navigation.
   // Do NOT listen to 'did-start-loading' because it fires for sub-resources and lazy chunks.
   wc.on('did-start-navigation', (_event, _url, isInPlace, isMainFrame) => {
     if (isMainFrame && !isInPlace) {
-      rendererReady = false;
-      viewerCopyAllowed = true;
+      if (!owner.isDestroyed()) owner.setTitle('InTabPDF');
+      record.rendererReady = false;
+      record.viewerCopyAllowed = true;
     }
   });
   // Register native right-click menu supporting Copy and viewer-scoped Select All on Page cleanly.
   wc.on('context-menu', (_event, params) => {
-    if (!win || win.isDestroyed()) return;
+    if (owner.isDestroyed()) return;
     if (!isAllowedNavigation(wc.getURL())) return;
     const isViewerRoute = isViewerUrl(wc.getURL());
     const template = buildContextMenuTemplate({
       selectionText: params.selectionText || '',
       isEditable: params.isEditable,
       isViewerRoute,
-      viewerCopyAllowed: isViewerRoute ? viewerCopyAllowed : true,
+      viewerCopyAllowed: isViewerRoute ? record.viewerCopyAllowed : true,
       onCopy: (text) => clipboard.writeText(text),
       onSelectAll: () => {
-        if (win && !win.isDestroyed()) {
-          win.webContents.send('context-select-all');
+        if (!owner.isDestroyed()) {
+          owner.webContents.send('context-select-all');
         }
       },
     });
     if (template.length > 0) {
-      Menu.buildFromTemplate(template).popup({ window: win });
+      Menu.buildFromTemplate(template).popup({ window: owner });
     }
   });
   // If the renderer crashes, reset readiness and reload so queued files
   // can be delivered again.
   wc.on('render-process-gone', (_event, details) => {
+    if (!owner.isDestroyed()) owner.setTitle('InTabPDF');
     console.error('Renderer process gone:', details.reason);
-    rendererReady = false;
-    if (details.reason !== 'clean-exit' && win && !win.isDestroyed()) {
-      win.reload();
+    record.rendererReady = false;
+    if (details.reason !== 'clean-exit' && !owner.isDestroyed()) {
+      owner.reload();
+    }
+  });
+  wc.on('will-prevent-unload', (event) => {
+    if (owner.isDestroyed()) return;
+    const choice = dialog.showMessageBoxSync(owner, {
+      type: 'warning',
+      buttons: ['Stay', 'Close without saving'],
+      defaultId: 0,
+      cancelId: 0,
+      title: 'Unsaved changes',
+      message: 'You have unsaved editor changes.',
+      detail: 'If you close this window now, your unsaved changes will be lost.',
+    });
+    if (choice === 1) {
+      event.preventDefault();
     }
   });
   // Prevent navigation away from the trusted application.
@@ -267,54 +411,96 @@ function createWindow() {
     }
     return { action: 'deny' };
   });
-  win.on('closed', () => {
-    win = null;
-    rendererReady = false;
-    viewerCopyAllowed = true;
+  owner.on('closed', () => {
+    windows.delete(owner);
+    record.pendingFiles.length = 0;
+    if (lastFocusedWindow === owner) {
+      lastFocusedWindow = null;
+      const fallback = getActiveWindowRecord();
+      lastFocusedWindow = fallback ? fallback.window : null;
+    }
   });
   if (isDev) {
-    win.loadURL('http://localhost:5173');
+    owner.loadURL('http://localhost:5173');
   } else {
-    win.loadFile(path.join(frontendDir, 'index.html'));
+    owner.loadFile(path.join(frontendDir, 'index.html'));
   }
+  return record;
 }
 // Ensure only one app instance handles PDF-open requests.
 const gotLock = app.requestSingleInstanceLock();
 if (!gotLock) {
   app.quit();
 } else {
-  // Capture a PDF passed when the app is launched.
-  const initialPdf = findPdf(process.argv);
-  if (initialPdf && !pendingFiles.includes(initialPdf)) {
-    pendingFiles.push(initialPdf);
-  }
+  // Capture any PDFs passed when the app is launched.
+  const initialPdfs = findPdfs(process.argv);
   app.on('second-instance', (_event, argv) => {
-    const file = findPdf(argv);
-    if (file) queuePdf(file);
-
-    if (win && !win.isDestroyed()) {
-      if (win.isMinimized()) win.restore();
-      win.focus();
+    const files = findPdfs(argv);
+    if (files.length > 0) {
+      openPdfPaths(files);
+      return;
+    }
+    const active = getActiveWindowRecord();
+    if (active && !active.window.isDestroyed()) {
+      if (active.window.isMinimized()) active.window.restore();
+      active.window.focus();
+    } else if (app.isReady()) {
+      createWindow();
     }
   });
 
-  function isTrustedMainFrame(event) {
-    if (!win || win.isDestroyed() || event.sender !== win.webContents) return false;
+  function getTrustedRecord(event) {
+    const owner = BrowserWindow.fromWebContents(event.sender);
+    if (!owner || owner.isDestroyed()) return null;
+    const record = windows.get(owner);
+    if (!record || owner.webContents !== event.sender) return null;
     const frame = event.senderFrame;
-    return Boolean(frame && frame === win.webContents.mainFrame && isAllowedNavigation(frame.url));
+    if (!frame || frame !== event.sender.mainFrame || !isAllowedNavigation(frame.url)) return null;
+    return record;
   }
 
+  ipcMain.handle('preview-print-pdf', (event, bytes) => {
+    const record = getTrustedRecord(event);
+    if (!record || (!isViewerUrl(event.senderFrame.url) && !isEditorUrl(event.senderFrame.url)) ||
+        !(bytes instanceof Uint8Array) || bytes.length < 5 || bytes.length > MAX_PDF_BYTES ||
+        !Buffer.from(bytes.buffer, bytes.byteOffset, Math.min(bytes.length, 1024)).includes('%PDF-')) return false;
+    return require('./pdf-print.cjs').openPrintPreview({ BrowserWindow, session, dialog }, record.window, bytes);
+  });
+
+  ipcMain.on('document-state', (event, state) => {
+    const record = getTrustedRecord(event);
+    if (!record) return;
+    if (!state || typeof state !== 'object' || Array.isArray(state)) return;
+    const keys = Object.keys(state).sort().join(',');
+    const { workspace, name, dirty } = state;
+    if (workspace === 'none' && keys === 'workspace') {
+      record.hasDocument = false;
+      record.window.setTitle('InTabPDF');
+      return;
+    }
+    if (workspace === 'viewer' ? keys !== 'name,workspace' :
+        workspace !== 'editor' || keys !== 'dirty,name,workspace' || typeof dirty !== 'boolean') return;
+    if (typeof name !== 'string' || !name || name.length > 512 || name.trim() !== name ||
+        name === '.' || name === '..' || /[\\/\p{Cc}\p{Bidi_Control}]/u.test(name)) return;
+    record.hasDocument = true;
+    // Isolate RTL basenames so punctuation and the dirty marker keep their order.
+    const label = /[\u0590-\u08ff\ufb1d-\ufeff]/u.test(name) ? `\u2068${name}\u2069` : name;
+    record.window.setTitle(`${dirty ? '* ' : ''}${label} — InTabPDF${workspace === 'editor' ? ' Editor' : ''}`);
+  });
+
   ipcMain.on('has-pending-file', (event) => {
-    event.returnValue = isTrustedMainFrame(event) && pendingFiles.length > 0;
+    const record = getTrustedRecord(event);
+    event.returnValue = Boolean(record && record.pendingFiles.length > 0);
   });
   ipcMain.on('clear-pending-file', (event) => {
-    if (!isTrustedMainFrame(event)) return;
-    pendingFiles.length = 0;
+    const record = getTrustedRecord(event);
+    if (!record) return;
+    record.pendingFiles.length = 0;
   });
 
   // Safely open the canonical repository externally via IPC from our trusted main frame.
   ipcMain.on('open-external-url', (event, rawUrl) => {
-    if (!isTrustedMainFrame(event)) return;
+    if (!getTrustedRecord(event)) return;
     if (typeof rawUrl === 'string' && isAllowedExternalUrl(rawUrl)) {
       shell.openExternal(rawUrl).catch(() => {
         console.error('Failed to open external URL.');
@@ -322,42 +508,59 @@ if (!gotLock) {
     }
   });
 
+  // Open Windows Default Apps settings so the user explicitly chooses any default PDF handler.
+  ipcMain.handle('open-default-apps-settings', async (event) => {
+    if (!getTrustedRecord(event) || process.platform !== 'win32') return false;
+    try {
+      await shell.openExternal('ms-settings:defaultapps');
+      return true;
+    } catch {
+      console.error('Failed to open system default apps settings.');
+      return false;
+    }
+  });
+
   // Open user-clicked PDF HTTP/HTTPS links externally only after explicit main-process confirmation.
   ipcMain.handle(
     'open-pdf-external-url',
-    createOpenPdfExternalUrlHandler({
-      getWindow: () => win,
-      isAllowedNavigation,
-      dialog,
-      shell,
-      logger: console,
-    }),
+    (event, rawUrl) => {
+      const record = getTrustedRecord(event);
+      if (!record) return { status: 'blocked', reason: 'Untrusted origin.' };
+      return record.openPdfExternalUrl(event, rawUrl);
+    },
   );
 
   // Scoped clipboard write IPC from verified main frame of the application.
   ipcMain.handle('copy-text', (event, rawText) => {
-    if (!isTrustedMainFrame(event)) return false;
+    if (!getTrustedRecord(event)) return false;
     if (typeof rawText !== 'string') return false;
     clipboard.writeText(rawText);
     return true;
   });
 
-  // Synchronize viewer copy-permission status for native context menus.
+  // Synchronize viewer copy-permission status for native context menus per window.
   ipcMain.on('set-viewer-copy-allowed', (event, allowed) => {
-    if (!isTrustedMainFrame(event)) return;
-    viewerCopyAllowed = Boolean(allowed);
+    const record = getTrustedRecord(event);
+    if (!record) return;
+    record.viewerCopyAllowed = Boolean(allowed);
   });
 
   // Only accept readiness messages from our own renderer's main frame,
   // loaded from an allowed origin.
   ipcMain.on('renderer-ready', (event) => {
-    if (!isTrustedMainFrame(event)) return;
-    rendererReady = true;
-    flushPendingFiles().catch(logQueueFailure);
+    const record = getTrustedRecord(event);
+    if (!record) return;
+    record.rendererReady = true;
+    flushPendingFiles(record).catch(logQueueFailure);
   });
   app.whenReady().then(() => {
     configureSessionSecurity();
-    createWindow();
+    setupApplicationMenu();
+    if (initialPdfs.length > 0) {
+      openPdfPaths(initialPdfs);
+    } else {
+      createWindow();
+    }
   });
   app.on('window-all-closed', () => {
     app.quit();

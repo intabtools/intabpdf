@@ -5,11 +5,13 @@ import type { ReactNode } from 'react';
 import { Search } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { isScreenEnabled } from '../config/screens';
+import { EDITOR_ENABLED } from '../config/features';
 import { TOOLS, isToolImplemented } from '../tools/registry';
 import { isAndroidScannerSupported, useScanDocument } from '../hooks/useScanDocument';
 import { useToast } from '../hooks/useToast';
 import { filterAndRankPaletteItems, type SearchablePaletteItem } from './commandPaletteSearch';
 import ToolIcon from './ToolIcon';
+import { getDestinationLabel, useWebToolNavigation } from './webToolNavigationDef';
 
 interface CommandPaletteProps {
   isOpen: boolean;
@@ -25,6 +27,7 @@ export default function CommandPalette({ isOpen, onClose }: CommandPaletteProps)
   const listRef = useRef<HTMLDivElement>(null);
   const navigate = useNavigate();
   const { showToast } = useToast();
+  const webNav = useWebToolNavigation();
   const { launchScanner } = useScanDocument();
   const showAndroidScanner = isAndroidScannerSupported();
 
@@ -72,6 +75,24 @@ export default function CommandPalette({ isOpen, onClose }: CommandPaletteProps)
           },
         ]
       : []),
+    ...(EDITOR_ENABLED
+      ? [
+          {
+            id: 'editor',
+            name: 'PDF Editor',
+            description: 'Add text boxes, shapes, and drawings locally',
+            category: 'Sign and convert',
+            keywords: ['editor', 'edit', 'text', 'draw', 'shapes', 'pdf'],
+            icon: 'pen',
+            action: () => {
+              onClose();
+              if (!(webNav.enabled && webNav.navigateToTool('/editor', 'PDF Editor'))) {
+                navigate('/editor');
+              }
+            },
+          },
+        ]
+      : []),
     {
       id: 'home',
       name: 'All Tools',
@@ -107,9 +128,14 @@ export default function CommandPalette({ isOpen, onClose }: CommandPaletteProps)
     icon: t.icon,
     action: () => {
       onClose();
-      navigate(`/tool/${t.id}`);
       if (!isToolImplemented(t.id)) {
+        navigate(`/tool/${t.id}`);
         showToast('Coming soon: tool is under development');
+        return;
+      }
+      const path = `/tool/${t.id}`;
+      if (!(webNav.enabled && webNav.navigateToTool(path, getDestinationLabel(path)))) {
+        navigate(path);
       }
     },
   }));

@@ -11,14 +11,13 @@ export interface UseViewerShortcutsOptions {
   isFullscreen: boolean;
   exitFullscreen: () => Promise<void>;
   toggleFullscreen: () => Promise<void>;
-  isDistractionFree: boolean;
-  exitDistractionFree: () => void;
   jumpToPage: (page: number) => void;
   currentPage: number;
   numPages: number;
   zoomIn: () => void;
   zoomOut: () => void;
   toggleFitOrZoom: () => void;
+  onPrint?: () => void;
   onSelectAllPage?: () => void;
 }
 
@@ -31,18 +30,24 @@ export function useViewerShortcuts({
   isFullscreen,
   exitFullscreen,
   toggleFullscreen,
-  isDistractionFree,
-  exitDistractionFree,
   jumpToPage,
   currentPage,
   numPages,
   zoomIn,
   zoomOut,
   toggleFitOrZoom,
+  onPrint,
   onSelectAllPage,
 }: UseViewerShortcutsOptions): void {
   useEffect(() => {
     const handleViewerKeyDown = (e: KeyboardEvent) => {
+      const modal = document.querySelector('[aria-modal="true"]');
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'p') {
+        e.preventDefault();
+        if (!modal && !e.repeat && !e.isComposing && !e.altKey && !e.shiftKey) onPrint?.();
+        return;
+      }
+      if (modal && !(mobileThumbnailsOpen && e.key === 'Escape')) return;
       if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
 
       if (e.key === 'Escape') {
@@ -59,11 +64,6 @@ export function useViewerShortcuts({
         if (isFullscreen) {
           e.preventDefault();
           void exitFullscreen();
-          return;
-        }
-        if (isDistractionFree) {
-          e.preventDefault();
-          exitDistractionFree();
           return;
         }
       }
@@ -143,8 +143,6 @@ export function useViewerShortcuts({
     setMobileThumbnailsOpen,
     isFullscreen,
     exitFullscreen,
-    isDistractionFree,
-    exitDistractionFree,
     toggleFullscreen,
     jumpToPage,
     currentPage,
@@ -152,6 +150,7 @@ export function useViewerShortcuts({
     zoomIn,
     zoomOut,
     toggleFitOrZoom,
+    onPrint,
     onSelectAllPage,
   ]);
 }

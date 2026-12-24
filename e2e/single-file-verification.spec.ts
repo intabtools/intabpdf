@@ -23,6 +23,7 @@ test.describe('Section 3: Exhaustive Single-File and Multi-File Handling Verific
       // 2. Simulate selecting multiple files via input.files
       await page.evaluate(() => {
         const input = document.querySelector('input[type="file"]');
+        if (!(input instanceof HTMLInputElement)) throw new Error('Missing file picker');
         const dt = new DataTransfer();
         dt.items.add(new File(['f1'], 'sample1.pdf', { type: 'application/pdf' }));
         dt.items.add(new File(['f2'], 'sample2.pdf', { type: 'application/pdf' }));
@@ -34,6 +35,11 @@ test.describe('Section 3: Exhaustive Single-File and Multi-File Handling Verific
       const toast = page.locator('.intab-toast');
       await expect(toast).toBeVisible({ timeout: 5000 });
       await expect(toast).toContainText(/accepts only one PDF at a time/i);
+      await page.setViewportSize({ width: 360, height: 740 });
+      await expect(toast).toHaveAttribute('role', 'status');
+      const bounds = await toast.boundingBox();
+      expect(bounds!.width).toBeGreaterThan(180);
+      expect(bounds!.width).toBeLessThanOrEqual(328);
 
       // 4. No files staged
       const stagedItems = page.locator('.card.fi');
@@ -82,4 +88,17 @@ test.describe('Section 3: Exhaustive Single-File and Multi-File Handling Verific
       await expect(addMore).toBeVisible();
     });
   }
+});
+
+test('one staged PDF has a singular merge label and only images expose a preview button', async ({ page }) => {
+  await page.goto('/tool/merge');
+  await page.locator('input[type=file]').first().setInputFiles(samplePdf);
+  await expect(page.getByRole('button', { name: 'Merge 1 file', exact: true })).toBeEnabled();
+  await expect(page.locator('.pgw .pg')).toBeVisible();
+  await expect(page.locator('.pgw button')).toHaveCount(0);
+
+  await page.goto('/tool/images-to-pdf');
+  await page.locator('input[type=file]').first().setInputFiles(samplePng);
+  await page.getByRole('button', { name: 'Preview sample.png' }).click();
+  await expect(page.locator('.lightbox-scrim')).toBeVisible();
 });

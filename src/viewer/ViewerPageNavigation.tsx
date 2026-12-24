@@ -37,7 +37,7 @@ export default function ViewerPageNavigation({
     <>
       <button
         type="button"
-        className="ib sm"
+        className="ib sm vtb-step"
         onClick={() => onJumpToPage(currentPage - 1)}
         disabled={currentPage <= 1}
         aria-label="Previous page"
@@ -81,12 +81,12 @@ export default function ViewerPageNavigation({
           aria-label={`Page ${currentPage} of ${numPages}. Click to enter page number`}
           title="Click to enter page number"
         >
-          {`${currentPage} / ${numPages}`}
+          {currentPage}<span className="viewer-counter-total"> / {numPages}</span>
         </button>
       )}
       <button
         type="button"
-        className="ib sm"
+        className="ib sm vtb-step"
         onClick={() => onJumpToPage(currentPage + 1)}
         disabled={currentPage >= numPages}
         aria-label="Next page"

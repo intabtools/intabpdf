@@ -2,6 +2,7 @@
 import type { ReactNode } from 'react';
 import { ChevronLeft, Menu, Moon, Search, Sun } from 'lucide-react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
+import { getPlatformType } from '../platform';
 import Logo from './Logo';
 
 interface AppHeaderProps {
@@ -103,24 +104,42 @@ export default function AppHeader({
         <Search size={22} strokeWidth={1.8} />
       </button>
 
-      {Boolean(import.meta.env.DEV) && onSwitchToWeb && (
-        <button
-          type="button"
-          onClick={onSwitchToWeb}
-          style={{
-            opacity: 0.85,
-            color: 'var(--accent)',
-            cursor: 'pointer',
-            fontSize: '12px',
-            background: 'none',
-            border: 0,
-            padding: '4px 8px',
-          }}
-          title="Switch to Website view"
-        >
-          Website view
-        </button>
-      )}
+      {Boolean(import.meta.env.DEV) &&
+        (getPlatformType() === 'electron' ? (
+          <span
+            style={{
+              opacity: 0.85,
+              color: 'var(--text-muted)',
+              fontSize: '12px',
+              fontWeight: 500,
+              padding: '4px 8px',
+              whiteSpace: 'nowrap',
+            }}
+            title="Isolated Electron verification build"
+          >
+            Verification build
+          </span>
+        ) : (
+          onSwitchToWeb && (
+            <button
+              type="button"
+              className="hdr-dev-switch"
+              onClick={onSwitchToWeb}
+              style={{
+                opacity: 0.85,
+                color: 'var(--accent)',
+                cursor: 'pointer',
+                fontSize: '12px',
+                background: 'none',
+                border: 0,
+                padding: '4px 8px',
+              }}
+              title="Switch to Website view"
+            >
+              Website view
+            </button>
+          )
+        ))}
 
       <button
         type="button"

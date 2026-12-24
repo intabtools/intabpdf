@@ -10,13 +10,31 @@ import type { CompressionMode } from './compressConfig';
 
 import type { ImageOnlyTargetOptions, ImageOnlyTargetResult } from './imageOnlyTarget';
 
-export type ImageResult = Omit<ImageOnlyTargetResult, 'outputBytes'> & {
+export type ImageResult = Omit<
+  ImageOnlyTargetResult,
+  'outputBytes' | 'targetBytes' | 'targetMet' | 'attempts' | 'stopReason' | 'excessBytes' | 'sampledPages'
+> & {
+  targetBytes?: number;
+  targetMet?: boolean;
+  attempts?: number;
+  stopReason?: ImageOnlyTargetResult['stopReason'];
+  excessBytes?: number;
+  sampledPages?: ImageOnlyTargetResult['sampledPages'];
   name: string;
   offset: number;
 };
 
+export type ImageOnlyBatchOptions =
+  | (Pick<ImageOnlyTargetOptions, 'targetBytes' | 'color' | 'allowExtreme'> & { manual?: false })
+  | {
+      manual: true;
+      dpi: number;
+      jpegQuality?: number;
+      color: NonNullable<ImageOnlyTargetOptions['color']>;
+    };
+
 export interface BatchCompressionOptions {
-  imageOnly?: Pick<ImageOnlyTargetOptions, 'targetBytes' | 'color' | 'allowExtreme'>;
+  imageOnly?: ImageOnlyBatchOptions;
   mode: CompressionMode;
   targetBytes?: number | null;
   corePreset?: CompressionPreset;
@@ -44,8 +62,14 @@ export async function executeBatchCompression(
     throw new DOMException('Operation cancelled', 'AbortError');
   }
 
-  const solve = options.imageOnly
-    ? (await import('./imageOnlyTarget')).compressImageOnlyToTarget
+  const isImageOnly = Boolean(options.imageOnly);
+  const isManualImageOnly = Boolean(options.imageOnly?.manual);
+  const solve =
+    isImageOnly && !isManualImageOnly
+      ? (await import('./imageOnlyTarget')).compressImageOnlyToTarget
+      : undefined;
+  const runManual = isManualImageOnly
+    ? (await import('./imageOnly')).compressImageOnly
     : undefined;
   const results: ImageResult[] = [];
   let retained = 0;
@@ -75,8 +99,47 @@ export async function executeBatchCompression(
 
     try {
       let compressedBytes: Uint8Array;
-      let details: Omit<ImageOnlyTargetResult, 'outputBytes'> | undefined;
-      if (solve && options.imageOnly) {
+      let details: Omit<ImageResult, 'name' | 'offset'> | undefined;
+      if (runManual && options.imageOnly?.manual) {
+        const { dpi, jpegQuality, color } = options.imageOnly;
+        const effectiveQuality = color === 'monochrome' ? undefined : jpegQuality;
+        const outputBytes = await runManual(curFile.bytes, {
+          dpi,
+          jpegQuality: effectiveQuality,
+          color,
+          signal: callbacks?.signal,
+          onProgress({ stage, current, total }) {
+            const prefix = stagedFiles.length > 1 ? `PDF ${i + 1} of ${stagedFiles.length} · ` : '';
+            callbacks?.updateMessage?.(
+              prefix + (stage === 'saving' ? 'Saving PDF…' : 'Creating image-only PDF…')
+            );
+            callbacks?.updateProgress?.({ current, total, label: 'Page' });
+          },
+        });
+        compressedBytes = outputBytes;
+        const warnings = [
+          'Every page was converted to an image. Text, links, forms and signatures are no longer interactive.',
+        ];
+        if (color === 'monochrome') {
+          warnings.push('Black & white removes all colors and intermediate shades. Preview before saving.');
+        }
+        if (outputBytes.length > curFile.size) {
+          warnings.push('The output is larger than the original. Try a lower DPI or JPEG quality.');
+        }
+        details = {
+          actualBytes: outputBytes.length,
+          originalBytes: curFile.size,
+          smallerThanOriginal: outputBytes.length < curFile.size,
+          dpi,
+          jpegQuality: effectiveQuality,
+          warnings,
+        };
+        retained += outputBytes.length;
+        if (stagedFiles.length > 1 && retained > 64 * 1024 * 1024)
+          throw new BatchLimitError(
+            'Image-only PDFs exceed the 64 MiB batch output limit. Split the batch.'
+          );
+      } else if (solve && options.imageOnly && !options.imageOnly.manual) {
         const { outputBytes, ...summary } = await solve(curFile.bytes, {
           ...options.imageOnly,
           signal: callbacks?.signal,
@@ -145,7 +208,7 @@ export async function executeBatchCompression(
         err instanceof BatchLimitError ||
         callbacks?.signal?.aborted ||
         (err instanceof Error &&
-          (err.name === 'AbortError' || (!solve && err.message.toLowerCase().includes('cancel'))))
+          (err.name === 'AbortError' || (!isImageOnly && err.message.toLowerCase().includes('cancel'))))
       ) {
         throw err;
       }
@@ -167,10 +230,10 @@ export async function executeBatchCompression(
   }
 
   let output: Uint8Array;
-  if (solve && stagedFiles.length === 1) {
+  if (isImageOnly && stagedFiles.length === 1) {
     output = zipEntries[0].bytes;
   } else {
-    if (solve) {
+    if (isImageOnly) {
       callbacks?.updateMessage?.('Creating ZIP…');
       callbacks?.updateProgress?.(null);
       await new Promise((resolve) => setTimeout(resolve, 0));
@@ -178,7 +241,7 @@ export async function executeBatchCompression(
     }
     output = createZip(
       zipEntries,
-      solve
+      isImageOnly
         ? (index, offset) => {
             results[index].offset = offset;
           }
@@ -186,7 +249,7 @@ export async function executeBatchCompression(
     );
   }
   callbacks?.signal?.throwIfAborted();
-  if (solve) callbacks?.onExtraStateChange?.('imageResults', results);
+  if (isImageOnly) callbacks?.onExtraStateChange?.('imageResults', results);
   callbacks?.onExtraStateChange?.('batchStats', {
     total: stagedFiles.length,
     successCount: zipEntries.length,

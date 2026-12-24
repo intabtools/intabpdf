@@ -115,6 +115,7 @@ async function verifyPublicPages() {
   assert(urls.has(sitemap.origin + '/'));
   assert(urls.has(sitemap.origin + '/about'));
   assert(!urls.has(sitemap.origin + '/viewer'));
+  assert(urls.has(sitemap.origin + '/editor'));
   const noJS = await browser.newPage({ javaScriptEnabled: false, viewport: { width: 375, height: 812 } });
   const titles = new Set();
   const descriptions = new Set();
@@ -142,10 +143,32 @@ async function verifyPublicPages() {
       assert.equal(await noJS.locator('meta[property="og:url"]').getAttribute('content'), url);
       assert.equal(await noJS.locator('meta[name="twitter:title"]').getAttribute('content'), title);
       const graph = JSON.parse(await noJS.locator('script[type="application/ld+json"]').textContent());
-      assert.equal(graph['@graph'][0].url, url);
+      const [page] = graph['@graph'];
+      assert.equal(page.url, url);
+      const publisher = graph['@graph'].find(node => node['@id'] === page.publisher['@id']);
+      assert.equal(publisher['@type'], 'Organization');
+      assert.equal(publisher.name, 'InTab Tools');
+      assert.equal(await noJS.locator('meta[name=author]').getAttribute('content'), publisher.name);
+      assert.match(await noJS.locator('footer').innerText(), /published by InTab Tools/);
+      if (route === '/about') {
+        assert.match(await noJS.locator('main').innerText(), /published by InTab Tools/);
+        for (const id of ['images-to-pdf', 'text-to-pdf', 'pdf-to-images', 'extract-text', 'protect']) {
+          assert(links.includes('/tool/' + id), id);
+        }
+      }
       await live.goto(base + route, { waitUntil: 'networkidle' });
       assert.equal(await live.locator('main h1').textContent(), await noJS.locator('main h1').textContent());
       assert.equal(await live.title(), title);
+      assert.deepEqual(JSON.parse(await live.locator('script[type="application/ld+json"]').textContent()), graph);
+      if (route.startsWith('/tool/')) {
+        const guide = noJS.locator('main .tool-guide');
+        assert.equal(await guide.locator('ol li').count(), 3);
+        assert.equal(await guide.locator('details summary').count(), 2);
+        assert.equal(await live.locator('main .tool-guide').textContent(), await guide.textContent());
+        const question = guide.locator('summary').first();
+        await question.press('Enter');
+        assert(await guide.locator('details p').first().isVisible());
+      }
       console.log('Static and interactive', route, title);
     }
     assert.equal(titles.size, urls.size);

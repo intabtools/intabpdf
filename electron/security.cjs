@@ -218,6 +218,29 @@ function isViewerUrl(rawUrl) {
 }
 
 /**
+ * Determines whether the current renderer URL corresponds to the PDF editor route
+ * across both BrowserRouter (/editor) and packaged HashRouter (#/editor) builds.
+ */
+function isEditorUrl(rawUrl) {
+  if (typeof rawUrl !== 'string' || !rawUrl) {
+    return false;
+  }
+  try {
+    const parsed = new URL(rawUrl);
+    if (parsed.pathname === '/editor' || parsed.pathname.startsWith('/editor/')) {
+      return true;
+    }
+    return (
+      parsed.hash === '#/editor' ||
+      parsed.hash.startsWith('#/editor?') ||
+      parsed.hash.startsWith('#/editor/')
+    );
+  } catch {
+    return false;
+  }
+}
+
+/**
  * Builds an Electron context-menu template for editable inputs, viewer pages, or non-viewer routes.
  */
 function buildContextMenuTemplate({
@@ -280,6 +303,7 @@ module.exports = {
   ALLOWED_CLIPBOARD_PERMISSIONS,
   isAllowedPermission,
   isViewerUrl,
+  isEditorUrl,
   buildContextMenuTemplate,
   isAllowedExternalUrl,
   validatePdfExternalUrl,

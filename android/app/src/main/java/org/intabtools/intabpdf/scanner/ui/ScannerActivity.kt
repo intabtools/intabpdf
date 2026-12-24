@@ -710,6 +710,9 @@ class ScannerActivity : ComponentActivity() {
     internal fun currentUiStateForTest() = cameraController.uiState.value
 
     @androidx.annotation.VisibleForTesting
+    internal fun cameraControllerForTest() = cameraController
+
+    @androidx.annotation.VisibleForTesting
     internal fun currentSessionStateForTest() = sessionController.uiState.value
 
     @androidx.annotation.VisibleForTesting

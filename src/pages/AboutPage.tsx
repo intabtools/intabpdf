@@ -37,6 +37,12 @@ export default function AboutPage(): ReactNode {
   const saveRecovery = useSaveRecovery();
   const isAndroid = getPlatformType() === 'android';
   const recoveryCount = saveRecovery?.backups.length ?? 0;
+  const openDefaultApps =
+    typeof window !== 'undefined' &&
+    window.intab?.platform === 'win32' &&
+    typeof window.intab.openDefaultAppsSettings === 'function'
+      ? () => void window.intab?.openDefaultAppsSettings?.()
+      : null;
 
   const content = (
     <div className="ab">
@@ -68,8 +74,17 @@ export default function AboutPage(): ReactNode {
       <section className="card id">
         {shell === 'web' ? <h1>About InTab PDF</h1> : <h2>About InTab PDF</h2>}
         <p>
-          Privacy-first, open-source PDF toolkit built by students for everyone.
-          Processes documents directly in your browser or native device shell.
+          {shell === 'web'
+            ? (
+                <>
+                  InTabPDF is an all-in-one PDF toolkit built by students and published by{' '}
+                  <a href="https://intabtools.in/" target="_blank" rel="noopener noreferrer">
+                    InTab Tools
+                  </a>
+                  . It’s free, open source and processes files on your device.
+                </>
+              )
+            : 'Privacy-first, open-source PDF toolkit built by students for everyone. Processes documents directly in your browser or native device shell.'}
         </p>
         <div className="btnrow">
           <a
@@ -102,6 +117,19 @@ export default function AboutPage(): ReactNode {
         Windows: NSIS installer & ZIP
         <br />
         Linux: AppImage, DEB, and RPM
+        {openDefaultApps && (
+          <>
+            <br />
+            <button
+              type="button"
+              className="btn btn-secondary btn-sm"
+              style={{ marginTop: '10px' }}
+              onClick={openDefaultApps}
+            >
+              Open Default Apps settings
+            </button>
+          </>
+        )}
       </p>
 
       <section className="faq wide">
@@ -112,6 +140,60 @@ export default function AboutPage(): ReactNode {
             <p>{item.answer}</p>
           </details>
         ))}
+        {shell === 'web' && (
+          <>
+            <details>
+              <summary>How can I verify that files never leave my device?</summary>
+              <p>
+                Open your browser developer tools, switch to the Network tab, clear existing
+                entries, choose a PDF in any tool, and run the operation. You may see local app
+                assets load initially, but zero document-upload requests are sent externally.
+              </p>
+            </details>
+            <details>
+              <summary>Where can I download the offline apps or compare alternatives?</summary>
+              <p>
+                Visit the <Link to="/download">downloads page</Link> for Windows, Linux, and
+                Android builds, read our{' '}
+                <Link to="/guides/compress-pdf-for-indian-forms">Indian forms PDF guide</Link>, or
+                review <Link to="/alternatives">how InTabPDF compares to popular PDF tools</Link>.
+              </p>
+            </details>
+            <details>
+              <summary>Do I need a PDF application on my PC or phone?</summary>
+              <p>
+                You can use the PDF tools in a desktop or mobile browser. For offline PDF software, download
+                the Windows, Linux or Android app. Each includes a PDF viewer with thumbnails,
+                zoom and text search. On the web, PDFs open in a browser tab.
+              </p>
+            </details>
+            <details>
+              <summary>Can I scan documents to PDF on Android?</summary>
+              <p>
+                The Android app includes a PDF scanner. Capture several pages with the camera,
+                crop them and save one PDF. In a mobile browser, you can{' '}
+                <Link to="/tool/images-to-pdf">create a PDF from existing photos</Link>.
+              </p>
+            </details>
+            <details>
+              <summary>Which files can I convert to and from PDF?</summary>
+              <p>
+                Use the <Link to="/tool/images-to-pdf">image to PDF converter</Link> for JPG,
+                PNG or WebP, or <Link to="/tool/text-to-pdf">create a PDF from plain text</Link>.
+                You can also <Link to="/tool/pdf-to-images">save PDF pages as JPG or PNG</Link>{' '}
+                or <Link to="/tool/extract-text">extract selectable text as TXT</Link>.
+              </p>
+            </details>
+            <details>
+              <summary>How can I secure a PDF without uploading it?</summary>
+              <p>
+                <Link to="/tool/protect">Protect the PDF with a password</Link> to save an
+                encrypted copy on your device. Keep the original somewhere safe and send the
+                password separately from the file.
+              </p>
+            </details>
+          </>
+        )}
         <details>
           <summary>Open-source notices and licenses</summary>
           <p>

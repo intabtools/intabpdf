@@ -59,17 +59,107 @@
   display: flex;
   align-items: center;
   gap: 3px;
-  padding: 4px calc(8px + env(safe-area-inset-right, 0px)) 4px calc(8px + env(safe-area-inset-left, 0px));
-  min-height: 48px;
+  padding: calc(4px + env(safe-area-inset-top, 0px)) calc(8px + env(safe-area-inset-right, 0px)) 4px calc(8px + env(safe-area-inset-left, 0px));
+  min-height: calc(48px + env(safe-area-inset-top, 0px));
   background-color: var(--surface);
   border-bottom: 1px solid var(--border);
   color: var(--text-muted);
   flex: none;
   z-index: 5;
-  overflow-x: auto;
-  overflow-y: hidden;
   scrollbar-width: none;
   -webkit-overflow-scrolling: touch;
+}
+
+/* Match the Editor toolbar stroke without changing desktop button geometry. */
+@media (min-width: 960px) and (pointer: fine) {
+  .vtb .ib > svg, .vtb .vtb-edit-btn > svg { stroke-width: 2; }
+}
+
+.vtb-doc-name {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text);
+  max-width: clamp(90px, 22vw, 240px);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  padding: 0 6px 0 4px;
+  flex-shrink: 1 !important;
+  min-width: 0;
+}
+
+.vtb .vtb-edit-btn {
+  width: auto;
+  padding: 0 10px;
+  gap: 6px;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.vtb .vtb-edit-btn:hover {
+  background: color-mix(in srgb, var(--accent) 18%, transparent);
+}
+
+.vtb-more-menu {
+  position: fixed;
+  z-index: 60;
+  min-width: 220px;
+  max-width: min(290px, calc(100vw - 16px));
+  padding: 6px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  box-shadow: 0 10px 30px rgba(10, 20, 60, 0.18);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.vtb-more-file {
+  padding: 6px 10px;
+  margin-bottom: 4px;
+  border-bottom: 1px solid var(--border);
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+
+.vtb-more-menu button {
+  flex: none;
+  min-height: 40px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 8px 10px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text);
+  font-size: 13px;
+  font-family: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.vtb-more-menu button:hover {
+  background: var(--surface-2);
+}
+
+@media (max-width: 959.98px) {
+  .vtb .vtb-edit-label,
+  .vtb .vtb-wide-only {
+    display: none !important;
+  }
+  .vtb .vtb-edit-btn {
+    padding: 0;
+    width: 34px;
+  }
 }
 
 .vtb::-webkit-scrollbar {
@@ -903,19 +993,21 @@
 }
 
 /* Breakpoint rules for Viewer Toolbar & Thumbnails */
-@container app (max-width: 519.98px) {
+@media (max-width: 599.98px) {
   .vtb {
-    overflow-x: hidden;
-    padding: 4px calc(clamp(4px, 1.5vw, 8px) + env(safe-area-inset-right, 0px)) 4px calc(clamp(4px, 1.5vw, 8px) + env(safe-area-inset-left, 0px));
-    gap: clamp(1px, 0.4vw, 2px);
+    padding: calc(2px + env(safe-area-inset-top, 0px)) 4px 2px;
+    gap: 1px;
     justify-content: space-between;
   }
+  .vtb .vtb-step,
+  .vtb .vtb-edit-btn,
   .vtb .vtb-desktop-toggle {
     display: none !important;
   }
-  .vtb .ib.sm {
-    width: clamp(24px, 7.5vw, 34px);
-    height: 34px;
+  .vtb .ib.sm,
+  .vtb .vtb-edit-btn {
+    width: 44px;
+    height: 44px;
   }
   .vtb .sp {
     flex: 1;
@@ -924,84 +1016,130 @@
   .cvs {
     padding: 12px 8px 48px;
   }
-  .vtb .vtb-page-badge {
-    min-width: 0;
-    padding: 3px clamp(4px, 1.2vw, 7px);
+  .vtb .vtb-page-badge,
+  :root[data-theme="dark"] .vtb .vtb-page-badge {
+    position: relative;
+    z-index: 0;
+    min-height: 44px;
+    min-width: 44px;
+    padding: 0 clamp(6px, 1.8vw, 9px);
+    background: transparent;
+    border-color: transparent;
+    box-shadow: none;
     font-size: clamp(11px, 3vw, 12px);
   }
+  .vtb .vtb-page-badge::before {
+    content: '';
+    position: absolute;
+    inset: 8px 4px;
+    border-radius: var(--radius-sm);
+    background: var(--surface-2);
+    border: 1px solid var(--border);
+    z-index: -1;
+    transition: background-color 0.14s, border-color 0.14s;
+  }
+  :root[data-theme="dark"] .vtb .vtb-page-badge::before {
+    border-color: rgba(255, 255, 255, 0.12);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.04);
+  }
+  .vtb .vtb-page-badge:hover {
+    background: transparent;
+    border-color: transparent;
+  }
+  .vtb .vtb-page-badge:hover::before {
+    background: var(--surface);
+    border-color: var(--accent);
+  }
+  .vtb .vtb-page-badge:active {
+    background: transparent;
+    border-color: transparent;
+  }
+  .vtb .vtb-page-badge:active::before {
+    background: var(--accent-soft);
+    border-color: var(--accent);
+  }
   .vtb .vtb-page-form {
+    position: relative;
+    z-index: 0;
     gap: 2px;
   }
   .vtb .vtb-page-total {
     font-size: clamp(11px, 3vw, 12px);
   }
   .vtb .vtb-page-input {
+    min-height: 44px;
     width: calc(var(--vtb-page-digits, 2) * 1ch + 8px);
     min-width: 24px;
     padding: 2px 3px;
     font-size: clamp(11px, 3vw, 12px);
   }
   .vtb .zoom-badge {
-    min-width: 0;
-    padding: 3px clamp(3px, 1vw, 5px);
+    position: relative;
+    z-index: 0;
+    min-width: 44px;
+    min-height: 44px;
+    padding: 0 4px;
+    background: transparent;
+    border-color: transparent;
     font-size: 11px;
+  }
+  .vtb .zoom-badge:hover {
+    background: transparent;
+    border-color: transparent;
+  }
+  .vtb .zoom-badge:hover::before {
+    content: '';
+    position: absolute;
+    inset: 8px 2px;
+    border-radius: var(--radius-sm);
+    background: var(--surface-2);
+    border: 1px solid var(--border);
+    z-index: -1;
   }
   .zoom-label-full {
     display: none !important;
   }
+
   .zoom-label-compact {
     display: inline !important;
   }
 }
 
-@media (max-width: 519.98px) {
-  .vtb {
-    overflow-x: hidden;
-    padding: 4px calc(clamp(4px, 1.5vw, 8px) + env(safe-area-inset-right, 0px)) 4px calc(clamp(4px, 1.5vw, 8px) + env(safe-area-inset-left, 0px));
-    gap: clamp(1px, 0.4vw, 2px);
-    justify-content: space-between;
-  }
-  .vtb .vtb-desktop-toggle {
-    display: none !important;
-  }
-  .vtb .ib.sm {
-    width: clamp(24px, 7.5vw, 34px);
-    height: 34px;
-  }
-  .vtb .sp {
-    flex: 1;
-    min-width: 0;
-  }
-  .cvs {
-    padding: 12px 8px 48px;
-  }
+/* At 360px eight 44px targets fit with 4px side insets. Keep the
+   jump field at full touch height. */
+@media (max-width: 411.98px) {
+  .vtb { gap: 0; }
   .vtb .vtb-page-badge {
-    min-width: 0;
-    padding: 3px clamp(4px, 1.2vw, 7px);
-    font-size: clamp(11px, 3vw, 12px);
+    max-width: 44px;
+    padding: 2px;
+    white-space: nowrap;
+    line-height: 1.35;
   }
-  .vtb .vtb-page-form {
-    gap: 2px;
-  }
-  .vtb .vtb-page-total {
-    font-size: clamp(11px, 3vw, 12px);
+  .vtb .vtb-page-form { position: relative; z-index: 0; }
+  .vtb .vtb-page-form::before {
+    content: '';
+    position: absolute;
+    inset: 6px 2px;
+    border-radius: var(--radius-sm);
+    background: var(--surface-2);
+    border: 1px solid var(--accent);
+    pointer-events: none;
+    z-index: -1;
   }
   .vtb .vtb-page-input {
-    width: calc(var(--vtb-page-digits, 2) * 1ch + 8px);
-    min-width: 24px;
-    padding: 2px 3px;
-    font-size: clamp(11px, 3vw, 12px);
+    width: 44px;
+    padding-top: 6px;
+    padding-bottom: 18px;
+    background: transparent;
+    border-color: transparent;
   }
-  .vtb .zoom-badge {
-    min-width: 0;
-    padding: 3px clamp(3px, 1vw, 5px);
-    font-size: 11px;
-  }
-  .zoom-label-full {
-    display: none !important;
-  }
-  .zoom-label-compact {
-    display: inline !important;
+  .vtb .vtb-page-total {
+    position: absolute;
+    inset: auto 0 8px;
+    font-size: 10px;
+    line-height: 1;
+    text-align: center;
+    pointer-events: none;
   }
 }
 
@@ -1454,4 +1592,117 @@ html[data-platform="android"] .mobile-thm-list::-webkit-scrollbar {
   font-weight: 500;
   text-align: center;
   flex-shrink: 0;
+}
+
+.vtb-more-menu button:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+@media (min-width: 960px) {
+  .vtb-more-menu .menu-secondary { display: none; }
+}
+@media (min-width: 600px) {
+  .vtb-more-menu .menu-phone { display: none; }
+}
+@media (min-width: 360px) {
+  .vtb-more-menu .menu-share { display: none; }
+}
+@media (max-width: 359.98px) {
+  .vtb .vtb-share { display: none; }
+}
+@media (max-width: 959.98px) {
+  .vtb .vtb-preference { display: none; }
+}
+@media (max-width: 699.98px) {
+  .vtb .vtb-doc-name, .vtb .vtb-desktop-toggle { display: none; }
+}
+@media (pointer: coarse) {
+  .vtb .ib.sm { min-width: 44px; min-height: 44px; }
+  .vtb-more-menu button, .vtb .vtb-page-badge, .vtb .zoom-badge,
+  .vtb .vtb-page-input, .vtb .vtb-open-btn, .viewer-edit-feedback button { min-height: 44px; }
+}
+@media (pointer: coarse) and (max-width: 779.98px) {
+  .vtb .vtb-doc-name, .vtb .vtb-desktop-toggle { display: none; }
+}
+@media (pointer: coarse) and (max-width: 1139.98px) {
+  .vtb .vtb-edit-label, .vtb .vtb-wide-only, .vtb .vtb-preference { display: none; }
+  .vtb-more-menu .menu-secondary { display: flex; }
+}
+.viewer-edit-feedback[data-find-open="true"] {
+  top: auto;
+  bottom: calc(12px + env(safe-area-inset-bottom, 0px));
+}
+.viewer-edit-feedback {
+  position: absolute;
+  z-index: 4;
+  top: calc(58px + env(safe-area-inset-top, 0px));
+  right: 12px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  max-width: min(460px, calc(100% - 24px));
+  padding: 10px 12px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  box-shadow: var(--shadow-md);
+  border-radius: var(--radius-md);
+  font-size: 14px;
+  line-height: 1.4;
+}
+
+.vtb-more-menu { min-width: 0; width: min(264px, 90vw); }
+.viewer-selection-btn { min-height: 28px; }
+@media (pointer: coarse) {
+  .viewer-pill-btn, .viewer-pill-badge, .viewer-search-bar .ib, .viewer-search-bar input,
+  .mobile-thm-header .ib, .viewer-selection-btn, .vtb-more-menu button {
+    min-width: 44px;
+    min-height: 44px;
+  }
+  .viewer-search-bar input { flex: 1 1 130px; }
+  .viewer-shell.is-fullscreen .viewer-search-bar { top: calc(68px + env(safe-area-inset-top, 0px)); }
+  .viewer-pill-br { bottom: calc(max(12px, env(safe-area-inset-bottom, 0px)) + 58px); }
+  .viewer-selection-menu.is-android { flex-wrap: wrap; width: max-content; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .viewer-selection-menu { animation: none; }
+}
+
+@media (max-width: 599.98px), (pointer: coarse) and (max-width: 959.98px) {
+  .viewer-counter-total, .vtb-more-menu .menu-catalog,
+  .viewer-shell .zoom-label-full, .viewer-pill-label { display: none; }
+  .viewer-shell .zoom-label-compact { display: inline; white-space: nowrap; }
+  .vtb-more-file {
+    flex: none;
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    overflow: hidden;
+  }
+  .vtb-more-menu .menu-reading, .vtb-more-menu button:has(> .lucide-folder-open) {
+    border-top: 1px solid var(--border);
+    border-radius: 0;
+  }
+  .viewer-shell .viewer-pill {
+    gap: 0;
+    padding: 0;
+    box-shadow: 0 2px 6px rgb(0 0 0 / 12%);
+  }
+  .viewer-pill .viewer-pill-badge { padding-inline: 4px; }
+}
+@media (pointer: coarse) and (max-width: 959.98px) {
+  .viewer-pill-bc, .viewer-pill-br {
+    bottom: max(10px, env(safe-area-inset-bottom, 0px));
+  }
+  .viewer-pill-bc {
+    left: auto;
+    right: calc(50% + 4px);
+  }
+  .viewer-pill-bc.visible { transform: none; }
+  .viewer-pill-bc.hidden { transform: translateY(6px); }
+  .viewer-pill-br { left: calc(50% + 4px); right: auto; }
+  .viewer-pill .vtb-page-form { position: relative; }
+  .viewer-pill .vtb-page-input { width: 52px; height: 44px; padding: 0 2px 14px; }
+  .viewer-pill .vtb-page-total {
+    position: absolute;
+    inset: auto 0 3px;
+    text-align: center;
+    pointer-events: none;
+  }
 }

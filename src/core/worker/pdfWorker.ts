@@ -12,6 +12,8 @@ import {
   textToPdf,
   unlockPdf,
 } from '../index';
+import type { EditorRequest } from '../editor/scene';
+import { EDITOR_ENABLED } from '../../config/features';
 import type { PageRange, SplitOptions } from '../split';
 import type { ImagesToPdfOptions, InputImage } from '../images-to-pdf';
 import type { RotateOptions } from '../rotate';
@@ -25,7 +27,7 @@ import type { UnlockPdfOptions } from '../unlock';
 
 interface WorkerMessageData {
   id: string;
-  operation: 'merge' | 'rotate' | 'remove-pages' | 'split' | 'images-to-pdf' | 'compress' | 'text-to-pdf' | 'reorder' | 'sign' | 'protect' | 'unlock';
+  operation: 'editor-open' | 'editor-save' | 'merge' | 'rotate' | 'remove-pages' | 'split' | 'images-to-pdf' | 'compress' | 'text-to-pdf' | 'reorder' | 'sign' | 'protect' | 'unlock';
   payload: {
     buffers?: Uint8Array[];
     buffer?: Uint8Array;
@@ -54,7 +56,22 @@ self.onmessage = async (e: MessageEvent<WorkerMessageData>) => {
   try {
     let result: Uint8Array;
 
-    switch (operation) {
+    if (EDITOR_ENABLED && (operation === 'editor-open' || operation === 'editor-save')) {
+      if (!payload.buffer) throw new Error('Missing PDF input.');
+      const { openEditor, saveEditor } = await import('../editor/document');
+      if (operation === 'editor-open') {
+        const opened = await openEditor(payload.buffer);
+        const transfer = new Set<Transferable>();
+        if (opened.background) transfer.add(opened.background.buffer);
+        for (const image of opened.assets ?? []) {
+          transfer.add(image.rgb.buffer);
+          if (image.alpha) transfer.add(image.alpha.buffer);
+        }
+        self.postMessage({ id, ok: true, result: opened }, { transfer: [...transfer] });
+        return;
+      }
+      result = await saveEditor(payload as EditorRequest);
+    } else switch (operation) {
       case 'merge': {
         if (!payload.buffers || payload.buffers.length === 0) {
           throw new Error('Merge operation requires at least one PDF buffer.');

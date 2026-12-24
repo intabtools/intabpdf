@@ -66,6 +66,17 @@ export default defineConfig(({ command, mode, isPreview }) => {
   return {
     appType: isPreview ? 'mpa' : 'spa',
     plugins: [isPreview && previewWebsite(), react(), tailwindcss(), prioritizeStylesheetInHead()],
+    optimizeDeps: {
+      entries: ['index.html'],
+    },
+    worker: {
+      format: 'es',
+    },
+    server: {
+      watch: {
+        ignored: ['**/scratch/**', '**/test-results/**', '**/playwright-report/**'],
+      },
+    },
     base: mode === 'desktop' || mode === 'android' ? './' : '/',
     define: isBuild
       ? {

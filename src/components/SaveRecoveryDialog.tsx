@@ -157,7 +157,7 @@ export function SaveRecoveryProvider({
     });
 
     setRepromptNoticeHandler((msg) => {
-      showToast(msg, 3500);
+      showToast(msg, 3500, 'warning');
     });
 
     return () => {
@@ -298,7 +298,7 @@ export function SaveRecoveryProvider({
       );
       if (res.status === 'removed') {
         handleDismissWarning(index);
-        showToast(`Removed extra backup file ${res.leftoverFileName}`);
+        showToast(`Removed extra backup file ${res.leftoverFileName}`, undefined, 'success');
       } else {
         setWarningNoteByIdx((prev) => ({
           ...prev,

@@ -1,8 +1,12 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useInsertionEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import AppShell from './AppShell';
 import WebShell from './WebShell';
-import { ShellContext, type ShellMode } from './shellContextDef';
+import {
+  ShellContext,
+  type ActiveWorkspaceMode,
+  type ShellMode,
+} from './shellContextDef';
 import { getPlatformType } from '../platform';
 import { getDefaultShellVisibility } from '../config';
 
@@ -33,6 +37,63 @@ export default function ShellContainer({ children }: { children: ReactNode }): R
   const [showAppLayout, setShowAppLayout] = useState<boolean>(() => {
     return getDefaultShellVisibility(getPlatformType());
   });
+  const [activeWorkspace, setActiveWorkspace] = useState<ActiveWorkspaceMode>('none');
+
+  const [isDark, setIsDark] = useState<boolean>(() => {
+    try {
+      const saved = localStorage.getItem('intab.theme');
+      if (saved) return saved === 'dark';
+    } catch {
+      // Fall through to system preference
+    }
+    return (
+      typeof window !== 'undefined' &&
+      window.matchMedia &&
+      window.matchMedia('(prefers-color-scheme: dark)').matches
+    );
+  });
+
+  const hasMountedThemeRef = useRef(false);
+
+  // Publish the CSS theme before AppShell measures system bar surfaces in layout.
+  // On actual theme switches, disable transition interpolation for the single paint frame
+  // so backgrounds, borders, shadows, and text flip together without flickering.
+  useInsertionEffect(() => {
+    const root = document.documentElement;
+    const nextTheme = isDark ? 'dark' : 'light';
+    if (!hasMountedThemeRef.current) {
+      hasMountedThemeRef.current = true;
+      root.dataset.theme = nextTheme;
+      return;
+    }
+    root.dataset.themeSwitching = '';
+    root.dataset.theme = nextTheme;
+    // Flush style recalculation synchronously under data-theme-switching.
+    void getComputedStyle(root).color;
+    let innerRaf = 0;
+    const outerRaf = window.requestAnimationFrame(() => {
+      innerRaf = window.requestAnimationFrame(() => {
+        delete root.dataset.themeSwitching;
+      });
+    });
+    return () => {
+      window.cancelAnimationFrame(outerRaf);
+      if (innerRaf) window.cancelAnimationFrame(innerRaf);
+      delete root.dataset.themeSwitching;
+    };
+  }, [isDark]);
+
+  useLayoutEffect(() => {
+    try {
+      localStorage.setItem('intab.theme', isDark ? 'dark' : 'light');
+    } catch {
+      // Ignore
+    }
+  }, [isDark]);
+
+  const toggleTheme = useCallback(() => {
+    setIsDark((prev) => !prev);
+  }, []);
 
   const setShell = (mode: ShellMode) => {
     setShellState(mode);
@@ -63,7 +124,18 @@ export default function ShellContainer({ children }: { children: ReactNode }): R
   }, [shell]);
 
   return (
-    <ShellContext.Provider value={{ shell, setShell, showAppLayout, setShowAppLayout }}>
+    <ShellContext.Provider
+      value={{
+        shell,
+        setShell,
+        showAppLayout,
+        setShowAppLayout,
+        activeWorkspace,
+        setActiveWorkspace,
+        isDark,
+        toggleTheme,
+      }}
+    >
       {shell === 'web' ? (
         <WebShell
           onSwitchToApp={() => setShell('app')}

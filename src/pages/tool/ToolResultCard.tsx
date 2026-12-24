@@ -140,7 +140,9 @@ export default function ToolResultCard({
   } else if (imageResults) {
     cardTitle = isZipOutput
       ? `Image-only PDFs · ${imageResults.length} of ${stagedFiles.length} created`
-      : imageResults[0].targetMet ? 'Image-only PDF · Target met' : 'Image-only PDF · Target not reached';
+      : imageResults[0].targetBytes === undefined
+        ? 'Image-only PDF created'
+        : imageResults[0].targetMet ? 'Image-only PDF · Target met' : 'Image-only PDF · Target not reached';
   } else if (tool.id === 'compress') {
     if (batchStats && batchStats.failureCount > 0) {
       cardTitle = `Compressed ${batchStats.successCount} of ${batchStats.total} files`;

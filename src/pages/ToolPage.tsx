@@ -33,6 +33,7 @@ import StagedFileList from './tool/StagedFileList';
 import ToolMissingState from './tool/ToolMissingState';
 import ToolResultCard from './tool/ToolResultCard';
 import ToolStatusCards from './tool/ToolStatusCards';
+import { toolGuides } from '../web/toolGuides';
 import { toolCopy } from '../web/pages';
 import ToolWebLayout from './tool/ToolWebLayout';
 import { useFileReorder } from './tool/useFileReorder';
@@ -189,11 +190,11 @@ export default function ToolPage(): ReactNode {
     setIsImporting(false);
     if (failure) {
       setReadFailure(failure);
-      return;
+      if (files.length === 0 || isSingleFileTool || activeOperation.current) return;
     }
     if (files.length === 0 || activeOperation.current) return;
     if (isSingleFileTool && files.length > 1) {
-      showToast(`${tool?.name || 'This tool'} accepts only one PDF at a time. Please select a single file.`);
+      showToast(`${tool?.name || 'This tool'} accepts only one PDF at a time. Please select a single file.`, undefined, 'warning');
       return;
     }
     const newItems: StagedFile[] = files.map((f, i) => ({
@@ -285,7 +286,7 @@ export default function ToolPage(): ReactNode {
         if (res.outcome === 'failed_recovery_available' && res.recovery) {
           saveRecovery?.attachRetrySave?.(() => handleDownload());
         } else if (res.outcome === 'failed_original_intact') {
-          showToast(res.message || 'Replacement did not finish; original file remains intact.', 4000);
+          showToast(res.message || 'Replacement did not finish; original file remains intact.', 4000, 'warning');
         }
         return;
       }
@@ -294,11 +295,11 @@ export default function ToolPage(): ReactNode {
       setIsSaved(confirmed);
       showToast(confirmed
         ? res.displayPath ? `Saved ${savedName} to ${res.displayPath}` : `Saved ${savedName}`
-        : `Download started for ${savedName}`);
+        : `Download started for ${savedName}`, undefined, confirmed ? 'success' : 'neutral');
     } catch (err) {
       console.error('Failed to save file.');
       const message = err instanceof Error && err.message.trim() ? err.message : 'Failed to save file';
-      showToast(message);
+      showToast(message, undefined, 'error');
     } finally {
       isSavingRef.current = false;
     }
@@ -312,7 +313,7 @@ export default function ToolPage(): ReactNode {
     if (platformType === 'web') {
       const opened = openPdfInNewTab(outputBytes, finalFileName);
       if (!opened) {
-        showToast('Pop-up was blocked. Please allow pop-ups for this site, or use Save PDF.');
+        showToast('Pop-up was blocked. Please allow pop-ups for this site, or use Save PDF.', undefined, 'warning');
       }
     } else {
       if (shouldConfirm) {
@@ -341,13 +342,13 @@ export default function ToolPage(): ReactNode {
         bytes: outputBytes,
       });
       if (outcome.status !== 'canceled' && outcome.status !== 'shared') {
-        showToast(outcome.message);
+        showToast(outcome.message, undefined, outcome.ok ? 'info' : 'error');
       }
     } catch (err) {
       console.error('Failed to share output PDF.');
       const message =
         err instanceof Error && err.message.trim() ? err.message : 'Failed to share PDF.';
-      showToast(message);
+      showToast(message, undefined, 'error');
     } finally {
       isSharingRef.current = false;
       setIsSharing(false);
@@ -418,12 +419,21 @@ export default function ToolPage(): ReactNode {
       <ModalDialog
         isOpen={!!readFailure}
         onClose={() => setReadFailure(null)}
-        title="Could not add files"
+        title={(readFailure?.importedCount ?? 0) > 0 ? 'Some files could not be added' : 'Could not add files'}
         description={
           <>
-            <p>No files from this selection were added. These files could not be read.</p>
+            <p>
+              {(readFailure?.importedCount ?? 0) > 0
+                ? `Added ${readFailure?.importedCount} ${readFailure?.importedCount === 1 ? 'file' : 'files'}. ${readFailure?.names.length} could not be read and ${readFailure?.names.length === 1 ? 'was' : 'were'} skipped.`
+                : 'No files from this selection were added. These files could not be read.'}
+            </p>
             <ul style={{ overflowWrap: 'anywhere', maxHeight: '30vh', overflowY: 'auto', marginTop: '8px' }}>
-              {readFailure?.names.map((name, i) => <li key={i}><bdi>{name}</bdi></li>)}
+              {(readFailure?.details ?? readFailure?.names.map((name) => ({ name, reason: '' })))?.map((item, i) => (
+                <li key={i}>
+                  <bdi>{item.name}</bdi>
+                  {item.reason ? ` — ${item.reason}` : ''}
+                </li>
+              ))}
             </ul>
           </>
         }
@@ -432,13 +442,13 @@ export default function ToolPage(): ReactNode {
       >
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px', justifyContent: 'flex-end', marginTop: '16px' }}>
           <button type="button" className="btn btn-secondary" onClick={() => setReadFailure(null)}>
-            Cancel import
+            {(readFailure?.importedCount ?? 0) > 0 ? 'Keep added files' : 'Cancel import'}
           </button>
           <button type="button" className="btn btn-primary" onClick={() => {
             setReadFailure(null);
             readFailure?.retry();
           }}>
-            Try again
+            {(readFailure?.importedCount ?? 0) > 0 ? 'Retry failed files' : 'Try again'}
           </button>
         </div>
       </ModalDialog>
@@ -538,10 +548,10 @@ export default function ToolPage(): ReactNode {
           onFilesSelectedStart={handleFilesSelectedStart}
           onFilesSelected={handleFilesAdded}
           onMultipleRejected={() => {
-            showToast(`${tool.name} accepts only one PDF at a time. Please select a single file.`);
+            showToast(`${tool.name} accepts only one PDF at a time. Please select a single file.`, undefined, 'warning');
           }}
           onFileRejected={(message) => {
-            showToast(message);
+            showToast(message, undefined, 'warning');
           }}
         />
       )}
@@ -581,7 +591,7 @@ export default function ToolPage(): ReactNode {
                   onFilesSelectedStart={handleFilesSelectedStart}
                   onFilesSelected={handleFilesAdded}
                   onFileRejected={(message) => {
-                    showToast(message);
+                    showToast(message, undefined, 'warning');
                   }}
                   className="add"
                 />
@@ -616,6 +626,7 @@ export default function ToolPage(): ReactNode {
     return (
       <ToolWebLayout
         toolName={copy?.heading ?? tool.name}
+        guide={copy && status === 'idle' && !stagedFiles.length && !hasDraft ? toolGuides[tool.id] : undefined}
         otherTools={otherTools}
         onComingSoonClick={(e: ReactMouseEvent) => {
           e.preventDefault();

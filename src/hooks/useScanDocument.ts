@@ -5,6 +5,7 @@ import { sharePdfDocument, type ShareOutcome } from '../platform/share';
 import { ViewerContext } from '../viewer/viewerContextDef';
 import { useSaveRecovery } from './useSaveRecovery';
 import { useToast } from './useToast';
+import type { ToastTone } from '../components/toastContextDef';
 
 /**
  * Explicit platform guard ensuring scanner UI and native bridge calls only exist on Android.
@@ -16,7 +17,7 @@ export function isAndroidScannerSupported(platform = getPlatformType()): boolean
 export interface ScanToViewerDeps {
   loadFile?: (file: OpenedFile) => void;
   setIsLoading: (loading: boolean) => void;
-  showToast: (message: string, durationMs?: number) => void;
+  showToast: (message: string, durationMs?: number, tone?: ToastTone) => void;
   saveFile?: (bytes: Uint8Array, fileName: string, mimeType?: string) => Promise<SaveFileResult | void>;
   sharePdf?: (params: { fileName?: string; bytes?: Uint8Array | null }) => Promise<ShareOutcome>;
   attachRetrySave?: (retryFn: () => Promise<void>) => void;
@@ -30,7 +31,7 @@ async function handleSaveScannedPdf(
 ): Promise<'saved' | 'cancelled' | 'error'> {
   const saveFn = deps.saveFile ?? platformApi.saveFile;
   if (!saveFn) {
-    deps.showToast('Saving files is unavailable on this device.');
+    deps.showToast('Saving files is unavailable on this device.', undefined, 'error');
     return 'error';
   }
 
@@ -38,19 +39,19 @@ async function handleSaveScannedPdf(
     const res = await saveFn(file.bytes, file.name, 'application/pdf');
     if (res && res.saved === false) {
       if (res.outcome === 'cancelled') {
-        deps.showToast('Save cancelled');
         return 'cancelled';
       }
       if (res.outcome === 'failed_recovery_available' && res.recovery) {
         deps.attachRetrySave?.(async () => {
           await handleSaveScannedPdf(file, deps);
         });
-        deps.showToast(res.message || 'Could not complete save. Recovery backup preserved.', 4000);
+        deps.showToast(res.message || 'Could not complete save. Recovery backup preserved.', 4000, 'warning');
         return 'error';
       }
       deps.showToast(
         res.message || 'Could not save PDF; any existing file remains intact.',
         4000,
+        'warning',
       );
       return 'error';
     }
@@ -60,6 +61,8 @@ async function handleSaveScannedPdf(
       res && 'displayPath' in res && res.displayPath
         ? `Saved ${savedName} to ${res.displayPath}`
         : `Saved ${savedName}`,
+      undefined,
+      'success',
     );
     return 'saved';
   } catch (err) {
@@ -67,7 +70,7 @@ async function handleSaveScannedPdf(
       err instanceof Error && err.message.trim()
         ? err.message
         : 'Could not save scanned PDF.';
-    deps.showToast(message);
+    deps.showToast(message, undefined, 'error');
     return 'error';
   }
 }
@@ -97,7 +100,7 @@ export async function runScanToViewerHandoff(
         return 'cancelled';
       }
       if (shareOutcome.status !== 'shared') {
-        deps.showToast(shareOutcome.message);
+        deps.showToast(shareOutcome.message, undefined, shareOutcome.ok ? 'info' : 'error');
         return shareOutcome.ok ? 'shared' : 'error';
       }
       return 'shared';
@@ -110,7 +113,7 @@ export async function runScanToViewerHandoff(
       err instanceof Error && err.message.trim()
         ? err.message
         : 'Could not scan document. Please try again.';
-    deps.showToast(message);
+    deps.showToast(message, undefined, 'error');
     return 'error';
   }
 }

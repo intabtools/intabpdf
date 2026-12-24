@@ -121,26 +121,6 @@ describe('Viewer Controls & Navigation Logic', () => {
     });
   });
 
-  describe('Distraction-Free Mode & State Synchronization Contract', () => {
-    it('resets distraction-free state when shell layout is restored externally', () => {
-      let isDistractionFree = true;
-      let padlockVisible = true;
-
-      const onLayoutChange = (showAppLayout: boolean) => {
-        if (showAppLayout && isDistractionFree) {
-          isDistractionFree = false;
-          padlockVisible = false;
-        }
-      };
-
-      // AppShell restores layout (e.g. user pressed Escape or Android Back)
-      onLayoutChange(true);
-
-      expect(isDistractionFree).toBe(false);
-      expect(padlockVisible).toBe(false);
-    });
-  });
-
   describe('Document Close & Lifecycle Cleanup', () => {
     it('clears active file, search query, and matches upon close', () => {
       let currentFile: { name: string } | null = { name: 'sample.pdf' };
@@ -266,40 +246,15 @@ describe('Viewer Controls & Navigation Logic', () => {
       expect(validateAndJump('abc')).toEqual({ valid: false, targetPage: null });
       expect(validateAndJump('')).toEqual({ valid: false, targetPage: null });
     });
-
-    it('verifies distraction-free reading mode operates cleanly without floating pill overlay', () => {
-      let isDistractionFree = false;
-      let showAppLayout = true;
-
-      const enterDistractionFree = () => {
-        isDistractionFree = true;
-        showAppLayout = false;
-      };
-
-      const exitDistractionFree = () => {
-        isDistractionFree = false;
-        showAppLayout = true;
-      };
-
-      // Entering distraction-free mode hides app shell layout for immersive reading
-      enterDistractionFree();
-      expect(isDistractionFree).toBe(true);
-      expect(showAppLayout).toBe(false);
-
-      // Exiting distraction-free mode via toolbar toggle restores app shell layout
-      exitDistractionFree();
-      expect(isDistractionFree).toBe(false);
-      expect(showAppLayout).toBe(true);
-    });
   });
 
   describe('Preservation of Working Web Flow', () => {
-    it('keeps embedded viewer route disabled on web and redirects to home', () => {
-      expect(isScreenEnabled('viewer', 'web')).toBe(false);
+    it('exposes embedded web Viewer only during development', () => {
+      expect(isScreenEnabled('viewer', 'web')).toBe(import.meta.env.DEV);
       expect(isScreenEnabled('viewer', 'electron')).toBe(true);
       expect(isScreenEnabled('viewer', 'android')).toBe(true);
 
-      expect(resolveDestination('/viewer', 'web')).toBe('/');
+      expect(resolveDestination('/viewer', 'web')).toBe(import.meta.env.DEV ? '/viewer' : '/');
       expect(resolveDestination('/viewer', 'electron')).toBe('/viewer');
       expect(resolveDestination('/viewer', 'android')).toBe('/viewer');
     });
@@ -353,45 +308,33 @@ describe('Viewer Controls & Navigation Logic', () => {
       expect(getThumbnailToggleAction(1280)).toBe('desktop-rail');
     });
 
-    it('keeps padlock toggle, page navigation, fullscreen exit, and close-PDF actions distinct and functional', () => {
+    it('keeps page navigation, fullscreen exit, and close-PDF actions distinct and functional', () => {
       // Starting state: viewer opened with 10 pages in normal mode
       let showAppLayout = true;
-      let isDistractionFree = false;
       let isFullscreen = false;
       let currentPage = 1;
       const numPages = 10;
       let currentDocument: string | null = 'sample.pdf';
 
-      // 1. Enter padlock mode (distraction-free)
-      const togglePadlock = () => {
-        isDistractionFree = !isDistractionFree;
-        showAppLayout = !isDistractionFree;
-      };
-      togglePadlock();
-      expect(isDistractionFree).toBe(true);
-      expect(showAppLayout).toBe(false);
-      expect(isFullscreen).toBe(false);
-      expect(currentPage).toBe(1);
-
-      // 2. Page navigation works inside padlock mode
+      // 1. Page navigation works in normal mode
       const jumpToPage = (p: number) => {
         currentPage = Math.max(1, Math.min(numPages, p));
       };
       jumpToPage(4);
       expect(currentPage).toBe(4);
-      expect(isDistractionFree).toBe(true); // Still in padlock mode
+      expect(isFullscreen).toBe(false);
 
-      // 3. Enter fullscreen from padlock mode
+      // 2. Enter fullscreen hides app shell layout with page preserved
       const enterFs = () => {
         isFullscreen = true;
-        isDistractionFree = false;
+        showAppLayout = false;
       };
       enterFs();
       expect(isFullscreen).toBe(true);
-      expect(isDistractionFree).toBe(false);
-      expect(currentPage).toBe(4); // Page preserved
+      expect(showAppLayout).toBe(false);
+      expect(currentPage).toBe(4);
 
-      // 4. Exit fullscreen returns to normal mode with page preserved
+      // 3. Exit fullscreen returns to normal mode with page preserved
       const exitFs = () => {
         isFullscreen = false;
         showAppLayout = true;
@@ -401,17 +344,9 @@ describe('Viewer Controls & Navigation Logic', () => {
       expect(showAppLayout).toBe(true);
       expect(currentPage).toBe(4);
 
-      // 5. Re-enter padlock mode
-      togglePadlock();
-      expect(isDistractionFree).toBe(true);
-      expect(showAppLayout).toBe(false);
-
-      // 6. Close PDF: exits padlock mode, clears document, and restores shell
+      // 4. Close PDF from fullscreen exits fullscreen, clears document, and restores shell
+      enterFs();
       const closePdf = () => {
-        if (isDistractionFree) {
-          isDistractionFree = false;
-          showAppLayout = true;
-        }
         if (isFullscreen) {
           isFullscreen = false;
           showAppLayout = true;
@@ -421,7 +356,6 @@ describe('Viewer Controls & Navigation Logic', () => {
       };
       closePdf();
       expect(currentDocument).toBeNull();
-      expect(isDistractionFree).toBe(false);
       expect(showAppLayout).toBe(true);
       expect(currentPage).toBe(1);
     });
@@ -430,7 +364,6 @@ describe('Viewer Controls & Navigation Logic', () => {
       let isSearchOpen = true;
       let mobileThumbnailsOpen = true;
       let isFullscreen = true;
-      let isDistractionFree = false;
 
       const handleDismissal = () => {
         if (isSearchOpen) {
@@ -444,10 +377,6 @@ describe('Viewer Controls & Navigation Logic', () => {
         if (isFullscreen) {
           isFullscreen = false;
           return 'exited-fullscreen';
-        }
-        if (isDistractionFree) {
-          isDistractionFree = false;
-          return 'exited-distraction-free';
         }
         return 'unhandled';
       };
@@ -464,11 +393,6 @@ describe('Viewer Controls & Navigation Logic', () => {
       // Step 3: Exits fullscreen next
       expect(handleDismissal()).toBe('exited-fullscreen');
       expect(isFullscreen).toBe(false);
-
-      // Switch to distraction-free to test padlock dismissal
-      isDistractionFree = true;
-      expect(handleDismissal()).toBe('exited-distraction-free');
-      expect(isDistractionFree).toBe(false);
 
       // Final step: Unhandled by viewer, passes to AppShell router
       expect(handleDismissal()).toBe('unhandled');

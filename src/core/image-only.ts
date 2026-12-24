@@ -57,7 +57,7 @@ function checkWidgets(page: PDFPage) {
   return widgets;
 }
 
-function inspectPage(page: PDFPage) {
+export function inspectPage(page: PDFPage) {
   const media = box(page.node.MediaBox());
   const crop = box(page.node.CropBox() ?? page.node.MediaBox());
   const rotation = page.getRotation().angle;

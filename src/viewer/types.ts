@@ -3,6 +3,14 @@ import type { Dispatch, FocusEvent, RefObject, SetStateAction } from 'react';
 import type { PageSize, PdfDocument } from './renderPage';
 import type { PdfLinkService } from './pdfLinks';
 
+export type ViewRotation = 0 | 90 | 180 | 270;
+
+export function rotatePageSize(size: PageSize, viewRotation: ViewRotation = 0): PageSize {
+  return viewRotation % 180 !== 0
+    ? { width: size.height, height: size.width }
+    : size;
+}
+
 export interface SearchMatch {
   id: number;
   pageNumber: number;
@@ -22,6 +30,7 @@ export interface VisiblePageProps {
   selectedMatch?: SearchMatch | null;
   linkService?: PdfLinkService;
   allowCopying?: boolean;
+  viewRotation?: ViewRotation;
 }
 
 export interface PageThumbnailProps {
@@ -29,6 +38,7 @@ export interface PageThumbnailProps {
   pageNumber: number;
   baseSize: PageSize;
   isActive: boolean;
+  viewRotation?: ViewRotation;
   onClick: () => void;
 }
 
@@ -42,8 +52,6 @@ export interface UseViewerFullscreenOptions {
 }
 
 export interface UseViewerFullscreenResult {
-  isDistractionFree: boolean;
-  setIsDistractionFree: Dispatch<SetStateAction<boolean>>;
   isFullscreen: boolean;
   setIsFullscreen: Dispatch<SetStateAction<boolean>>;
   autoHideControls: boolean;
@@ -58,9 +66,6 @@ export interface UseViewerFullscreenResult {
   handleControlsPointerLeave: () => void;
   handleControlsFocus: () => void;
   handleControlsBlur: (e: FocusEvent<HTMLDivElement>) => void;
-  enterDistractionFree: () => void;
-  exitDistractionFree: () => void;
-  toggleDistractionFree: () => void;
   enterFullscreen: () => Promise<void>;
   exitFullscreen: () => Promise<void>;
   toggleFullscreen: () => Promise<void>;

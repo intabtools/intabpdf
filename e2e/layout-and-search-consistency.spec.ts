@@ -14,8 +14,9 @@ test.describe('Phase 1 & 2: CommandPalette search and Tool UI layout consistency
     await expect(searchInput).toBeVisible();
 
     const emptyOptions = page.locator('#pl button.pi');
-    expect(await emptyOptions.count()).toBe(16);
+    expect(await emptyOptions.count()).toBe(17);
     await expect(page.locator('#pl')).toContainText('PDF Viewer');
+    await expect(page.locator('#pl')).toContainText('PDF Editor');
     await expect(page.locator('#pl')).toContainText('Extract text');
 
     for (const [query, expected] of [
@@ -53,12 +54,13 @@ test.describe('Phase 1 & 2: CommandPalette search and Tool UI layout consistency
     await page.keyboard.press('Escape');
     await expect(searchInput).toBeHidden();
 
-    // On Web, PDF Viewer entry must be excluded
+    // The development website supports local Viewer handoff
     await page.goto('/');
     await page.locator('.wsb, .wsi').first().click();
     await expect(page.getByRole('textbox', { name: 'Search tools' })).toBeVisible();
-    await expect(page.locator('#pl')).not.toContainText('PDF Viewer');
-    expect(await page.locator('#pl button.pi').count()).toBe(15);
+    await expect(page.locator('#pl')).toContainText('PDF Viewer');
+    await expect(page.locator('#pl')).toContainText('PDF Editor');
+    expect(await page.locator('#pl button.pi').count()).toBe(17);
   });
 
   test('Two-column tools maintain consistent padding, column placement, dividers, and >=44px mobile CTAs', async ({ page }) => {

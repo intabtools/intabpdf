@@ -10,12 +10,16 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -23,8 +27,11 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import android.content.res.Configuration
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -44,6 +51,7 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
@@ -52,7 +60,9 @@ import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -132,276 +142,258 @@ fun CameraFoundationScreen(
         }
     }
 
-    Column(
-        modifier = modifier
-            .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background)
-            .statusBarsPadding()
-            .navigationBarsPadding(),
-        verticalArrangement = Arrangement.SpaceBetween,
-    ) {
-        // Top control bar
-        Row(
+    val isLandscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
+    LaunchedEffect(isLandscape) {
+        focusTapPoint = null
+    }
+    val effectiveCount = maxOf(uiState.capturedCount, sessionPageCount)
+    val closeButton: @Composable () -> Unit = {
+        Surface(
+            shape = CircleShape,
+            color = MaterialTheme.colorScheme.surface.copy(alpha = 0.88f),
             modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
+                .size(48.dp)
+                .clip(CircleShape)
+                .clickable(onClick = onClose)
+                .semantics { contentDescription = "Close scanner" },
         ) {
-            Surface(
-                shape = CircleShape,
-                color = MaterialTheme.colorScheme.surface.copy(alpha = 0.88f),
-                modifier = Modifier
-                    .size(48.dp)
-                    .clip(CircleShape)
-                    .clickable(onClick = onClose)
-                    .semantics { contentDescription = "Close scanner" },
-            ) {
-                Box(contentAlignment = Alignment.Center) {
-                    Text(
-                        text = "✕",
-                        color = MaterialTheme.colorScheme.onSurface,
-                        style = MaterialTheme.typography.titleMedium,
-                    )
+            Box(contentAlignment = Alignment.Center) {
+                val tint = MaterialTheme.colorScheme.onSurface
+                Canvas(Modifier.size(24.dp)) {
+                    val u = size.width / 24
+                    drawLine(tint, Offset(6 * u, 6 * u), Offset(18 * u, 18 * u), 2 * u, StrokeCap.Round)
+                    drawLine(tint, Offset(6 * u, 18 * u), Offset(18 * u, 6 * u), 2 * u, StrokeCap.Round)
                 }
-            }
-
-            Surface(
-                shape = RoundedCornerShape(999.dp),
-                color = if (uiState.autoCaptureEnabled) {
-                    MaterialTheme.colorScheme.primaryContainer
-                } else {
-                    MaterialTheme.colorScheme.surface
-                },
-                border = BorderStroke(
-                    width = 1.dp,
-                    color = if (uiState.autoCaptureEnabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline,
-                ),
-                modifier = Modifier
-                    .clip(RoundedCornerShape(999.dp))
-                    .clickable {
-                        controller.setAutoCaptureEnabled(!uiState.autoCaptureEnabled)
-                    },
-            ) {
-                Text(
-                    text = if (uiState.autoCaptureEnabled) "Auto-Capture: ON" else "Auto-Capture: OFF",
-                    color = if (uiState.autoCaptureEnabled) {
-                        MaterialTheme.colorScheme.onPrimaryContainer
-                    } else {
-                        MaterialTheme.colorScheme.onSurface
-                    },
-                    style = MaterialTheme.typography.labelLarge,
-                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-                )
-            }
-
-            if (uiState.hasFlashUnit) {
-                Surface(
-                    shape = CircleShape,
-                    color = if (uiState.isTorchEnabled) {
-                        MaterialTheme.colorScheme.primary
-                    } else {
-                        MaterialTheme.colorScheme.surface.copy(alpha = 0.88f)
-                    },
-                    modifier = Modifier
-                        .size(48.dp)
-                        .clip(CircleShape)
-                        .clickable { controller.toggleTorch() }
-                        .semantics {
-                            contentDescription = if (uiState.isTorchEnabled) "Turn off flash" else "Turn on flash"
-                        },
-                ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Text(
-                            text = "Flash",
-                            color = if (uiState.isTorchEnabled) {
-                                MaterialTheme.colorScheme.onPrimary
-                            } else {
-                                MaterialTheme.colorScheme.onSurface.copy(alpha = 0.78f)
-                            },
-                            style = MaterialTheme.typography.labelSmall,
-                            fontWeight = FontWeight.SemiBold,
-                        )
-                    }
-                }
-            } else {
-                Spacer(modifier = Modifier.size(48.dp))
             }
         }
-
-        // CameraX 4:3 Preview box with synchronized document boundary overlay & focus reticle
+    }
+    // Re-attach the active CameraX Preview use case whenever Compose swaps between
+    // portrait and landscape layouts without tearing down the bound camera session.
+    val previewContent: @Composable (Modifier) -> Unit = { previewModifier ->
         Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .weight(1f),
-            contentAlignment = Alignment.Center,
+            modifier = previewModifier
+                .background(Color.Black)
+                .pointerInput(controller) {
+                    detectTapGestures { offset ->
+                        focusTapPoint = offset
+                        controller.tapToFocus(offset)
+                    }
+                },
         ) {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .aspectRatio(3f / 4f)
-                    .background(Color.Black)
-                    .pointerInput(controller) {
-                        detectTapGestures { offset ->
-                            focusTapPoint = offset
-                            controller.tapToFocus(offset)
+            AndroidView(
+                factory = {
+                    controller.createPreviewView().also {
+                        if (!latestIsImportingGallery && latestCanBindCamera()) {
+                            controller.bindToLifecycle(lifecycleOwner)
                         }
-                    },
+                    }
+                },
+                update = { view ->
+                    controller.attachPreviewView(view)
+                    if (!latestIsImportingGallery && latestCanBindCamera()) {
+                        val bindState = controller.uiState.value.bindState
+                        if (bindState is CameraBindState.Idle) {
+                            controller.bindToLifecycle(lifecycleOwner)
+                        }
+                    }
+                },
+                onRelease = { view ->
+                    controller.detachPreviewView(view)
+                },
+                modifier = Modifier.fillMaxSize(),
+            )
+
+            DocumentBoundaryOverlay(
+                targetQuad = uiState.overlayQuad,
+                isLocked = uiState.isQuadLocked,
+                imageAspectRatio = uiState.analysisAspectRatio,
+            )
+
+            FocusReticleOverlay(focusPoint = focusTapPoint)
+
+            androidx.compose.animation.AnimatedVisibility(
+                visible = showShutterFlash,
+                enter = fadeIn(animationSpec = tween(40)),
+                exit = fadeOut(animationSpec = tween(120)),
             ) {
-                AndroidView(
-                    factory = {
-                        controller.createPreviewView().also {
-                            if (!latestIsImportingGallery && latestCanBindCamera()) {
-                                controller.bindToLifecycle(lifecycleOwner)
-                            }
-                        }
-                    },
-                    modifier = Modifier.fillMaxSize(),
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(Color.White.copy(alpha = 0.35f)),
                 )
+            }
 
-                DocumentBoundaryOverlay(
-                    targetQuad = uiState.overlayQuad,
-                    isLocked = uiState.isQuadLocked,
-                    imageAspectRatio = uiState.analysisAspectRatio,
-                )
-
-                FocusReticleOverlay(focusPoint = focusTapPoint)
-
-                androidx.compose.animation.AnimatedVisibility(
-                    visible = showShutterFlash,
-                    enter = fadeIn(animationSpec = tween(40)),
-                    exit = fadeOut(animationSpec = tween(120)),
-                ) {
+            when (val state = uiState.bindState) {
+                is CameraBindState.Idle,
+                is CameraBindState.Binding -> {
                     Box(
                         modifier = Modifier
                             .fillMaxSize()
-                            .background(Color.White.copy(alpha = 0.35f)),
-                    )
+                            .background(Color.Black.copy(alpha = 0.45f)),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        CircularProgressIndicator(color = InTabColors.BrandIndigoLight)
+                    }
                 }
 
-                when (val state = uiState.bindState) {
-                    is CameraBindState.Idle,
-                    is CameraBindState.Binding -> {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .background(Color.Black.copy(alpha = 0.45f)),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            CircularProgressIndicator(color = InTabColors.BrandIndigoLight)
-                        }
-                    }
-
-                    is CameraBindState.Unavailable -> {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.92f))
-                                .padding(24.dp),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                Text(
-                                    text = "Camera preview unavailable",
-                                    color = MaterialTheme.colorScheme.onSurface,
-                                    style = MaterialTheme.typography.titleMedium,
-                                )
-                                Spacer(modifier = Modifier.height(8.dp))
-                                Text(
-                                    text = state.reason,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    textAlign = TextAlign.Center,
-                                    style = MaterialTheme.typography.bodySmall,
-                                )
-                                Spacer(modifier = Modifier.height(16.dp))
-                                OutlinedButton(onClick = { controller.bindToLifecycle(lifecycleOwner) }) {
-                                    Text("Retry camera")
-                                }
+                is CameraBindState.Unavailable -> {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.92f))
+                            .padding(24.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            Text(
+                                text = "Camera preview unavailable",
+                                color = MaterialTheme.colorScheme.onSurface,
+                                style = MaterialTheme.typography.titleMedium,
+                            )
+                            Spacer(modifier = Modifier.height(8.dp))
+                            Text(
+                                text = state.reason,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                textAlign = TextAlign.Center,
+                                style = MaterialTheme.typography.bodySmall,
+                            )
+                            Spacer(modifier = Modifier.height(16.dp))
+                            OutlinedButton(onClick = { controller.bindToLifecycle(lifecycleOwner) }) {
+                                Text("Retry camera")
                             }
                         }
                     }
-
-                    is CameraBindState.Ready -> Unit
                 }
 
-                val feedbackBannerText = when (val feedback = uiState.captureFeedback) {
-                    is CaptureFeedbackState.Capturing -> if (feedback.autoCaptured) "Auto-capturing page…" else "Capturing full-res page…"
-                    is CaptureFeedbackState.Success -> if (feedback.detectionRecovered) {
-                        "Saved page ${feedback.pageCount} (border fallback — ready for crop later)"
+                is CameraBindState.Ready -> Unit
+            }
+
+            val feedbackBannerText = when (val feedback = uiState.captureFeedback) {
+                is CaptureFeedbackState.Capturing -> if (feedback.autoCaptured) "Auto-capturing page…" else "Capturing full-res page…"
+                is CaptureFeedbackState.Success -> if (feedback.detectionRecovered) {
+                    "Saved page ${feedback.pageCount} (border fallback — ready for crop later)"
+                } else {
+                    "Saved full-res page ${feedback.pageCount}"
+                }
+                is CaptureFeedbackState.Failure -> feedback.message
+                is CaptureFeedbackState.Idle -> null
+            }
+
+            if (feedbackBannerText != null) {
+                val isFailure = uiState.captureFeedback is CaptureFeedbackState.Failure
+                Surface(
+                    color = if (isFailure) {
+                        MaterialTheme.colorScheme.error.copy(alpha = 0.94f)
                     } else {
-                        "Saved full-res page ${feedback.pageCount}"
-                    }
-                    is CaptureFeedbackState.Failure -> feedback.message
-                    is CaptureFeedbackState.Idle -> null
-                }
-
-                if (feedbackBannerText != null) {
-                    val isFailure = uiState.captureFeedback is CaptureFeedbackState.Failure
-                    Surface(
-                        color = if (isFailure) {
-                            MaterialTheme.colorScheme.error.copy(alpha = 0.94f)
-                        } else {
-                            MaterialTheme.colorScheme.surface.copy(alpha = 0.94f)
-                        },
-                        shape = RoundedCornerShape(10.dp),
-                        modifier = Modifier
-                            .align(Alignment.BottomCenter)
-                            .padding(bottom = 14.dp, start = 16.dp, end = 16.dp),
-                    ) {
-                        Text(
-                            text = feedbackBannerText,
-                            color = if (isFailure) MaterialTheme.colorScheme.onError else MaterialTheme.colorScheme.onSurface,
-                            style = MaterialTheme.typography.bodySmall,
-                            textAlign = TextAlign.Center,
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                        )
-                    }
+                        MaterialTheme.colorScheme.surface.copy(alpha = 0.94f)
+                    },
+                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .padding(bottom = 14.dp, start = 16.dp, end = 16.dp),
+                ) {
+                    Text(
+                        text = feedbackBannerText,
+                        color = if (isFailure) MaterialTheme.colorScheme.onError else MaterialTheme.colorScheme.onSurface,
+                        style = MaterialTheme.typography.bodySmall,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                    )
                 }
             }
         }
-
-        // Bottom control bar with Auto-Capture countdown ring & page counter
+    }
+    val galleryButton: @Composable () -> Unit = {
         Surface(
-            color = MaterialTheme.colorScheme.surface,
-            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(999.dp),
+            color = MaterialTheme.colorScheme.surfaceVariant,
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+            modifier = Modifier
+                .clip(RoundedCornerShape(999.dp))
+                .clickable(enabled = !isImportingGallery, onClick = onOpenGallery)
+                .semantics { contentDescription = "Import from gallery" },
+        ) {
+            Text(
+                text = if (isImportingGallery) "Loading…" else "Gallery",
+                color = MaterialTheme.colorScheme.onSurface,
+                style = MaterialTheme.typography.labelMedium,
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+            )
+        }
+    }
+    val reviewButton: @Composable () -> Unit = {
+        Surface(
+            shape = RoundedCornerShape(999.dp),
+            color = MaterialTheme.colorScheme.primary,
+            modifier = Modifier
+                .clip(RoundedCornerShape(999.dp))
+                .clickable(onClick = onOpenReview)
+                .semantics { contentDescription = "Review $effectiveCount pages" },
+        ) {
+            Text(
+                text = "Review ($effectiveCount)",
+                color = MaterialTheme.colorScheme.onPrimary,
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+            )
+        }
+    }
+
+    if (isLandscape) {
+        Row(
+            modifier = modifier
+                .fillMaxSize()
+                .background(MaterialTheme.colorScheme.background)
+                .statusBarsPadding()
+                .navigationBarsPadding(),
         ) {
             Column(
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 20.dp, vertical = 14.dp),
+                    .fillMaxHeight()
+                    .padding(horizontal = 12.dp, vertical = 12.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.SpaceBetween,
             ) {
-                Text(
-                    text = if (isRetakeMode) "Retaking page • Capture replacement" else hintMessage(uiState),
-                    color = if (isRetakeMode) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                    style = MaterialTheme.typography.bodySmall,
-                    textAlign = TextAlign.Center,
-                )
-                Spacer(modifier = Modifier.height(12.dp))
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                ) {
-                    Box(modifier = Modifier.size(width = 96.dp, height = 56.dp), contentAlignment = Alignment.CenterStart) {
-                        Surface(
-                            shape = RoundedCornerShape(999.dp),
-                            color = MaterialTheme.colorScheme.surfaceVariant,
-                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(999.dp))
-                                .clickable(enabled = !isImportingGallery, onClick = onOpenGallery)
-                                .semantics { contentDescription = "Import from gallery" },
-                        ) {
-                            Text(
-                                text = if (isImportingGallery) "Loading…" else "Gallery",
-                                color = MaterialTheme.colorScheme.onSurface,
-                                style = MaterialTheme.typography.labelMedium,
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                            )
-                        }
-                    }
+                closeButton()
+                TorchButton(uiState.hasFlashUnit, uiState.isTorchEnabled, controller::toggleTorch)
+            }
 
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxHeight()
+                    .clipToBounds(),
+                contentAlignment = Alignment.Center,
+            ) {
+                previewContent(Modifier.fillMaxSize())
+            }
+
+            Surface(
+                color = MaterialTheme.colorScheme.surface,
+                modifier = Modifier
+                    .widthIn(min = 248.dp, max = 280.dp)
+                    .fillMaxHeight(),
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center,
+                ) {
+                    Text(
+                        text = if (isRetakeMode) "Retaking page • Capture replacement" else hintMessage(uiState),
+                        color = if (isRetakeMode) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                        style = MaterialTheme.typography.bodySmall,
+                        textAlign = TextAlign.Center,
+                    )
+                    Spacer(modifier = Modifier.height(10.dp))
+                    CaptureModeSegmentedControl(
+                        autoCaptureEnabled = uiState.autoCaptureEnabled,
+                        onSelectAuto = controller::setAutoCaptureEnabled,
+                    )
+                    Spacer(modifier = Modifier.height(12.dp))
                     ShutterButtonWithProgress(
                         enabled = uiState.bindState is CameraBindState.Ready && uiState.captureFeedback !is CaptureFeedbackState.Capturing,
                         autoCaptureProgress = uiState.autoCaptureProgress,
@@ -410,28 +402,158 @@ fun CameraFoundationScreen(
                             controller.captureManual()
                         },
                     )
-
-                    Box(modifier = Modifier.size(width = 96.dp, height = 56.dp), contentAlignment = Alignment.CenterEnd) {
-                        val effectiveCount = maxOf(uiState.capturedCount, sessionPageCount)
+                    Spacer(modifier = Modifier.height(12.dp))
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        galleryButton()
                         if (effectiveCount > 0 && !isRetakeMode) {
-                            Surface(
-                                shape = RoundedCornerShape(999.dp),
-                                color = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(999.dp))
-                                    .clickable(onClick = onOpenReview)
-                                    .semantics { contentDescription = "Review $effectiveCount pages" },
-                            ) {
-                                Text(
-                                    text = "Review ($effectiveCount)",
-                                    color = MaterialTheme.colorScheme.onPrimary,
-                                    style = MaterialTheme.typography.labelMedium,
-                                    fontWeight = FontWeight.SemiBold,
-                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                                )
+                            reviewButton()
+                        }
+                    }
+                }
+            }
+        }
+    } else {
+        Column(
+            modifier = modifier
+                .fillMaxSize()
+                .background(MaterialTheme.colorScheme.background)
+                .statusBarsPadding()
+                .navigationBarsPadding(),
+            verticalArrangement = Arrangement.SpaceBetween,
+        ) {
+            // Top control bar
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                closeButton()
+
+                Spacer(modifier = Modifier.weight(1f))
+
+                TorchButton(uiState.hasFlashUnit, uiState.isTorchEnabled, controller::toggleTorch)
+            }
+
+            // CameraX 4:3 Preview box with synchronized document boundary overlay & focus reticle
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f)
+                    .clipToBounds(),
+                contentAlignment = Alignment.Center,
+            ) {
+                previewContent(
+                    Modifier
+                        .fillMaxWidth()
+                        .aspectRatio(3f / 4f),
+                )
+            }
+
+            // Bottom control bar with Auto-Capture countdown ring & page counter
+            Surface(
+                color = MaterialTheme.colorScheme.surface,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 20.dp, vertical = 14.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    Text(
+                        text = if (isRetakeMode) "Retaking page • Capture replacement" else hintMessage(uiState),
+                        color = if (isRetakeMode) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                        style = MaterialTheme.typography.bodySmall,
+                        textAlign = TextAlign.Center,
+                    )
+                    Spacer(modifier = Modifier.height(10.dp))
+                    CaptureModeSegmentedControl(
+                        autoCaptureEnabled = uiState.autoCaptureEnabled,
+                        onSelectAuto = controller::setAutoCaptureEnabled,
+                    )
+                    Spacer(modifier = Modifier.height(12.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Box(modifier = Modifier.size(width = 96.dp, height = 56.dp), contentAlignment = Alignment.CenterStart) {
+                            galleryButton()
+                        }
+
+                        ShutterButtonWithProgress(
+                            enabled = uiState.bindState is CameraBindState.Ready && uiState.captureFeedback !is CaptureFeedbackState.Capturing,
+                            autoCaptureProgress = uiState.autoCaptureProgress,
+                            onCapture = {
+                                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                controller.captureManual()
+                            },
+                        )
+
+                        Box(modifier = Modifier.size(width = 96.dp, height = 56.dp), contentAlignment = Alignment.CenterEnd) {
+                            if (effectiveCount > 0 && !isRetakeMode) {
+                                reviewButton()
                             }
                         }
                     }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun CaptureModeSegmentedControl(
+    autoCaptureEnabled: Boolean,
+    onSelectAuto: (Boolean) -> Unit,
+) {
+    Surface(
+        shape = RoundedCornerShape(999.dp),
+        color = MaterialTheme.colorScheme.surfaceVariant,
+        modifier = Modifier
+            .width(220.dp)
+            .height(48.dp),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(3.dp)
+                .selectableGroup(),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            listOf("Manual" to false, "Auto" to true).forEach { (label, isAuto) ->
+                val selected = autoCaptureEnabled == isAuto
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxHeight()
+                        .clip(RoundedCornerShape(999.dp))
+                        .background(
+                            if (selected) MaterialTheme.colorScheme.primary else Color.Transparent,
+                        )
+                        .selectable(
+                            selected = selected,
+                            role = Role.RadioButton,
+                            onClick = { onSelectAuto(isAuto) },
+                        ),
+                ) {
+                    Text(
+                        text = label,
+                        maxLines = 1,
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                        color = if (selected) {
+                            MaterialTheme.colorScheme.onPrimary
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        },
+                    )
                 }
             }
         }
@@ -636,6 +758,46 @@ fun CameraPermissionScreen(
             modifier = Modifier.fillMaxWidth(),
         ) {
             Text("Cancel")
+        }
+    }
+}
+
+@Composable
+private fun TorchButton(available: Boolean, enabled: Boolean, onToggle: () -> Unit) {
+    val active = available && enabled
+    val colors = MaterialTheme.colorScheme
+    val tint = when {
+        !available -> colors.onSurface.copy(alpha = 0.38f)
+        active -> colors.onPrimary
+        else -> colors.onSurface
+    }
+    Surface(
+        shape = CircleShape,
+        color = if (active) colors.primary else colors.surface.copy(alpha = 0.88f),
+        modifier = Modifier
+            .size(48.dp)
+            .clip(CircleShape)
+            .toggleable(active, enabled = available, role = Role.Switch) { onToggle() }
+            .semantics { contentDescription = if (available) "Flash" else "Flash unavailable" },
+    ) {
+        Box(contentAlignment = Alignment.Center) {
+            Canvas(Modifier.size(24.dp)) {
+                val u = size.width / 24
+                val bolt = Path().apply {
+                    moveTo(14 * u, 2 * u)
+                    lineTo(4 * u, 14 * u)
+                    lineTo(11 * u, 14 * u)
+                    lineTo(9 * u, 22 * u)
+                    lineTo(20 * u, 10 * u)
+                    lineTo(13 * u, 10 * u)
+                    close()
+                }
+                if (active) drawPath(bolt, tint)
+                drawPath(bolt, tint, style = Stroke(width = 2 * u, join = StrokeJoin.Round))
+                if (!available) {
+                    drawLine(tint, Offset(3 * u, 3 * u), Offset(21 * u, 21 * u), 2 * u, StrokeCap.Round)
+                }
+            }
         }
     }
 }

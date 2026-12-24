@@ -1,5 +1,6 @@
 // PDF link resolution, URL validation, and internal destination navigation service.
 import { openPdfExternalUrl, type PdfExternalLinkResult } from '../platform';
+import type { ToastTone } from '../components/toastContextDef';
 import type { PdfDocument } from './renderPage';
 
 export interface PdfLinkService {
@@ -27,10 +28,10 @@ export interface CreatePdfLinkServiceOptions {
  */
 export function notifyPdfExternalLinkOutcome(
   result: PdfExternalLinkResult,
-  showToast: (message: string, duration?: number) => void,
+  showToast: (message: string, duration?: number, tone?: ToastTone) => void,
 ): void {
   if (result.status === 'blocked' || result.status === 'failed') {
-    showToast(result.reason, 4000);
+    showToast(result.reason, 4000, result.status === 'failed' ? 'error' : 'warning');
   }
 }
 
