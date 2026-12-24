@@ -183,3 +183,13 @@ Context: An intermediate `'inline'` stage in `useLoadingStage` caused a fixed bo
 Decision: Remove the intermediate `'inline'` loading stage and `.processing-compact` presentation so operations transition directly from the `160ms` anti-flash delay to the full-screen `ProcessingLoadingScreen` (with `PdfLoadingScreen` for Viewer document opens). Omit progress toasts, successful-import toasts, redundant processing-success toasts and unnecessary cancellation notices. Retain toasts for saves, downloads, clipboard operations, failures, permission errors and warnings. On partial multi-file imports, retain readable files and report failed items with safe reasons and targeted retry in the persistent dialog. See [Loading and toast policy](code-quality.md#loading-and-toast-policy).
 
 Consequences: Consistent, distraction-free feedback across web, desktop and Android with fewer transient notifications and better resilience during partial multi-file imports.
+
+## 020: Shared static Editor fonts, ES module workers, production Editor and lightweight web manifest
+
+Status: accepted
+
+Context: Duplicating base64-encoded Editor font bundles across the main application and classic worker builds inflated `pdfWorker` to ~20.3 MB and added duplicate font payload across `app.asar` and Android APKs. For 2.5.0, the PDF Editor needed to leave `import.meta.env.DEV` across all platforms, and web installation needed to stay lightweight without service-worker caching risks.
+
+Decision: Switch Vite workers to ES module format (`worker: { format: 'es' }`), store the 32 unmodified static `.ttf` faces once under `public/fonts/editor/` with SHA-256 verification and lazy per-face `fetch()` in `src/core/editor/bundledFonts.ts`, enable the PDF Editor by default (`VITE_ENABLE_EDITOR !== 'false'`) while keeping preview builds forced `noindex`, and ship a standards-compliant `public/manifest.webmanifest` (with separate `any` and `maskable` icons) linked only from `scripts/prerender.tsx` with no service worker, managed offline cache, or custom update mechanism.
+
+Consequences: Distributed font payload dropped from `39,382,296 B` (16 duplicate JS chunks) to `14,767,492 B` (32 single-copy `.ttf` files), `pdfWorker` dropped to `588,602 B`, and all platforms run the same offline-verified fonts without remote requests. Web visitors get native standalone browser installation without risking stale service-worker caches, while guaranteed offline operation stays on the Windows, Linux and Android apps.

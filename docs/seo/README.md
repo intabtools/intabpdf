@@ -1,6 +1,9 @@
 # InTabPDF SEO Strategy & Research (2026-12-24)
 
-**Status:** Local SEO implementation complete on `feature/seo` (A1, Editor testing feature flag, A2, A3, A4 readiness, A5 Hindi/Hinglish pilot, Tracks C/D/E docs, runtime privacy verification, reproducible compression benchmarks, and Track B SEO verification). Awaiting owner review, manual commit, Cloudflare testing variable setup, and future domain-migration/release approvals. Deferred GitHub Actions CI failures remain unresolved release blockers (no full application regression pass claimed).
+> [!IMPORTANT]
+> **Historical research index (2.4.0 baseline):** Documents in this folder record the CP1–CP3 research and baseline decisions made when InTabPDF was at `2.4.0` with `/editor` gated behind `import.meta.env.DEV`. As of InTabPDF `2.5.0` (`testing` at `a28df2e`), the PDF Editor is enabled by default (`VITE_ENABLE_EDITOR !== 'false'`), **23** public pages are prerendered on production web builds (while preview builds remain forced `noindex`), local CI/Vitest/ESLint/Playwright checks pass, and live domain migration (`pdf.intabtools.in`) plus Search Console/Bing verification remain pending owner approval. See [reconciliation-and-roadmap.md](reconciliation-and-roadmap.md) and [../website-seo.md](../website-seo.md) for current status.
+
+**Status:** Historical research preserved; local SEO implementation integrated into `testing`. Domain migration (`pdf.intabtools.in`), Cloudflare Bulk Redirects, and Search Console/Bing submissions remain pending owner approval.
 **Product baseline:** InTabPDF `2.4.0` on `testing` (`79f4940`), `main` at `14a88b5`, `feature/scanner-improvements` (`3bc4cd6`, intentionally suspended).
 **Primary market focus:** India-first, global-compatible organic search discovery (including future PDF Editor indexing strategy once released).
 **Constraints:** Preserve React/Vite static prerendering, local-only zero-upload processing, offline desktop/Android support, zero accounts/tracking/ads/AI bloat, no new functional features, preserve the PDF Editor `import.meta.env.DEV` production gate until explicit release approval, and keep scanner development deferred.
