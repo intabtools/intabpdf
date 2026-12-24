@@ -42,6 +42,7 @@ import {
 import {
   FONT_FACE_META,
   fontFaceCode,
+  isEmbeddedFontFamily,
   layoutTextBox,
   TEXT_BOX_PAD,
 } from '../core/editor/textLayout';
@@ -415,9 +416,9 @@ function SceneObjectSvg({
                 fontFamily={faceMeta.cssFamily}
                 fontSize={o.fontSize}
                 letterSpacing={o.letterSpacing}
-                textLength={o.fontFamily === 'liberation' ? line.width : undefined}
-                lengthAdjust={o.fontFamily === 'liberation' ? 'spacingAndGlyphs' : undefined}
-                style={{ fontKerning: o.fontFamily === 'liberation' || o.letterSpacing ? 'none' : 'auto', fontVariantLigatures: 'none' }}
+                textLength={isEmbeddedFontFamily(o.fontFamily) ? line.width : undefined}
+                lengthAdjust={isEmbeddedFontFamily(o.fontFamily) ? 'spacingAndGlyphs' : undefined}
+                style={{ fontKerning: isEmbeddedFontFamily(o.fontFamily) || o.letterSpacing ? 'none' : 'auto', fontVariantLigatures: 'none' }}
                 fontWeight={faceMeta.bold ? 700 : 400}
                 fontStyle={faceMeta.italic ? 'italic' : 'normal'}
                 xmlSpace="preserve"
@@ -1339,7 +1340,7 @@ export default function PageSurface({
               fontSize: `${editingTarget.fontSize * scale}px`,
               lineHeight: String(editingTarget.lineHeight),
               letterSpacing: `${(editingTarget.letterSpacing ?? 0) * scale}px`,
-              fontKerning: editingTarget.fontFamily === 'liberation' || editingTarget.letterSpacing ? 'none' : 'auto',
+              fontKerning: isEmbeddedFontFamily(editingTarget.fontFamily) || editingTarget.letterSpacing ? 'none' : 'auto',
               fontVariantLigatures: 'none',
               fontWeight: editingTarget.bold ? 700 : 400,
               fontStyle: editingTarget.italic ? 'italic' : 'normal',

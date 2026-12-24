@@ -1,5 +1,6 @@
 import { symbolLabels } from '../core/editor/symbols';
-import liberationLicense from '../core/editor/fonts/OFL.txt?raw';
+import liberationLicense from '../core/editor/licenses/OFL.txt?raw';
+import dejavuLicense from '../core/editor/licenses/DEJAVU_LICENSE.txt?raw';
 import { useLayoutEffect, useRef } from 'react';
 import {
   AlignCenter,
@@ -54,6 +55,7 @@ import {
 import {
   MAX_TEXT_LENGTH,
   FONT_FACE_META, fontFaceCode,
+  isEmbeddedFontFamily,
   findUnsupportedTextChars,
   layoutTextBox,
   MAX_FONT_SIZE,
@@ -67,10 +69,17 @@ import {
 } from '../core/editor/textLayout';
 
 const FONT_FAMILY_LABELS: Record<StandardFontFamily, string> = {
-  liberation: 'Liberation Sans',
   helvetica: 'Helvetica',
   times: 'Times',
   courier: 'Courier',
+  liberation: 'Liberation Sans',
+  'liberation-serif': 'Liberation Serif',
+  'liberation-mono': 'Liberation Mono',
+  caladea: 'Caladea',
+  carlito: 'Carlito',
+  'noto-sans': 'Noto Sans',
+  'noto-serif': 'Noto Serif',
+  'dejavu-sans': 'DejaVu Sans',
 };
 import ColorPicker from './ColorPicker';
 import type { EditorToolMode } from './PageSurface';
@@ -432,7 +441,7 @@ export default function EditorInspector({
                     <textarea
                       ref={textInputRef}
                       className="ed-textarea"
-                      style={{ fontKerning: singleItem.fontFamily === 'liberation' || singleItem.letterSpacing ? 'none' : 'auto',
+                      style={{ fontKerning: isEmbeddedFontFamily(singleItem.fontFamily) || singleItem.letterSpacing ? 'none' : 'auto',
                         fontVariantLigatures: 'none', letterSpacing: `${(singleItem.letterSpacing ?? 0) / singleItem.fontSize}em`,
                         lineHeight: singleItem.lineHeight, fontWeight: singleItem.bold ? 700 : 400,
                         fontStyle: singleItem.italic ? 'italic' : 'normal', textAlign: singleItem.align,
@@ -530,12 +539,12 @@ export default function EditorInspector({
                     </label>
                   </div>
 
-                  {singleItem.fontFamily === 'liberation' && (
+                  {isEmbeddedFontFamily(singleItem.fontFamily) && (
                     <details className="ed-field">
-                      <summary>Liberation Sans 2.1.5 · License</summary>
-                      <small>Supports selected Latin, Greek and Cyrillic letters. Use precomposed accents.</small>
+                      <summary>{FONT_FAMILY_LABELS[singleItem.fontFamily]} · License</summary>
+                      <small>Supports selected Latin, Greek and Cyrillic letters (precomposed, no complex shaping).</small>
                       <small style={{ whiteSpace: 'pre-wrap', userSelect: 'text', overflowWrap: 'anywhere' }}>
-                        {liberationLicense}
+                        {singleItem.fontFamily === 'dejavu-sans' ? dejavuLicense : liberationLicense}
                       </small>
                     </details>
                   )}

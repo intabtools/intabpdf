@@ -1,7 +1,17 @@
 import { isLiberation, liberationMetrics, type LiberationFace } from './liberation'
 import { StandardFontEmbedder, StandardFonts } from 'pdf-lib'
 
-export type StandardFontFamily = 'helvetica' | 'times' | 'courier' | 'liberation'
+export type EmbeddedFontFamily =
+  | 'liberation'
+  | 'liberation-serif'
+  | 'liberation-mono'
+  | 'caladea'
+  | 'carlito'
+  | 'noto-sans'
+  | 'noto-serif'
+  | 'dejavu-sans'
+
+export type StandardFontFamily = 'helvetica' | 'times' | 'courier' | EmbeddedFontFamily
 export type TextAlign = 'left' | 'center' | 'right'
 export type FontFaceCode =
   | LiberationFace
@@ -18,7 +28,37 @@ export type FontFaceCode =
   | 'CO'
   | 'CBO'
 
-export const STANDARD_FONT_FAMILIES: readonly StandardFontFamily[] = ['helvetica', 'times', 'courier', 'liberation']
+export const EMBEDDED_FONT_FAMILIES: readonly EmbeddedFontFamily[] = [
+  'liberation',
+  'liberation-serif',
+  'liberation-mono',
+  'caladea',
+  'carlito',
+  'noto-sans',
+  'noto-serif',
+  'dejavu-sans',
+]
+
+export const EXPANDED_FONT_FAMILIES: readonly EmbeddedFontFamily[] = [
+  'liberation-serif',
+  'liberation-mono',
+  'caladea',
+  'carlito',
+  'noto-sans',
+  'noto-serif',
+  'dejavu-sans',
+]
+
+export function isEmbeddedFontFamily(family: StandardFontFamily): family is EmbeddedFontFamily {
+  return (EMBEDDED_FONT_FAMILIES as readonly string[]).includes(family)
+}
+
+export const STANDARD_FONT_FAMILIES: readonly StandardFontFamily[] = [
+  'helvetica',
+  'times',
+  'courier',
+  ...EMBEDDED_FONT_FAMILIES,
+]
 export const TEXT_ALIGNS: readonly TextAlign[] = ['left', 'center', 'right']
 export const TEXT_BOX_PAD = 4
 export const MIN_FONT_SIZE = 8
@@ -66,6 +106,34 @@ export const FONT_FACE_META: Record<
     bold: true,
     italic: true,
   },
+  LS: { baseFont: 'LiberationSerif', family: 'liberation-serif', cssFamily: 'InTabLiberationSerif', bold: false, italic: false },
+  LSB: { baseFont: 'LiberationSerif-Bold', family: 'liberation-serif', cssFamily: 'InTabLiberationSerif', bold: true, italic: false },
+  LSI: { baseFont: 'LiberationSerif-Italic', family: 'liberation-serif', cssFamily: 'InTabLiberationSerif', bold: false, italic: true },
+  LSBI: { baseFont: 'LiberationSerif-BoldItalic', family: 'liberation-serif', cssFamily: 'InTabLiberationSerif', bold: true, italic: true },
+  LM: { baseFont: 'LiberationMono', family: 'liberation-mono', cssFamily: 'InTabLiberationMono', bold: false, italic: false },
+  LMB: { baseFont: 'LiberationMono-Bold', family: 'liberation-mono', cssFamily: 'InTabLiberationMono', bold: true, italic: false },
+  LMI: { baseFont: 'LiberationMono-Italic', family: 'liberation-mono', cssFamily: 'InTabLiberationMono', bold: false, italic: true },
+  LMBI: { baseFont: 'LiberationMono-BoldItalic', family: 'liberation-mono', cssFamily: 'InTabLiberationMono', bold: true, italic: true },
+  CA: { baseFont: 'Caladea', family: 'caladea', cssFamily: 'InTabCaladea', bold: false, italic: false },
+  CAB: { baseFont: 'Caladea-Bold', family: 'caladea', cssFamily: 'InTabCaladea', bold: true, italic: false },
+  CAI: { baseFont: 'Caladea-Italic', family: 'caladea', cssFamily: 'InTabCaladea', bold: false, italic: true },
+  CABI: { baseFont: 'Caladea-BoldItalic', family: 'caladea', cssFamily: 'InTabCaladea', bold: true, italic: true },
+  CL: { baseFont: 'Carlito', family: 'carlito', cssFamily: 'InTabCarlito', bold: false, italic: false },
+  CLB: { baseFont: 'Carlito-Bold', family: 'carlito', cssFamily: 'InTabCarlito', bold: true, italic: false },
+  CLI: { baseFont: 'Carlito-Italic', family: 'carlito', cssFamily: 'InTabCarlito', bold: false, italic: true },
+  CLBI: { baseFont: 'Carlito-BoldItalic', family: 'carlito', cssFamily: 'InTabCarlito', bold: true, italic: true },
+  NS: { baseFont: 'NotoSans', family: 'noto-sans', cssFamily: 'InTabNotoSans', bold: false, italic: false },
+  NSB: { baseFont: 'NotoSans-Bold', family: 'noto-sans', cssFamily: 'InTabNotoSans', bold: true, italic: false },
+  NSI: { baseFont: 'NotoSans-Italic', family: 'noto-sans', cssFamily: 'InTabNotoSans', bold: false, italic: true },
+  NSBI: { baseFont: 'NotoSans-BoldItalic', family: 'noto-sans', cssFamily: 'InTabNotoSans', bold: true, italic: true },
+  NR: { baseFont: 'NotoSerif', family: 'noto-serif', cssFamily: 'InTabNotoSerif', bold: false, italic: false },
+  NRB: { baseFont: 'NotoSerif-Bold', family: 'noto-serif', cssFamily: 'InTabNotoSerif', bold: true, italic: false },
+  NRI: { baseFont: 'NotoSerif-Italic', family: 'noto-serif', cssFamily: 'InTabNotoSerif', bold: false, italic: true },
+  NRBI: { baseFont: 'NotoSerif-BoldItalic', family: 'noto-serif', cssFamily: 'InTabNotoSerif', bold: true, italic: true },
+  DV: { baseFont: 'DejaVuSans', family: 'dejavu-sans', cssFamily: 'InTabDejaVuSans', bold: false, italic: false },
+  DVB: { baseFont: 'DejaVuSans-Bold', family: 'dejavu-sans', cssFamily: 'InTabDejaVuSans', bold: true, italic: false },
+  DVI: { baseFont: 'DejaVuSans-Oblique', family: 'dejavu-sans', cssFamily: 'InTabDejaVuSans', bold: false, italic: true },
+  DVBI: { baseFont: 'DejaVuSans-BoldOblique', family: 'dejavu-sans', cssFamily: 'InTabDejaVuSans', bold: true, italic: true },
   H: {
     standardFont: StandardFonts.Helvetica,
     baseFont: 'Helvetica',
@@ -174,6 +242,13 @@ export function fontFaceCode(
   italic: boolean,
 ): FontFaceCode {
   if (family === 'liberation') return bold ? (italic ? 'LBI' : 'LB') : (italic ? 'LI' : 'L')
+  if (family === 'liberation-serif') return bold ? (italic ? 'LSBI' : 'LSB') : (italic ? 'LSI' : 'LS')
+  if (family === 'liberation-mono') return bold ? (italic ? 'LMBI' : 'LMB') : (italic ? 'LMI' : 'LM')
+  if (family === 'caladea') return bold ? (italic ? 'CABI' : 'CAB') : (italic ? 'CAI' : 'CA')
+  if (family === 'carlito') return bold ? (italic ? 'CLBI' : 'CLB') : (italic ? 'CLI' : 'CL')
+  if (family === 'noto-sans') return bold ? (italic ? 'NSBI' : 'NSB') : (italic ? 'NSI' : 'NS')
+  if (family === 'noto-serif') return bold ? (italic ? 'NRBI' : 'NRB') : (italic ? 'NRI' : 'NR')
+  if (family === 'dejavu-sans') return bold ? (italic ? 'DVBI' : 'DVB') : (italic ? 'DVI' : 'DV')
   if (family === 'times') {
     if (bold && italic) return 'TBI'
     if (bold) return 'TB'

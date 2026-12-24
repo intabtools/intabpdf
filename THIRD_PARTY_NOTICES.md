@@ -290,9 +290,19 @@ THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES WITH RE
    END OF TERMS AND CONDITIONS
 ```
 
-## Liberation Sans 2.1.5 (development Editor)
+## Bundled Editor fonts
 
-The Editor bundles the unmodified Regular, Bold, Italic and Bold Italic TrueType faces from Liberation Fonts 2.1.5. See the [upstream release](https://github.com/liberationfonts/liberation-fonts/releases/tag/2.1.5) and the accompanying `src/core/editor/fonts/OFL.txt`.
+The PDF Editor bundles unmodified static TrueType (`.ttf`) faces for the following open-source font families (see `public/fonts/editor/FONT_LICENSES.md`, `OFL.txt`, and `DEJAVU_LICENSE.txt`):
+
+- **Liberation Sans** (2.1.5), **Liberation Serif**, and **Liberation Mono** — SIL Open Font License 1.1 (`public/fonts/editor/OFL.txt`).
+- **Caladea** (Huerta Tipográfica / Crosextra) — SIL Open Font License 1.1.
+- **Carlito** (tyPoland Łukasz Dziedzic / Crosextra) — SIL Open Font License 1.1.
+- **Noto Sans** and **Noto Serif** (Google Noto) — SIL Open Font License 1.1.
+- **DejaVu Sans** — Bitstream Vera / Arev License (`public/fonts/editor/DEJAVU_LICENSE.txt`; DejaVu changes are in the public domain).
+
+### SIL Open Font License 1.1 (Liberation, Caladea, Carlito, Noto)
+
+See the [Liberation Fonts 2.1.5 release](https://github.com/liberationfonts/liberation-fonts/releases/tag/2.1.5) and `public/fonts/editor/OFL.txt`.
 
 ```
 Digitized data copyright (c) 2010 Google Corporation with Reserved Font Arimo, Tinos and Cousine.

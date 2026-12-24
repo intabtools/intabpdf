@@ -1,5 +1,5 @@
-import { bundledFaces, loadFace } from '../core/editor/bundledFonts';
-import { FONT_FACE_META } from '../core/editor/textLayout';
+import { ensureFamilyLoaded } from '../core/editor/bundledFonts';
+import { isEmbeddedFontFamily, type EmbeddedFontFamily } from '../core/editor/textLayout';
 import type { OpenedFile } from '../platform';
 import { destroyPdf, loadPdf, type PdfDocument } from '../viewer/renderPage';
 import { pdfProcessingService as service } from '../core/worker/service';
@@ -20,30 +20,25 @@ export type Session = {
   initialPage: number;
 };
 
-// Keep one verified set for the lifetime of this renderer. Register only
-// after every face loads so a failed style cannot trigger browser synthesis.
-let previewFonts: Promise<void> | undefined;
-async function loadPreviewFonts() {
-  const fonts = await Promise.all(bundledFaces.map(async face => {
-    const { cssFamily, bold, italic } = FONT_FACE_META[face];
-    return new FontFace(cssFamily, (await loadFace(face)).buffer, {
-      weight: bold ? '700' : '400', style: italic ? 'italic' : 'normal',
-    }).load();
-  }));
-  for (const font of fonts) document.fonts.add(font);
-}
-
 export async function prepareEditor(file: OpenedFile, signal: AbortSignal, viewer?: { page: number; pdf: PdfDocument }): Promise<Session> {
   signal.throwIfAborted();
   const problem = editorEligibility(file.bytes);
   if (problem) throw new Error(problem);
-  const inspection = service.execute('editor-open', { buffer: file.bytes }, { signal });
-  previewFonts ??= loadPreviewFonts().catch((cause) => {
-    previewFonts = undefined;
-    throw new Error('The local Liberation Sans fonts could not be loaded.', { cause });
-  });
-  const [{ pages, scene, background, assets, readonlyPages = [] }] =
-    await Promise.all([inspection, previewFonts]);
+  const { pages, scene, background, assets, readonlyPages = [] } =
+    await service.execute('editor-open', { buffer: file.bytes }, { signal });
+  signal.throwIfAborted();
+  // Lazy-load only embedded font families actually referenced by this document (zero bloat for Standard 14 PDFs).
+  const families = new Set<EmbeddedFontFamily>();
+  for (const page of scene?.pages ?? []) {
+    for (const obj of page.objects) {
+      if (obj.type === 'text' && isEmbeddedFontFamily(obj.fontFamily)) {
+        families.add(obj.fontFamily);
+      }
+    }
+  }
+  if (families.size) {
+    await Promise.all([...families].map(ensureFamilyLoaded));
+  }
   signal.throwIfAborted();
   // A restored scene requires a stripped PDF to avoid painting its artwork twice.
   // Only ViewerProvider owns and destroys the original reader proxy.

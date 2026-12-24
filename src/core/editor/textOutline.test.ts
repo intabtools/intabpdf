@@ -57,7 +57,7 @@ describe('text box outline schema, geometry, opacity and PDF export', () => {
       outlineOpacity: 0.4,
     };
     const page: PageScene = { page: 0, objects: [text], groups: [] };
-    expect(CURRENT_SCENE_VERSION).toBe(8);
+    expect(CURRENT_SCENE_VERSION).toBe(9);
     expect(sceneWriteVersion([page])).toBe(8);
     expect(objectStrokePad(text)).toBe(1.5);
     expect(pageOpacities([text])).toEqual([{ key: '07000400', fill: 0.7, stroke: 0.4 }]);

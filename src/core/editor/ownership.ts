@@ -337,7 +337,7 @@ class EmbeddedFonts {
       exact(s.dict, program ? ['Filter', 'Length', 'Length1'] : ['Filter', 'Length'])
       check(s.dict.get(name('Filter')) === name('FlateDecode') &&
         s.dict.get(name('Length'))?.toString() === String(s.contents.length), unsupported)
-      const bytes = await decode(s, program ? 512 * 1024 : 32 * 1024)
+      const bytes = await decode(s, program ? 1024 * 1024 : 32 * 1024)
       if (program) check(s.dict.get(name('Length1'))?.toString() === String(bytes.length), unsupported)
       this.edges.set(r, (this.edges.get(r) ?? 0) + 1)
       return bytes

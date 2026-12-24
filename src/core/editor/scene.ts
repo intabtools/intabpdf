@@ -733,7 +733,7 @@ export function textBoxIssue(item: TextObject): string {
   if (!item.text.trim()) return 'Enter text or cancel the edit. To remove the box, delete it.'
   if (item.text.length > MAX_TEXT_LENGTH) return 'Use up to 4,096 characters per text box.'
   const [bad] = findUnsupportedTextChars(item.text, item.fontFamily, item.bold, item.italic)
-  if (bad) return `Unsupported character U+${bad.codePoint.toString(16).toUpperCase().padStart(4, '0')} on line ${bad.line}. ${item.fontFamily === 'liberation' ? 'Use supported Latin, Greek or Cyrillic letters without combining marks.' : 'Use Latin text or choose Liberation Sans for Greek and Cyrillic.'}`
+  if (bad) return `Unsupported character U+${bad.codePoint.toString(16).toUpperCase().padStart(4, '0')} on line ${bad.line}. ${STANDARD_FONT_FAMILIES.includes(item.fontFamily) && item.fontFamily !== 'helvetica' && item.fontFamily !== 'times' && item.fontFamily !== 'courier' ? 'Use supported Latin, Greek or Cyrillic letters without combining marks.' : 'Use Latin text or choose an embedded open-source font (such as Liberation Sans, Noto Sans or DejaVu Sans) for Greek and Cyrillic.'}`
   return ''
 }
 

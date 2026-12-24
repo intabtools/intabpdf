@@ -111,9 +111,11 @@ import {
   type SceneObject,
   type TextObject,
 } from '../core/editor/scene';
+import { ensureFamilyLoaded, isFamilyMetricsReady } from '../core/editor/bundledFonts';
 import {
   findUnsupportedTextChars,
   getFontEmbedder,
+  isEmbeddedFontFamily,
   TEXT_BOX_PAD,
   layoutTextBox,
   MAX_FONT_SIZE,
@@ -1129,6 +1131,13 @@ function Workspace({ session, close, onPreviewFailure }: EntryProps & { session:
 
   function commitProps(id: string, patch: ObjectPropsPatch, adjusting = false) {
     if (busy || (adjusting && draft)) return;
+    if (patch.fontFamily && isEmbeddedFontFamily(patch.fontFamily) && !isFamilyMetricsReady(patch.fontFamily)) {
+      const targetFont = patch.fontFamily;
+      void ensureFamilyLoaded(targetFont)
+        .then(() => commitProps(id, patch, adjusting))
+        .catch(() => setError('Could not load the selected local font.'));
+      return;
+    }
     // Recompute every intermediate size from the original geometry. This
     // avoids cumulative rounding and retaining an intermediate text height.
     const source = adjusting ? committedScene.pages.find(p => p.page === page)?.objects : objects;
