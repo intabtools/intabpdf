@@ -2,9 +2,11 @@
 import { useContext, useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { Moon, Search, Sun } from 'lucide-react';
-import { Link, useLocation } from 'react-router-dom';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
 import CommandPalette from './CommandPalette';
 import Logo from './Logo';
+import { WebWorkspaceLoader } from './WebToolNavigation';
+import { useWebToolNavigation } from './webToolNavigationDef';
 import { useWebHeader } from '../hooks/useWebHeader';
 import { useShell } from '../hooks/useShell';
 import { useRouteScrollRestoration } from '../hooks/useRouteScrollRestoration';
@@ -28,6 +30,10 @@ export default function WebShell({
   showAppLayout = true,
 }: WebShellProps): ReactNode {
   const location = useLocation();
+  const navigate = useNavigate();
+  const webNav = useWebToolNavigation();
+  const isWebWorkspaceLoading =
+    webNav.enabled && (webNav.pending?.stage === 'workspace' || webNav.error !== null);
   const { setShowAppLayout, activeWorkspace = 'none', isDark: ctxDark, toggleTheme: ctxToggleTheme } = useShell();
   const webScrollRef = useRef<HTMLDivElement>(null);
   useRouteScrollRestoration(webScrollRef);
@@ -99,7 +105,7 @@ export default function WebShell({
     <div
       className={`app web ${!showAppLayout || isFullScreenOverlay || isDedicatedWorkspace ? 'full-bleed' : ''} ${
         isDedicatedWorkspace ? 'is-workspace' : ''
-      } ${isViewerLoading ? 'is-loading-pdf' : ''} ${isProcessingActive ? 'is-loading-processing' : ''}`}
+      } ${isWebWorkspaceLoading ? 'is-web-nav-loading' : ''} ${isViewerLoading ? 'is-loading-pdf' : ''} ${isProcessingActive ? 'is-loading-processing' : ''}`}
       style={!showAppLayout || isDedicatedWorkspace ? { height: '100%', overflow: 'hidden' } : undefined}
     >
       {isViewerLoading && <PdfLoadingScreen message="Opening PDF…" />}
@@ -127,7 +133,14 @@ export default function WebShell({
         aria-hidden={isFullScreenOverlay ? true : undefined}
       >
         {showWebChrome && (
-          <header className="wh">
+          <header
+            className="wh"
+            onClick={(e) => {
+              if (webNav.enabled && (webNav.pending || webNav.error) && (e.target as Element | null)?.closest('a')) {
+                webNav.cancelNavigation();
+              }
+            }}
+          >
           <div className="whi">
             <Link to="/" className="wlogo" aria-label="InTab PDF home">
               <Logo size={30} />
@@ -219,7 +232,21 @@ export default function WebShell({
         </header>
       )}
 
-      <main className={`wmain ${isDedicatedWorkspace ? 'flush' : ''}`}>{children}</main>
+      <main className={`wmain ${isDedicatedWorkspace ? 'flush' : ''}`}>
+        {isWebWorkspaceLoading ? (
+          <WebWorkspaceLoader
+            label={webNav.error?.label ?? webNav.pending?.label ?? 'tool'}
+            error={webNav.error?.message ?? null}
+            onRetry={webNav.retryNavigation}
+            onDismiss={() => {
+              webNav.clearError();
+              if (location.pathname !== '/') navigate('/');
+            }}
+          />
+        ) : (
+          children
+        )}
+      </main>
 
       {showWebChrome && (
         <footer className="wf">

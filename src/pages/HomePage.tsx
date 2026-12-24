@@ -8,6 +8,7 @@ import { useScanDocument, isAndroidScannerSupported } from '../hooks/useScanDocu
 import { useShell } from '../hooks/useShell';
 import { useToast } from '../hooks/useToast';
 import { useViewer } from '../hooks/useViewer';
+import { getDestinationLabel, useWebToolNavigation } from '../components/webToolNavigationDef';
 import { resolveViewerNavigationTarget } from '../viewer/viewerContextDef';
 import { getPlatformType, openPdfInNewTab } from '../platform';
 import { EDITOR_ENABLED } from '../config/features';
@@ -21,6 +22,7 @@ export default function HomePage(): ReactNode {
   const { shell } = useShell();
   const { showToast } = useToast();
   const { isScanning, launchScanner } = useScanDocument();
+  const webNav = useWebToolNavigation();
 
   const navigateToViewerRoute = () => {
     const target = resolveViewerNavigationTarget(
@@ -33,9 +35,39 @@ export default function HomePage(): ReactNode {
     }
   };
 
-  const handleToolClick = (_e: MouseEvent, toolId: string) => {
+  const handleToolClick = (e: MouseEvent, toolId: string) => {
     if (!isToolImplemented(toolId)) {
+      e.preventDefault();
       showToast('Coming soon: tool is under development');
+      return;
+    }
+    if (
+      webNav.enabled &&
+      e.button === 0 &&
+      !e.metaKey &&
+      !e.ctrlKey &&
+      !e.shiftKey &&
+      !e.altKey
+    ) {
+      const path = `/tool/${toolId}`;
+      if (webNav.navigateToTool(path, getDestinationLabel(path))) {
+        e.preventDefault();
+      }
+    }
+  };
+
+  const handleEditorCardClick = (e: MouseEvent) => {
+    if (
+      webNav.enabled &&
+      e.button === 0 &&
+      !e.metaKey &&
+      !e.ctrlKey &&
+      !e.shiftKey &&
+      !e.altKey
+    ) {
+      if (webNav.navigateToTool('/editor', 'PDF Editor')) {
+        e.preventDefault();
+      }
     }
   };
 
@@ -97,41 +129,78 @@ export default function HomePage(): ReactNode {
             <div key={category}>
               <h3 className="wgl">{category}</h3>
               <div className="wgrid">
-                {EDITOR_ENABLED && category === 'Sign and convert' && (
-                  <Link
-                    to="/editor"
-                    className="tc"
-                    aria-label="PDF Editor: Add text boxes, shapes and drawings locally"
-                  >
-                    <span className="tci">
-                      <ToolIcon name="pen" size={22} />
-                    </span>
-                    <span>
-                      <b>PDF Editor</b>
-                      <small>Add text boxes, shapes and drawings locally</small>
-                    </span>
-                  </Link>
-                )}
-                {tools.map((tool) => (
-                  <Link
-                    key={tool.id}
-                    to={`/tool/${tool.id}`}
-                    onClick={(e) => handleToolClick(e, tool.id)}
-                    className="tc"
-                    aria-label={`${tool.name}: ${tool.description}`}
-                  >
-                    <span className="tci">
-                      <ToolIcon name={tool.icon} size={22} />
-                    </span>
-                    <span>
-                      <b>{tool.name}</b>
-                      <small>{tool.description}</small>
-                      {tool.availability === 'coming-soon' && (
-                        <span className="badge-cs">Coming soon</span>
-                      )}
-                    </span>
-                  </Link>
-                ))}
+                {EDITOR_ENABLED && category === 'Sign and convert' && (() => {
+                  const isPending = webNav.enabled && webNav.pending?.path === '/editor';
+                  const showSpinner = isPending && webNav.pending?.stage === 'spinner';
+                  return (
+                    <Link
+                      to="/editor"
+                      onClick={handleEditorCardClick}
+                      className={`tc${isPending ? ' tc-pending' : ''}`}
+                      aria-busy={isPending || undefined}
+                      aria-label="PDF Editor: Add text boxes, shapes and drawings locally"
+                    >
+                      <span className="tci">
+                        {showSpinner ? (
+                          <span className="tc-spinner" aria-hidden="true" />
+                        ) : (
+                          <ToolIcon name="pen" size={22} />
+                        )}
+                      </span>
+                      <span className="tc-copy-stack">
+                        <span className={showSpinner ? 'tc-copy-hidden' : undefined} aria-hidden={showSpinner || undefined}>
+                          <b>PDF Editor</b>
+                          <small>Add text boxes, shapes and drawings locally</small>
+                        </span>
+                        {showSpinner && (
+                          <span className="tc-copy-opening">
+                            <b>PDF Editor</b>
+                            <small>Opening PDF Editor…</small>
+                          </span>
+                        )}
+                      </span>
+                    </Link>
+                  );
+                })()}
+                {tools.map((tool) => {
+                  const path = `/tool/${tool.id}`;
+                  const label = getDestinationLabel(path);
+                  const isPending = webNav.enabled && webNav.pending?.path === path;
+                  const showSpinner = isPending && webNav.pending?.stage === 'spinner';
+                  return (
+                    <Link
+                      key={tool.id}
+                      to={path}
+                      onClick={(e) => handleToolClick(e, tool.id)}
+                      className={`tc${isPending ? ' tc-pending' : ''}`}
+                      aria-busy={isPending || undefined}
+                      aria-label={`${tool.name}: ${tool.description}`}
+                    >
+                      <span className="tci">
+                        {showSpinner ? (
+                          <span className="tc-spinner" aria-hidden="true" />
+                        ) : (
+                          <ToolIcon name={tool.icon} size={22} />
+                        )}
+                      </span>
+                      <span className="tc-copy-stack">
+                        <span className={showSpinner ? 'tc-copy-hidden' : undefined} aria-hidden={showSpinner || undefined}>
+                          <b>{tool.name}</b>
+                          <small>{tool.description}</small>
+                          {tool.availability === 'coming-soon' && (
+                            <span className="badge-cs">Coming soon</span>
+                          )}
+                        </span>
+                        {showSpinner && (
+                          <span className="tc-copy-opening">
+                            <b>{tool.name}</b>
+                            <small>Opening {label}…</small>
+                          </span>
+                        )}
+                      </span>
+                    </Link>
+                  );
+                })}
               </div>
             </div>
           );

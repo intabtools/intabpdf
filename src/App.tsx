@@ -17,15 +17,22 @@ import { setKeepScreenAwake } from './platform/screenAwake';
 
 import { useLoadingStage } from './hooks/useLoadingStage';
 import ProcessingLoadingScreen from './components/ProcessingLoadingScreen';
+import { WebToolNavigationProvider, WebWorkspaceLoader } from './components/WebToolNavigation';
+import {
+  getDestinationLabel,
+  loadEditorPage,
+  loadToolPage,
+  loadViewerPage,
+} from './components/webToolNavigationDef';
 import HomePage from './pages/HomePage';
 
 // On-demand lazy-loaded secondary screens; HomePage loads eagerly for instant initial paint
-const EditorPage = EDITOR_ENABLED ? lazy(() => import('./editor/EditorPage')) : null;
-const ViewerPage = lazy(() => import('./viewer/ViewerPage'));
+const EditorPage = EDITOR_ENABLED ? lazy(loadEditorPage) : null;
+const ViewerPage = lazy(loadViewerPage);
 import AboutPage from './pages/AboutPage';
 import GuidePage from './pages/GuidePage';
 import { CONTENT_PAGE_LIST } from './web/contentPages';
-const ToolPage = lazy(() => import('./pages/ToolPage'));
+const ToolPage = lazy(loadToolPage);
 
 // A Viewer-initiated edit keeps the reader's DOM and React state, while
 // Activity disconnects shortcuts, subscriptions and rendering effects.
@@ -115,8 +122,16 @@ function EditorFallback() {
   );
 }
 
+function WebRouteFallback({ label }: { label: string }) {
+  const stage = useLoadingStage(true);
+  return stage === 'pending' ? null : <WebWorkspaceLoader label={label} />;
+}
+
 function PageSuspenseFallback() {
   const location = useLocation();
+  if (getPlatformType() === 'web') {
+    return <WebRouteFallback label={getDestinationLabel(location.pathname)} />;
+  }
   if (EDITOR_ENABLED && location.pathname === '/editor') {
     return <EditorFallback />;
   }
@@ -189,6 +204,7 @@ export default function App(): ReactNode {
         <FileConflictProvider>
           <SaveRecoveryProvider>
             <ViewerProvider>
+            <WebToolNavigationProvider>
             <ScreenAwakeSync />
             <ShellContainer>
               <ScreenErrorBoundary>
@@ -249,6 +265,7 @@ export default function App(): ReactNode {
                 </Suspense>
               </ScreenErrorBoundary>
             </ShellContainer>
+            </WebToolNavigationProvider>
             </ViewerProvider>
           </SaveRecoveryProvider>
         </FileConflictProvider>

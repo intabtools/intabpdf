@@ -11,6 +11,7 @@ import { isAndroidScannerSupported, useScanDocument } from '../hooks/useScanDocu
 import { useToast } from '../hooks/useToast';
 import { filterAndRankPaletteItems, type SearchablePaletteItem } from './commandPaletteSearch';
 import ToolIcon from './ToolIcon';
+import { getDestinationLabel, useWebToolNavigation } from './webToolNavigationDef';
 
 interface CommandPaletteProps {
   isOpen: boolean;
@@ -26,6 +27,7 @@ export default function CommandPalette({ isOpen, onClose }: CommandPaletteProps)
   const listRef = useRef<HTMLDivElement>(null);
   const navigate = useNavigate();
   const { showToast } = useToast();
+  const webNav = useWebToolNavigation();
   const { launchScanner } = useScanDocument();
   const showAndroidScanner = isAndroidScannerSupported();
 
@@ -83,8 +85,10 @@ export default function CommandPalette({ isOpen, onClose }: CommandPaletteProps)
             keywords: ['editor', 'edit', 'text', 'draw', 'shapes', 'pdf'],
             icon: 'pen',
             action: () => {
-              navigate('/editor');
               onClose();
+              if (!(webNav.enabled && webNav.navigateToTool('/editor', 'PDF Editor'))) {
+                navigate('/editor');
+              }
             },
           },
         ]
@@ -124,9 +128,14 @@ export default function CommandPalette({ isOpen, onClose }: CommandPaletteProps)
     icon: t.icon,
     action: () => {
       onClose();
-      navigate(`/tool/${t.id}`);
       if (!isToolImplemented(t.id)) {
+        navigate(`/tool/${t.id}`);
         showToast('Coming soon: tool is under development');
+        return;
+      }
+      const path = `/tool/${t.id}`;
+      if (!(webNav.enabled && webNav.navigateToTool(path, getDestinationLabel(path)))) {
+        navigate(path);
       }
     },
   }));

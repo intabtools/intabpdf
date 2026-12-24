@@ -177,7 +177,7 @@ test('lazy Editor announces loading with shared reduced-motion artwork', async (
   const wait = new Promise<void>(r => { release = r; });
   await page.route('**/src/editor/EditorPage.tsx*', async route => { await wait; await route.continue(); });
   await page.goto('/editor', { waitUntil: 'domcontentloaded' });
-  const loading = page.getByRole('status').filter({ hasText: 'Loading Editor' });
+  const loading = page.getByRole('status').filter({ hasText: 'Loading PDF Editor' });
   try {
     await expect(loading).toBeVisible();
     await expect(loading.locator('.paper-orbit-sheet').first()).toHaveCSS('animation-name', 'none');
