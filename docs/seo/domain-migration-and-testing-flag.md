@@ -17,9 +17,9 @@ Why the Editor was missing from `https://testing.intabpdf.pages.dev`:
 - `vite.config.ts` compiles `'import.meta.env.DEV': 'false'` during every `vite build`.
 - Cloudflare Pages' `testing` branch build runs `npm run build` (production-mode Vite build), so all old `import.meta.env.DEV` Editor gates tree-shook the Editor out.
 
-**Fixed architecture (`src/config/features.ts`):**
-- `EDITOR_ENABLED = import.meta.env.DEV || import.meta.env.VITE_ENABLE_EDITOR === 'true'`
-- `PUBLIC_EDITOR_ENABLED = import.meta.env.VITE_ENABLE_EDITOR === 'true' && import.meta.env.VITE_INDEX_EDITOR === 'true'`
+**2.5.0 release update (`src/config/features.ts`):**
+- `EDITOR_ENABLED = import.meta.env.VITE_ENABLE_EDITOR !== 'false'` (enabled by default across production web, Windows, Linux, and Android unless explicitly opted out).
+- `PUBLIC_EDITOR_ENABLED = EDITOR_ENABLED && import.meta.env.VITE_INDEX_EDITOR !== 'false'` (production `main` indexes `/editor`; `scripts/prerender.tsx` still forces `noindex` and excludes `/editor` from `sitemap.xml` on every preview branch where `CF_PAGES_BRANCH !== 'main'`).
 - Unrelated dev tools (`WebShell` App/Desktop view switcher, `AppHeader`/`StatusBar` dev switchers, `isScreenEnabled('viewer', 'web')`) remain strictly on `import.meta.env.DEV`.
 
 **Cloudflare Pages Dashboard steps (DO NOT run automatically; manual owner action):**

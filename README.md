@@ -25,7 +25,7 @@
   <a href="SECURITY.md"><strong>Security</strong></a>
 </p>
 
-Open a tool in your browser, choose your files and save the result. For offline use, download the Windows, Linux or Android app.
+Open a tool in your browser, choose your files and save the result. Compatible browsers can also install the site as a standalone web app via its web app manifest (no service worker or custom offline caching). For offline use, download the Windows, Linux or Android app.
 
 ## Screenshots
 
@@ -78,6 +78,7 @@ Open a tool in your browser, choose your files and save the result. For offline 
 - Create PDFs from images or text. Export pages as PNG or JPEG, or extract existing text. There’s no OCR for scans.
 - Compress a PDF or a batch. Keep text by default, or turn pages into color, grayscale or one-bit black-and-white images.
 - Set a password or [unlock supported PDFs](docs/api-reference.md#editing-protected-pdfs). Draw, type or import a signature. This adds a visual stamp and does not digitally certify the file.
+- Edit PDFs with overlay text boxes (optional outlines, 11 offline fonts including 8 embedded open-source families), shapes, arrows, drawings, signatures and cropped images (up to 16 MiB and 50 pages). Existing embedded PDF text is not rewritten.
 - Read PDFs in a browser tab or use the built-in Viewer on desktop and Android. On Android you can also scan paper documents.
 
 For a strict upload limit, choose **Image-only** and enter the exact number of bytes per PDF. This removes searchable text and interactive fields. Check the [compression options](docs/api-reference.md#choosing-a-compression-method) and preview the result. Some files will miss the target or grow.

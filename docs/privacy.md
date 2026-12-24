@@ -4,7 +4,7 @@ InTabPDF processes PDFs on your device. No account is required. The app has no a
 
 ## What leaves the device
 
-The browser downloads the site and loads additional code as you use tools. Scripts, styles, icons and the PDF.js worker come from the same site. Desktop and Android bundle these assets for offline use. InTabPDF does not automatically send documents, names, passwords or processing results to a server.
+The browser downloads the site and loads additional code as you use tools. Scripts, styles, icons, the 8 embedded open-source Editor font families, and the PDF.js worker come from the same site (no remote Google Fonts or CDN requests). Desktop and Android bundle these assets for offline use. InTabPDF does not automatically send documents, names, passwords or processing results to a server.
 
 - Project links open GitHub in your browser.
 - **Search the web** sends up to 200 characters of selected Viewer text to Google. Avoid this with sensitive text.
@@ -30,6 +30,7 @@ Referrer-Policy: no-referrer
 - `'unsafe-inline'` in `style-src` supports canvas positioning and theme styles.
 - Camera, microphone, and geolocation APIs are disabled via `Permissions-Policy`.
 - Local storage holds theme, layout and sidebar preferences (`intab.theme`, `intab.shell`, `intab.sc`). The Viewer uses session storage for `intab.viewer.autohide`. No PDF bytes, filenames, or document history are stored.
+- The web app ships a standards-compliant web app manifest (`public/manifest.webmanifest`) for lightweight standalone browser installation with no service worker, no Cache API offline caching, and no background asset downloads.
 - Run `node scripts/test-csp-runtime.mjs` (after `npm run build`) to test runtime CSP compliance against `dist/`.
 
 ### Desktop (Electron)
