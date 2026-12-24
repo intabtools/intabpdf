@@ -75,7 +75,8 @@ test.describe('Viewer Toolbar Large Page Counts & Fullscreen Controls', () => {
         }
         await expect(page.getByRole('menuitem', { name: /Zoom to 100%|Fit to width|Search tools/ })).toHaveCount(0);
         await page.keyboard.press('End');
-        await expect(page.getByRole('menuitemcheckbox', { name: /Hide app navigation/ })).toBeFocused();
+        await expect(page.getByRole('menuitemcheckbox', { name: /Auto-hide fullscreen controls/ })).toBeFocused();
+        await expect(page.getByRole('menuitemcheckbox', { name: /Hide app navigation|Show app navigation/ })).toHaveCount(0);
         await page.keyboard.press('Escape');
         await expect(more).toBeFocused();
 

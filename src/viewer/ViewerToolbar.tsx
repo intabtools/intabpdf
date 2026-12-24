@@ -514,6 +514,7 @@ export default function ViewerToolbar({
               <button
                 type="button"
                 role="menuitemcheckbox"
+                className="reading-desktop"
                 aria-checked={isDistractionFree}
                 onClick={() => {
                   onToggleDistractionFree();
@@ -521,8 +522,7 @@ export default function ViewerToolbar({
                 }}
               >
                 {isDistractionFree ? <PanelTopOpen size={16} /> : <PanelTopClose size={16} />}
-                <span className="reading-desktop">Distraction-free mode</span>
-                <span className="reading-mobile">{isDistractionFree ? 'Show app navigation' : 'Hide app navigation'}</span>
+                <span>Distraction-free mode</span>
               </button>
             </div>
           )}
