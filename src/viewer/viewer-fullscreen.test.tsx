@@ -154,8 +154,6 @@ describe('Stage 2 — PDF Viewer Overhaul & Fullscreen Controls', () => {
           onToggleFullscreen={() => {}}
           autoHideControls={false}
           onToggleAutoHide={() => {}}
-          isDistractionFree={false}
-          onToggleDistractionFree={() => {}}
         />
       );
 
@@ -199,8 +197,6 @@ describe('Stage 2 — PDF Viewer Overhaul & Fullscreen Controls', () => {
           onToggleFullscreen={() => {}}
           autoHideControls={false}
           onToggleAutoHide={() => {}}
-          isDistractionFree={false}
-          onToggleDistractionFree={() => {}}
         />
       );
 
@@ -486,8 +482,6 @@ describe('Stage 2 — PDF Viewer Overhaul & Fullscreen Controls', () => {
           onToggleFullscreen={() => {}}
           autoHideControls={false}
           onToggleAutoHide={() => {}}
-          isDistractionFree={false}
-          onToggleDistractionFree={() => {}}
           onSharePdf={() => {}}
         />
       );
@@ -570,8 +564,6 @@ describe('Stage 2 — PDF Viewer Overhaul & Fullscreen Controls', () => {
             onToggleFullscreen={() => {}}
             autoHideControls={false}
             onToggleAutoHide={() => {}}
-            isDistractionFree={false}
-            onToggleDistractionFree={() => {}}
             onSharePdf={() => {}}
           />
         );

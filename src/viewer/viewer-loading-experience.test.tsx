@@ -283,8 +283,6 @@ describe('Stage 4: Loading-System Verification & Header Wordmark Refinement', ()
           onToggleFullscreen={() => {}}
           autoHideControls={false}
           onToggleAutoHide={() => {}}
-          isDistractionFree={false}
-          onToggleDistractionFree={() => {}}
         />
       );
 
@@ -488,8 +486,6 @@ describe('Stage 4: Loading-System Verification & Header Wordmark Refinement', ()
           onToggleFullscreen={() => {}}
           autoHideControls={false}
           onToggleAutoHide={() => {}}
-          isDistractionFree={false}
-          onToggleDistractionFree={() => {}}
         />
       );
 
@@ -532,8 +528,6 @@ describe('Stage 4: Loading-System Verification & Header Wordmark Refinement', ()
           onToggleFullscreen={() => {}}
           autoHideControls={false}
           onToggleAutoHide={() => {}}
-          isDistractionFree={false}
-          onToggleDistractionFree={() => {}}
         />
       );
 
@@ -547,7 +541,8 @@ describe('Stage 4: Loading-System Verification & Header Wordmark Refinement', ()
       expect(activeToolbarHtml).toContain('aria-label="Find text in document (Ctrl+F)"');
       expect(activeToolbarHtml).toContain('Fit to width');
       expect(activeToolbarHtml).toContain('aria-label="Enter full screen (F)"');
-      expect(activeToolbarHtml).toContain('aria-label="Enter distraction-free mode"');
+      expect(activeToolbarHtml).not.toContain('distraction-free mode');
+      expect(activeToolbarHtml).not.toContain('app navigation');
     });
 
     it('3. opening a valid PDF causes exactly one loading lifecycle and displays the document', async () => {

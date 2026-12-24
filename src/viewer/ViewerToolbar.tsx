@@ -8,8 +8,6 @@ import {
   Eye,
   EyeOff,
   FolderOpen,
-  PanelTopClose,
-  PanelTopOpen,
   Maximize2,
   Minimize2,
   Minus,
@@ -72,8 +70,6 @@ interface ViewerToolbarProps {
   onToggleFullscreen: () => void;
   autoHideControls: boolean;
   onToggleAutoHide: () => void;
-  isDistractionFree: boolean;
-  onToggleDistractionFree: () => void;
 }
 
 export default function ViewerToolbar({
@@ -118,8 +114,6 @@ export default function ViewerToolbar({
   onToggleFullscreen,
   autoHideControls,
   onToggleAutoHide,
-  isDistractionFree,
-  onToggleDistractionFree,
 }: ViewerToolbarProps): ReactNode {
   const [moreOpen, setMoreOpen] = useState(false);
   const { trigger, menu } = useWorkspaceMenu(moreOpen, setMoreOpen);
@@ -361,27 +355,6 @@ export default function ViewerToolbar({
           </button>
 
           <button
-            type="button"
-            className={`ib sm vtb-preference ${isDistractionFree ? 'active' : ''}`}
-            aria-pressed={isDistractionFree}
-            onClick={onToggleDistractionFree}
-            aria-label={
-              isDistractionFree ? 'Exit distraction-free mode (Esc)' : 'Enter distraction-free mode'
-            }
-            title={
-              isDistractionFree
-                ? 'Exit distraction-free mode (Esc)'
-                : 'Hide app navigation for distraction-free reading'
-            }
-          >
-            {isDistractionFree ? (
-              <PanelTopOpen size={16} strokeWidth={1.8} />
-            ) : (
-              <PanelTopClose size={16} strokeWidth={1.8} />
-            )}
-          </button>
-
-          <button
             ref={trigger} aria-haspopup="menu"
             type="button"
             className={`ib sm vtb-more-trigger ${moreOpen ? 'active' : ''}`}
@@ -510,19 +483,6 @@ export default function ViewerToolbar({
               >
                 {autoHideControls ? <EyeOff size={16} /> : <Eye size={16} />}
                 <span>Auto-hide fullscreen controls</span>
-              </button>
-              <button
-                type="button"
-                role="menuitemcheckbox"
-                className="reading-desktop"
-                aria-checked={isDistractionFree}
-                onClick={() => {
-                  onToggleDistractionFree();
-                  setMoreOpen(false);
-                }}
-              >
-                {isDistractionFree ? <PanelTopOpen size={16} /> : <PanelTopClose size={16} />}
-                <span>Distraction-free mode</span>
               </button>
             </div>
           )}

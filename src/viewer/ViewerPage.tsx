@@ -129,7 +129,6 @@ export default function ViewerPage({ onPrepared, failure, clearFailure }: {
   const numPages = pdfDoc?.numPages ?? 0;
 
   const {
-    isDistractionFree,
     isFullscreen,
     autoHideControls,
     controlsVisible,
@@ -141,8 +140,6 @@ export default function ViewerPage({ onPrepared, failure, clearFailure }: {
     handleControlsPointerLeave,
     handleControlsFocus,
     handleControlsBlur,
-    toggleDistractionFree,
-    exitDistractionFree,
     exitFullscreen,
     toggleFullscreen,
     normalThumbnailsRef,
@@ -264,17 +261,12 @@ export default function ViewerPage({ onPrepared, failure, clearFailure }: {
     await resetDocumentState();
     setSearchQuery('');
     setIsEditingPage(false);
-    if (isDistractionFree) {
-      exitDistractionFree();
-    }
     if (isFullscreen) {
       await exitFullscreen();
     }
     navigate('/');
   }, [
     resetDocumentState,
-    isDistractionFree,
-    exitDistractionFree,
     isFullscreen,
     exitFullscreen,
     navigate,
@@ -519,8 +511,6 @@ export default function ViewerPage({ onPrepared, failure, clearFailure }: {
     isFullscreen,
     exitFullscreen,
     toggleFullscreen,
-    isDistractionFree,
-    exitDistractionFree,
     jumpToPage,
     currentPage,
     numPages,
@@ -671,8 +661,6 @@ export default function ViewerPage({ onPrepared, failure, clearFailure }: {
           onToggleFullscreen={() => void toggleFullscreen()}
           autoHideControls={autoHideControls}
           onToggleAutoHide={toggleAutoHide}
-          isDistractionFree={isDistractionFree}
-          onToggleDistractionFree={toggleDistractionFree}
         />
       )}
 

@@ -1,4 +1,4 @@
-// Custom hook managing fullscreen mode, distraction-free reading, and auto-hiding controls.
+// Custom hook managing fullscreen mode and auto-hiding controls.
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { FocusEvent } from 'react';
 import type { UseViewerFullscreenOptions, UseViewerFullscreenResult } from './types';
@@ -13,7 +13,6 @@ export function useViewerFullscreen({
   setShowThumbnails,
   setMobileThumbnailsOpen,
 }: UseViewerFullscreenOptions): UseViewerFullscreenResult {
-  const [isDistractionFree, setIsDistractionFree] = useState(false);
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [autoHideControls, setAutoHideControls] = useState<boolean>(() => {
     try {
@@ -115,41 +114,12 @@ export function useViewerFullscreen({
     [isFullscreen, autoHideControls, scheduleAutoHide]
   );
 
-  // Keep distraction-free mode synchronized if AppShell restores layout (e.g. via Escape or Android Back)
-  useEffect(() => {
-    if (showAppLayout && isDistractionFree) {
-      const timer = setTimeout(() => {
-        setIsDistractionFree(false);
-      }, 0);
-      return () => clearTimeout(timer);
-    }
-  }, [showAppLayout, isDistractionFree]);
-
-  const enterDistractionFree = useCallback(() => {
-    setIsDistractionFree(true);
-    setShowAppLayout(false);
-  }, [setShowAppLayout]);
-
-  const exitDistractionFree = useCallback(() => {
-    setIsDistractionFree(false);
-    setShowAppLayout(true);
-  }, [setShowAppLayout]);
-
-  const toggleDistractionFree = useCallback(() => {
-    if (isDistractionFree) {
-      exitDistractionFree();
-    } else {
-      enterDistractionFree();
-    }
-  }, [enterDistractionFree, exitDistractionFree, isDistractionFree]);
-
   const enterFullscreen = useCallback(async () => {
     normalThumbnailsRef.current = showThumbnails;
     setShowThumbnails(false);
     setMobileThumbnailsOpen(false);
     setShowAppLayout(false);
     setIsFullscreen(true);
-    setIsDistractionFree(false);
     setControlsVisible(true);
     isInteractingWithControlsRef.current = false;
     scheduleAutoHide(3500);
@@ -251,8 +221,6 @@ export function useViewerFullscreen({
   }, [clearAutoHideTimer, setShowAppLayout]);
 
   return {
-    isDistractionFree,
-    setIsDistractionFree,
     isFullscreen,
     setIsFullscreen,
     autoHideControls,
@@ -267,9 +235,6 @@ export function useViewerFullscreen({
     handleControlsPointerLeave,
     handleControlsFocus,
     handleControlsBlur,
-    enterDistractionFree,
-    exitDistractionFree,
-    toggleDistractionFree,
     enterFullscreen,
     exitFullscreen,
     toggleFullscreen,

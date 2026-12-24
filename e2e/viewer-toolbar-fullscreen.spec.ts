@@ -601,16 +601,18 @@ test('desktop reading preferences expose their states without moving the toolbar
     name: 'desktop.pdf', mimeType: 'application/pdf', buffer: await createBlankPdf(2),
   });
   const preferences = page.locator('.vtb-preference');
-  await expect(preferences).toHaveCount(2);
+  await expect(preferences).toHaveCount(1);
+  await expect(page.getByRole('button', { name: /distraction-free|Hide app navigation|Show app navigation/i })).toHaveCount(0);
   const positions = () => preferences.evaluateAll(items => items.map(el => el.getBoundingClientRect().x));
   const initial = await positions();
-  for (const [index, enabled] of [true, false].entries()) {
-    const button = preferences.nth(index);
-    await expect(button).toHaveAttribute('aria-pressed', String(enabled));
-    await button.click();
-    await expect(button).toHaveAttribute('aria-pressed', String(!enabled));
-    expect(await positions()).toEqual(initial);
-    await button.click();
-    await expect(button).toHaveAttribute('aria-pressed', String(enabled));
-  }
+  const button = preferences.first();
+  await expect(button).toHaveAttribute('aria-pressed', 'true');
+  await button.click();
+  await expect(button).toHaveAttribute('aria-pressed', 'false');
+  expect(await positions()).toEqual(initial);
+  await button.click();
+  await expect(button).toHaveAttribute('aria-pressed', 'true');
+  await page.getByRole('button', { name: 'More document actions' }).click();
+  await expect(page.getByRole('menuitemcheckbox', { name: /Auto-hide fullscreen controls/ })).toBeVisible();
+  await expect(page.getByRole('menuitemcheckbox', { name: /distraction-free|Hide app navigation|Show app navigation/i })).toHaveCount(0);
 });

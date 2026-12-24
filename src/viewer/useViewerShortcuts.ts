@@ -11,8 +11,6 @@ export interface UseViewerShortcutsOptions {
   isFullscreen: boolean;
   exitFullscreen: () => Promise<void>;
   toggleFullscreen: () => Promise<void>;
-  isDistractionFree: boolean;
-  exitDistractionFree: () => void;
   jumpToPage: (page: number) => void;
   currentPage: number;
   numPages: number;
@@ -32,8 +30,6 @@ export function useViewerShortcuts({
   isFullscreen,
   exitFullscreen,
   toggleFullscreen,
-  isDistractionFree,
-  exitDistractionFree,
   jumpToPage,
   currentPage,
   numPages,
@@ -68,11 +64,6 @@ export function useViewerShortcuts({
         if (isFullscreen) {
           e.preventDefault();
           void exitFullscreen();
-          return;
-        }
-        if (isDistractionFree) {
-          e.preventDefault();
-          exitDistractionFree();
           return;
         }
       }
@@ -152,8 +143,6 @@ export function useViewerShortcuts({
     setMobileThumbnailsOpen,
     isFullscreen,
     exitFullscreen,
-    isDistractionFree,
-    exitDistractionFree,
     toggleFullscreen,
     jumpToPage,
     currentPage,

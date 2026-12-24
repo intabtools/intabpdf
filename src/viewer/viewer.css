@@ -1664,12 +1664,10 @@ html[data-platform="android"] .mobile-thm-list::-webkit-scrollbar {
   .viewer-selection-menu { animation: none; }
 }
 
-.reading-mobile { display: none; }
 @media (max-width: 599.98px), (pointer: coarse) and (max-width: 959.98px) {
-  .viewer-counter-total, .vtb-more-menu .menu-catalog, .reading-desktop,
-  .vtb-more-menu .reading-desktop,
+  .viewer-counter-total, .vtb-more-menu .menu-catalog,
   .viewer-shell .zoom-label-full, .viewer-pill-label { display: none; }
-  .reading-mobile, .viewer-shell .zoom-label-compact { display: inline; white-space: nowrap; }
+  .viewer-shell .zoom-label-compact { display: inline; white-space: nowrap; }
   .vtb-more-file {
     flex: none;
     display: -webkit-box;

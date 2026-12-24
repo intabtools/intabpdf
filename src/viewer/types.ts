@@ -52,8 +52,6 @@ export interface UseViewerFullscreenOptions {
 }
 
 export interface UseViewerFullscreenResult {
-  isDistractionFree: boolean;
-  setIsDistractionFree: Dispatch<SetStateAction<boolean>>;
   isFullscreen: boolean;
   setIsFullscreen: Dispatch<SetStateAction<boolean>>;
   autoHideControls: boolean;
@@ -68,9 +66,6 @@ export interface UseViewerFullscreenResult {
   handleControlsPointerLeave: () => void;
   handleControlsFocus: () => void;
   handleControlsBlur: (e: FocusEvent<HTMLDivElement>) => void;
-  enterDistractionFree: () => void;
-  exitDistractionFree: () => void;
-  toggleDistractionFree: () => void;
   enterFullscreen: () => Promise<void>;
   exitFullscreen: () => Promise<void>;
   toggleFullscreen: () => Promise<void>;
