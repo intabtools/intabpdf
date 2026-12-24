@@ -115,7 +115,7 @@ async function verifyPublicPages() {
   assert(urls.has(sitemap.origin + '/'));
   assert(urls.has(sitemap.origin + '/about'));
   assert(!urls.has(sitemap.origin + '/viewer'));
-  assert(!urls.has(sitemap.origin + '/editor'));
+  assert(urls.has(sitemap.origin + '/editor'));
   const noJS = await browser.newPage({ javaScriptEnabled: false, viewport: { width: 375, height: 812 } });
   const titles = new Set();
   const descriptions = new Set();

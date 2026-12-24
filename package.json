@@ -13,7 +13,7 @@
     "url": "https://github.com/intabtools/intabpdf/issues"
   },
   "private": true,
-  "version": "2.4.0",
+  "version": "2.5.0",
   "type": "module",
   "main": "electron/main.cjs",
   "scripts": {
@@ -70,7 +70,7 @@
     "tailwindcss": "^4.3.3",
     "typescript": "~6.0.2",
     "typescript-eslint": "^8.74.0",
-    "vite": "^8.3.5",
+    "vite": "^8.4.4",
     "vitest": "^5.0.3",
     "wait-on": "^9.5.1"
   },
@@ -109,6 +109,12 @@
       ]
     },
     "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "InTab PDF",
+      "deleteAppDataOnUninstall": false,
       "runAfterFinish": false,
       "artifactName": "${name}-${version}-windows-x64-setup.${ext}"
     },
@@ -148,6 +154,10 @@
         "minimatch": "^3.1.1"
       }
     },
-    "node-gyp": "13.2.0"
+    "node-gyp": "13.2.0",
+    "axios": "1.22.0",
+    "semver@5": "5.7.3",
+    "semver@6": "6.3.2",
+    "semver@7": "7.8.6"
   }
 }

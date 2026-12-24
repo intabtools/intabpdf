@@ -211,7 +211,7 @@ export default function App(): ReactNode {
                       path="/viewer"
                       element={
                         isScreenEnabled('viewer', platform) ? (
-                          EDITOR_ENABLED && import.meta.env.DEV ? <DocumentWorkspace /> : <ViewerPage />
+                          EDITOR_ENABLED ? <DocumentWorkspace /> : <ViewerPage />
                         ) : (
                           <Navigate to={initialDest} replace />
                         )

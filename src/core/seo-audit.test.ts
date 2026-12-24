@@ -1,3 +1,5 @@
+import { existsSync, readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { toolGuides } from '../web/toolGuides';
 import { getAvailableTools } from '../tools/registry';
@@ -16,16 +18,17 @@ describe('website route metadata', () => {
   const pages = publicPages();
   const tools = getAvailableTools();
 
-  it('covers the available catalog and static guides exactly once and excludes gated/app state', () => {
+  it('covers the available catalog, public Editor, and static guides exactly once', () => {
     expect([...pages.keys()]).toEqual([
       '/',
       '/about',
       ...tools.map((t) => '/tool/' + t.id),
       ...CONTENT_PAGE_LIST.map((p) => p.path),
+      '/editor',
     ]);
     expect(Object.keys(toolCopy).sort()).toEqual(tools.map((t) => t.id).sort());
     expect(Object.keys(toolGuides).sort()).toEqual(tools.map((t) => t.id).sort());
-    expect(pages.has('/editor')).toBe(false);
+    expect(pages.has('/editor')).toBe(true);
     expect(pages.has('/viewer')).toBe(false);
     expect(origin).toBe('https://intabpdf.pages.dev');
   });
@@ -121,8 +124,11 @@ describe('website route metadata', () => {
           isAccessibleForFree: true,
           sameAs: ['https://github.com/intabtools/intabpdf'],
         });
-        expect(app.featureList).toEqual(tools.map((tool) => toolCopy[tool.id].heading));
-        expect(app.featureList.join(' ')).not.toMatch(/editor|scanner|viewer|ocr/i);
+        expect(app.featureList).toEqual([
+          ...tools.map((tool) => toolCopy[tool.id].heading),
+          'PDF Editor',
+        ]);
+        expect(app.featureList.join(' ')).not.toMatch(/scanner|viewer|ocr/i);
         expect(copy.description).toContain('InTabPDF by InTab Tools');
       } else {
         expect(second['@type']).toBe('BreadcrumbList');
@@ -138,7 +144,58 @@ describe('website route metadata', () => {
           ]);
         }
       }
-      expect(json).not.toMatch(/aggregateRating|reviewCount|<script|intabtools\.com|intabtools\.in|\/editor/);
+      expect(json).not.toMatch(/aggregateRating|reviewCount|<script|intabtools\.com|intabtools\.in/);
+      if (path !== '/editor') {
+        expect(json).not.toMatch(/\/editor/);
+      }
     }
   );
+
+  it('ships a lightweight standalone web app manifest with separate any and maskable icons and no service worker', () => {
+    const manifestPath = resolve('public/manifest.webmanifest');
+    const manifest = JSON.parse(readFileSync(manifestPath, 'utf8')) as {
+      id: string;
+      name: string;
+      short_name: string;
+      start_url: string;
+      scope: string;
+      display: string;
+      background_color: string;
+      theme_color: string;
+      icons: Array<{ src: string; sizes: string; type: string; purpose?: string }>;
+    };
+
+    expect(manifest).toMatchObject({
+      id: '/',
+      name: 'InTabPDF',
+      short_name: 'InTabPDF',
+      start_url: '/',
+      scope: '/',
+      display: 'standalone',
+      background_color: '#F2F4FA',
+      theme_color: '#0B2EA8',
+    });
+
+    const purposes = manifest.icons.map((i) => i.purpose ?? 'any');
+    expect(purposes).not.toContain('any maskable');
+    expect(manifest.icons.some((i) => i.sizes === '192x192' && i.purpose === 'any')).toBe(true);
+    expect(manifest.icons.some((i) => i.sizes === '512x512' && i.purpose === 'any')).toBe(true);
+    expect(manifest.icons.some((i) => i.sizes === '192x192' && i.purpose === 'maskable')).toBe(true);
+    expect(manifest.icons.some((i) => i.sizes === '512x512' && i.purpose === 'maskable')).toBe(true);
+
+    for (const icon of manifest.icons) {
+      const diskPath =
+        icon.src === '/intabpdf.png'
+          ? resolve('electron/icons/512x512.png')
+          : resolve('public', icon.src.replace(/^\//, ''));
+      expect(existsSync(diskPath), icon.src).toBe(true);
+      const buf = readFileSync(diskPath);
+      expect(buf.readUInt32BE(0)).toBe(0x89504e47);
+      const w = buf.readUInt32BE(16);
+      const h = buf.readUInt32BE(20);
+      expect(`${w}x${h}`).toBe(icon.sizes);
+    }
+
+    expect(existsSync(resolve('public/sw.js'))).toBe(false);
+  });
 });
