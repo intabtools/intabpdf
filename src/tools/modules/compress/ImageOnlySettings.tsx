@@ -142,17 +142,19 @@ export default function ImageOnlySettings({
           )}
         </>
       ) : (
-        <TargetSizeSection
-          imageOnly
-          file={stagedFiles.length === 1 ? stagedFiles[0] : undefined}
-          targetValue={value}
-          targetUnit={unit}
-          targetBytes={targetBytes}
-          targetLabel={null}
-          onTargetValueChange={(value) => change({ value })}
-          onTargetUnitChange={(unit) => change({ unit })}
-          onApplyPreset={({ value, unit }) => change({ value, unit })}
-        />
+        <div style={{ marginTop: 12 }}>
+          <TargetSizeSection
+            imageOnly
+            file={stagedFiles.length === 1 ? stagedFiles[0] : undefined}
+            targetValue={value}
+            targetUnit={unit}
+            targetBytes={targetBytes}
+            targetLabel={null}
+            onTargetValueChange={(value) => change({ value })}
+            onTargetUnitChange={(unit) => change({ unit })}
+            onApplyPreset={({ value, unit }) => change({ value, unit })}
+          />
+        </div>
       )}
 
       <div className="sw">
@@ -187,7 +189,7 @@ export default function ImageOnlySettings({
         </div>
       )}
 
-      <NoticeBanner variant="warning" title="Every page becomes a picture">
+      <NoticeBanner variant="warning" title="Every page becomes a picture" style={{ marginTop: 12 }}>
         <span id="image-only-loss">
           The copy loses searchable and selectable text, interactive forms, clickable links, live
           annotations, vector sharpness, accessibility structure and digital signatures. Small print
@@ -202,7 +204,8 @@ export default function ImageOnlySettings({
           alignItems: 'flex-start',
           gap: 8,
           fontSize: 13,
-          paddingBlock: 12,
+          paddingTop: 12,
+          paddingBottom: 2,
         }}
       >
         <input

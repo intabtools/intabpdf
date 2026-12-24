@@ -138,7 +138,7 @@ export default function TargetSizeSection({
           Quick target sizes
         </span>
         <div
-          style={{ display: 'flex', flexWrap: 'wrap', gap: '6px', minWidth: 0, maxWidth: '100%' }}
+          style={{ display: 'flex', flexWrap: 'wrap', gap: '8px', minWidth: 0, maxWidth: '100%' }}
         >
           {(imageOnly
             ? [
