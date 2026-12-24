@@ -17,11 +17,8 @@ async function start(page: Page) {
     .locator('input[type=file]')
     .first()
     .setInputFiles(file('Office.pdf', await imageOnlyFixture()));
-  await expect(page.getByRole('button', { name: 'Preserve text' })).toHaveAttribute(
-    'aria-pressed',
-    'true'
-  );
-  await page.getByRole('button', { name: /Image-only/ }).click();
+  await expect(page.getByRole('radio', { name: 'Preserve text' })).toBeChecked();
+  await page.getByRole('radio', { name: /Image-only/ }).click();
 }
 
 test('mobile image-only settings, consent scope, exact bytes, preview and saved geometry', async ({
@@ -68,7 +65,7 @@ test('mobile image-only settings, consent scope, exact bytes, preview and saved 
   );
   await page.getByRole('button', { name: 'Change settings' }).click();
   await expect(consent(page)).not.toBeChecked();
-  await page.getByRole('button', { name: 'Preserve text' }).click();
+  await page.getByRole('radio', { name: 'Preserve text' }).click();
   await expect(page.getByRole('tab', { name: /Recommended/ })).toBeVisible();
 });
 
@@ -118,7 +115,7 @@ test('cancel during conversion, retry and leave during a pending encode', async 
     .locator('input[type=file]')
     .first()
     .setInputFiles(file('office.pdf', await imageOnlyFixture()));
-  await page.getByRole('button', { name: /Image-only/ }).click();
+  await page.getByRole('radio', { name: /Image-only/ }).click();
   await consent(page).check();
   for (const leave of [false, true]) {
     await page.evaluate(() => {

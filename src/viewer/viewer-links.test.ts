@@ -332,15 +332,15 @@ describe('PDF Link Functionality & Navigation', () => {
       await flushMicrotasks();
       expect(showToast).not.toHaveBeenCalled();
 
-      // 2. Blocked outcome -> shows toast
+      // 2. Blocked outcome -> shows warning toast
       (link as unknown as MockElement).dispatchEvent(createMockEvent());
       await flushMicrotasks();
-      expect(showToast).toHaveBeenCalledWith('Blocked HTTP policy test', 4000);
+      expect(showToast).toHaveBeenCalledWith('Blocked HTTP policy test', 4000, 'warning');
 
-      // 3. Failed outcome -> shows toast
+      // 3. Failed outcome -> shows error toast
       (link as unknown as MockElement).dispatchEvent(createMockEvent());
       await flushMicrotasks();
-      expect(showToast).toHaveBeenCalledWith('Browser launch failed', 4000);
+      expect(showToast).toHaveBeenCalledWith('Browser launch failed', 4000, 'error');
 
       // 4. Opened outcome -> no toast
       (link as unknown as MockElement).dispatchEvent(createMockEvent());

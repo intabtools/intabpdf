@@ -232,6 +232,23 @@ test('web vector symbol edits stay live and survive history, download and reopen
 });
 
 test('a failed local font load can be retried without choosing the document again', async ({ page }) => {
+  // First save a minimal editable PDF that actually uses Liberation Sans so lazy loading runs on open.
+  await page.goto('/editor');
+  await page.locator('.ed-start input[type=file]').first().setInputFiles(await sample());
+  await button(page, 'Add text').first().click();
+  const inline = page.getByLabel('Inline text editor');
+  await inline.fill('Retry font test');
+  await inline.press('Control+Enter');
+  await page.getByLabel('Font', { exact: true }).selectOption('liberation');
+  await expect(page.getByLabel('Font', { exact: true })).toHaveValue('liberation');
+  await expect(page.locator('svg text').filter({ hasText: 'Retry font test' })).toHaveCSS(
+    'font-family',
+    'InTabLiberation215',
+  );
+  const dl = page.waitForEvent('download');
+  await button(page, 'Save PDF').click();
+  const libBytes = await readFile(await (await dl).path());
+
   await page.addInitScript(() => {
     const load = FontFace.prototype.load;
     FontFace.prototype.load = function () {
@@ -244,12 +261,12 @@ test('a failed local font load can be retried without choosing the document agai
   await page
     .locator('.ed-start input[type=file]')
     .first()
-    .setInputFiles(await sample());
-  await expect(page.getByRole('alert')).toContainText('Liberation Sans');
+    .setInputFiles({ name: 'liberation-retry.pdf', mimeType: 'application/pdf', buffer: libBytes });
+  await expect(page.getByRole('alert')).toContainText('test font unavailable');
   await expect(button(page, 'Shapes')).toHaveCount(0);
   await button(page, 'Retry').click();
   await expect(button(page, 'Shapes')).toBeEnabled();
-  await expect(page.locator('.ed-page-loading,.ed-start .busy')).toHaveCount(0);
+  await expect(page.locator('.ed-page-loading,.ed-start .busy,.processing-full-loading-screen')).toHaveCount(0);
 });
 
 test('delayed document validation stays cancellable and never enables editing early', async ({ page }) => {
@@ -266,9 +283,9 @@ test('delayed document validation stays cancellable and never enables editing ea
   await page.goto('/editor');
   const input = page.locator('.ed-start input[type=file]').first();
   await input.setInputFiles(await sample());
-  await expect(page.locator('.ed-start .busy')).toBeVisible();
+  await expect(page.locator('.processing-full-loading-screen')).toBeVisible();
   await expect(button(page, 'Shapes')).toHaveCount(0);
-  await button(page, 'Cancel').click();
+  await button(page, 'Cancel processing').click();
   await input.setInputFiles(await sample());
   await expect(button(page, 'Shapes')).toBeEnabled();
 });

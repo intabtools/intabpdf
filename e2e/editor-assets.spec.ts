@@ -126,7 +126,7 @@ test('Liberation Sans preview, unsupported draft protection and Unicode PDF reop
   await page.getByLabel('Font', { exact: true }).selectOption('liberation');
   await expect(page.getByLabel('Text content')).toHaveValue('Москва');
   await expect(page.getByRole('alert')).toHaveCount(0);
-  await expect(page.getByText('Liberation Sans 2.1.5 · License')).toBeVisible();
+  await expect(page.getByText('Liberation Sans · License')).toBeVisible();
   expect(await page.evaluate(() => Array.from(document.fonts)
     .filter(f => f.family === 'InTabLiberation215' && f.status === 'loaded').length)).toBe(4);
   await button('Bold').click();

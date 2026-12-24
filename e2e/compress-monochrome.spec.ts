@@ -17,7 +17,7 @@ test('changing color requires consent and preview and download use true one-bit 
       mimeType: 'application/pdf',
       buffer: Buffer.from(await imageOnlyFixture()),
     });
-  await page.getByRole('button', { name: /Image-only/ }).click();
+  await page.getByRole('radio', { name: /Image-only/ }).click();
   const mode = page.getByLabel('Color mode');
   const consent = page.getByRole('checkbox', { name: /I accept/ });
   await expect(mode).toHaveText('Color');
