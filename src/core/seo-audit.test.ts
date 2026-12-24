@@ -2,7 +2,15 @@ import { describe, expect, it } from 'vitest';
 import { toolGuides } from '../web/toolGuides';
 import { getAvailableTools } from '../tools/registry';
 import { CONTENT_PAGE_LIST } from '../web/contentPages';
-import { metadata, origin, publicPages, toolCopy } from '../web/pages';
+import {
+  LEGACY_ORIGIN,
+  MIGRATED_ORIGIN,
+  metadata,
+  origin,
+  publicPages,
+  resolveSiteOrigin,
+  toolCopy,
+} from '../web/pages';
 
 describe('website route metadata', () => {
   const pages = publicPages();
@@ -40,6 +48,29 @@ describe('website route metadata', () => {
     const hi = metadata('/hi/compress-pdf', pages.get('/hi/compress-pdf')!);
     expect(en.alternates).toEqual([]);
     expect(hi.alternates).toEqual([]);
+  });
+
+  it('strictly allow-lists production origins and rejects untrusted or testing hosts', () => {
+    expect(resolveSiteOrigin(undefined)).toBe(LEGACY_ORIGIN);
+    expect(resolveSiteOrigin(LEGACY_ORIGIN)).toBe(LEGACY_ORIGIN);
+    expect(resolveSiteOrigin(MIGRATED_ORIGIN)).toBe(MIGRATED_ORIGIN);
+    expect(resolveSiteOrigin('https://intabtools.com')).toBe(LEGACY_ORIGIN);
+    expect(resolveSiteOrigin('https://testing.intabpdf.pages.dev')).toBe(LEGACY_ORIGIN);
+    expect(resolveSiteOrigin('https://evil.example')).toBe(LEGACY_ORIGIN);
+  });
+
+  it('keeps official Odisha portals and all guide external links on HTTPS without intabtools.com', () => {
+    const allExternal = CONTENT_PAGE_LIST.flatMap((page) =>
+      page.sections.flatMap((section) => section.links ?? []),
+    );
+    expect(allExternal.length).toBeGreaterThanOrEqual(15);
+    for (const link of allExternal) {
+      expect(link.to.startsWith('https://')).toBe(true);
+      expect(link.to).not.toMatch(/intabtools\.com|testing\.intabpdf\.pages\.dev/i);
+    }
+    expect(allExternal.map((l) => l.to)).toEqual(
+      expect.arrayContaining(['https://opsc.gov.in/', 'https://www.osssc.gov.in/']),
+    );
   });
 
   it.each([...pages])(

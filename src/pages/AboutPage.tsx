@@ -69,7 +69,15 @@ export default function AboutPage(): ReactNode {
         {shell === 'web' ? <h1>About InTab PDF</h1> : <h2>About InTab PDF</h2>}
         <p>
           {shell === 'web'
-            ? 'InTabPDF is an all-in-one PDF toolkit built by students and published by InTab Tools. It’s free, open source and processes files on your device.'
+            ? (
+                <>
+                  InTabPDF is an all-in-one PDF toolkit built by students and published by{' '}
+                  <a href="https://intabtools.in/" target="_blank" rel="noopener noreferrer">
+                    InTab Tools
+                  </a>
+                  . It’s free, open source and processes files on your device.
+                </>
+              )
             : 'Privacy-first, open-source PDF toolkit built by students for everyone. Processes documents directly in your browser or native device shell.'}
         </p>
         <div className="btnrow">

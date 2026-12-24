@@ -68,6 +68,17 @@ export default function GuidePage({ spec }: GuidePageProps): ReactNode {
                 ))}
               </ul>
             )}
+            {section.links && (
+              <ul className="guide-links">
+                {section.links.map((item) => (
+                  <li key={item.to}>
+                    <a href={item.to} target="_blank" rel="noopener noreferrer">
+                      {item.label}
+                    </a>
+                  </li>
+                ))}
+              </ul>
+            )}
             {section.table && (
               <div className="guide-table-wrap">
                 <table className="guide-table">

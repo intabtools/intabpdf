@@ -3,20 +3,33 @@ import { getAvailableTools } from '../tools/registry';
 import { PUBLIC_EDITOR_ENABLED } from '../config/features';
 import { CONTENT_PAGES } from './contentPages';
 
-// Canonical public origin. Change atomically to https://pdf.intabtools.in ONLY during approved domain migration.
-export const origin = 'https://intabpdf.pages.dev';
+// Strict allow-list for canonical production origins. Never derive canonicals from request hosts
+// or untrusted values, and never associate unverified third-party intabtools.com.
+export const LEGACY_ORIGIN = 'https://intabpdf.pages.dev';
+export const MIGRATED_ORIGIN = 'https://pdf.intabtools.in';
+export const PARENT_ORG_URL = 'https://intabtools.in/';
+
+export function resolveSiteOrigin(candidate?: string): string {
+  return candidate === MIGRATED_ORIGIN ? MIGRATED_ORIGIN : LEGACY_ORIGIN;
+}
+
+// Canonical public origin. Set VITE_SITE_ORIGIN=https://pdf.intabtools.in during approved migration.
+export const origin = resolveSiteOrigin(
+  typeof import.meta !== 'undefined' ? import.meta.env?.VITE_SITE_ORIGIN : undefined,
+);
 
 const product = {
   name: 'InTabPDF',
   alternateName: ['InTab PDF', 'In Tab PDF', 'In-Tab PDF'],
 };
-// Keep the publisher independent of the product app. Add verified URL (https://intabtools.in/) during migration.
+// Keep the publisher independent of the product app. Emit verified PARENT_ORG_URL on migrated origin.
 // Never associate unverified third-party intabtools.com.
 const organization = {
   '@type': 'Organization',
   '@id': origin + '/#publisher',
   name: 'InTab Tools',
   alternateName: ['InTabTools', 'In Tab Tools'],
+  ...(origin === MIGRATED_ORIGIN ? { url: PARENT_ORG_URL } : {}),
   sameAs: ['https://github.com/intabtools'],
 };
 const publisher = { '@id': organization['@id'] };
@@ -35,7 +48,7 @@ export const editorCopy: PageCopy = {
   heading: 'PDF Editor',
   breadcrumb: 'PDF Editor',
   description:
-    'Add text boxes, shapes, arrows, drawings, signatures, and cropped images to a PDF locally in your browser. Zero uploads, no watermark, up to 16 MiB and 50 pages. Overlay editing only.',
+    'Add text boxes with optional outlines, shapes, arrows, drawings, signatures, and cropped images to a PDF locally in your browser. Zero uploads, no watermark, up to 16 MiB and 50 pages. Overlay editing only.',
 };
 
 export const toolCopy: Record<string, PageCopy> = {

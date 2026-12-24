@@ -12,6 +12,7 @@ export interface ContentSection {
   paragraphs?: string[];
   bullets?: string[];
   ordered?: string[];
+  links?: ContentLink[];
   table?: ContentTable;
 }
 
@@ -220,6 +221,29 @@ export const CONTENT_PAGES: Record<string, ContentPageSpec> = {
         bullets: [
           'Marksheets, caste/income certificates, PAN, Aadhaar, and bank statements contain sensitive personal data.',
           'InTabPDF processes every file inside your browser on your device — no server uploads, no accounts, no ads, and no cloud retention windows to worry about.',
+        ],
+      },
+      {
+        heading: 'Official central and state application portals (verified 2026-12-24)',
+        paragraphs: [
+          'Always read the active official notification on the portal where you apply. InTabPDF is independent and not affiliated with any portal listed below.',
+        ],
+        links: [
+          { label: 'UPSC Online (upsconline.nic.in)', to: 'https://upsconline.nic.in/' },
+          { label: 'SSC (ssc.gov.in)', to: 'https://ssc.gov.in/' },
+          { label: 'NTA Exams (exams.nta.ac.in)', to: 'https://exams.nta.ac.in/' },
+          { label: 'IBPS (ibps.in)', to: 'https://www.ibps.in/' },
+          { label: 'DigiLocker (digilocker.gov.in)', to: 'https://www.digilocker.gov.in/' },
+          { label: 'National Scholarship Portal (scholarships.gov.in)', to: 'https://scholarships.gov.in/' },
+          { label: 'MPSC Maharashtra (mpsc.gov.in)', to: 'https://mpsc.gov.in/' },
+          { label: 'BPSC Bihar (bpsc.bihar.gov.in)', to: 'https://bpsc.bihar.gov.in/' },
+          { label: 'UPPSC Uttar Pradesh (uppsc.up.nic.in)', to: 'https://uppsc.up.nic.in/' },
+          { label: 'TNPSC Tamil Nadu (tnpsc.gov.in)', to: 'https://www.tnpsc.gov.in/' },
+          { label: 'KPSC Karnataka (kpsc.karnataka.gov.in)', to: 'https://kpsc.karnataka.gov.in/' },
+          { label: 'WBPSC West Bengal (psc.wb.gov.in)', to: 'https://psc.wb.gov.in/' },
+          { label: 'RPSC Rajasthan (rpsc.rajasthan.gov.in)', to: 'https://rpsc.rajasthan.gov.in/' },
+          { label: 'OPSC Odisha (opsc.gov.in)', to: 'https://opsc.gov.in/' },
+          { label: 'OSSSC Odisha (osssc.gov.in)', to: 'https://www.osssc.gov.in/' },
         ],
       },
     ],

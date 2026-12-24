@@ -83,6 +83,25 @@
 5. **Social & privacy header choice:** Keep `Referrer-Policy: no-referrer` (recommended for privacy) and confirm whether to keep `summary` or upgrade to `summary_large_image` (`1200×630`).
 6. **PDF Editor release timing:** Keep `/editor` gated until you explicitly approve its production release (Track A4).
 
+## 6. Consolidated Requirements Register (Updated 2026-12-24)
+
+| ID | Requirement | Status | Notes / Acceptance Gate |
+| --- | --- | --- | --- |
+| `SEO-01` | Local SEO implementation (22 prerendered pages, metadata, favicons, `1200×630` social card, `summary_large_image`, brand/entity JSON-LD, benchmarks, Hindi/Hinglish pilot) | **Completed and verified** | Integrated into `testing` (`1787fd0`); live on `testing.intabpdf.pages.dev` (`200`, `22` sitemap URLs, `noindex`, CSP intact). |
+| `SEO-02` | Official central & state Indian application portal links (UPSC, SSC, NTA, IBPS, DigiLocker, NSP, MPSC, BPSC, UPPSC, TNPSC, KPSC, WBPSC, RPSC, **OPSC & OSSSC Odisha**) | **Implemented but not deployed** | Added to `/guides/compress-pdf-for-indian-forms` on `fix/mobile-home-editor-loader` (`2026-12-24`, all verified `HTTP 200`). |
+| `SEO-03` | Live `testing.intabpdf.pages.dev` Editor activation (`VITE_ENABLE_EDITOR=true` Preview var / branch-conditional build) | **Awaiting owner action** | Live `/editor` currently returns `404` + `X-Robots-Tag: noindex`. Local preview guard verified (`CF_PAGES_BRANCH=testing` + accidental `VITE_INDEX_EDITOR=true` → `noindex`, excluded from `sitemap.xml`). |
+| `SEO-04` | Parent organization website (`intabtools.in`) & `intabtools.pages.dev` live check | **Verified live** | Both `https://intabtools.in/` and `https://intabtools.pages.dev/` returned `HTTP 200` (`InTab Tools: useful tools, less complexity, more control for users`, `2026-12-24`). `AboutPage` links to `https://intabtools.in/`; `intabtools.com` remains strictly excluded. |
+| `SEO-05` | Product domain migration (`intabpdf.pages.dev` → `pdf.intabtools.in`) & loop-free Cloudflare **Bulk Redirects** (`Include subdomains` UNCHECKED so `testing` never redirects) | **Ready for owner deployment** | Strict allow-listed `resolveSiteOrigin()` wired via `VITE_SITE_ORIGIN=https://pdf.intabtools.in` (`ZERO_LEAKS_MIGRATED`, `22` pages, `"url":"https://intabtools.in/"`); execute Bulk Redirects only after owner approves. |
+| `SEO-06` | Google Search Console & Bing Webmaster Tools property verification, sitemap submission & canonical monitoring | **Awaiting owner action** | No sitemap submission or verification claimed without external account evidence. |
+| `SEO-07` | External distribution & legitimate backlinks (GitHub topics, AlternativeTo, `awesome-privacy`, IzzyOnDroid using `fastlane/`, Flathub post-2.5.0) | **Awaiting owner action** | Materials ready in `distribution-readiness.md`; no automated/paid submissions. |
+| `SEO-08` | Indexing, impressions, CTR, canonical selection & field Core Web Vitals (CrUX) monitoring | **Ongoing post-release maintenance** | Zero client-side tracking; aggregate GSC/Bing/optional Cloudflare counts only. |
+| `REL-01` | Production PDF Editor activation across **web, Windows, Linux, and Android** for 2.5.0 (incl. `/editor` metadata, sitemap, internal links, `seo-audit.test.ts` update) | **Release-blocking** (for 2.5.0) | Current `2.4.0` remains gated; reconcile artifact-exclusion note: Editor-enabled 2.5.0 intentionally ships Editor chunks, whereas Editor-disabled builds still emit unreferenced `EditorPage-*.{css,js}` / `prepare-*.js` via `ViewerPage.tsx:382`. |
+| `REL-02` | Live production SEO verification after `testing` → `main` release | **Release-blocking** (for 2.5.0) | Verify HTTP 200, canonicals, `sitemap.xml`, `robots.txt`, `social-card.png`, `404.html`, CSP, and absence of `noindex` on production. |
+| `REL-03` | Deferred GitHub Actions CI failures | **Release-blocking** | Explicitly unresolved; **no full application regression pass claimed**. |
+| `REL-04` | Remaining application release requirements (native Windows, Linux AppImage, Android signing/Play, physical soft-keyboard occlusion check) | **Release-blocking** (for 2.5.0) | Keep `2.4.0` unchanged until release checkpoint. |
+| `ENG-01` | Proper installed PWA offline support (manifest + explicit offline preparation without forced bulk precaching) | **Deferred** | Retained in backlog. |
+| `SCAN-01` | Scanner algorithm development (`feature/scanner-improvements`, `3bc4cd6`) | **Deferred** | Suspended until after 2.5.0. |
+
 ## 5. Deferred Release Blockers (Explicitly Unresolved)
 
 - **GitHub Actions CI failures** previously reported remain **unresolved release blockers** and are intentionally deferred during this SEO research phase.
