@@ -508,6 +508,18 @@ if (!gotLock) {
     }
   });
 
+  // Open Windows Default Apps settings so the user explicitly chooses any default PDF handler.
+  ipcMain.handle('open-default-apps-settings', async (event) => {
+    if (!getTrustedRecord(event) || process.platform !== 'win32') return false;
+    try {
+      await shell.openExternal('ms-settings:defaultapps');
+      return true;
+    } catch {
+      console.error('Failed to open system default apps settings.');
+      return false;
+    }
+  });
+
   // Open user-clicked PDF HTTP/HTTPS links externally only after explicit main-process confirmation.
   ipcMain.handle(
     'open-pdf-external-url',

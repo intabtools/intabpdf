@@ -37,6 +37,12 @@ export default function AboutPage(): ReactNode {
   const saveRecovery = useSaveRecovery();
   const isAndroid = getPlatformType() === 'android';
   const recoveryCount = saveRecovery?.backups.length ?? 0;
+  const openDefaultApps =
+    typeof window !== 'undefined' &&
+    window.intab?.platform === 'win32' &&
+    typeof window.intab.openDefaultAppsSettings === 'function'
+      ? () => void window.intab?.openDefaultAppsSettings?.()
+      : null;
 
   const content = (
     <div className="ab">
@@ -111,6 +117,19 @@ export default function AboutPage(): ReactNode {
         Windows: NSIS installer & ZIP
         <br />
         Linux: AppImage, DEB, and RPM
+        {openDefaultApps && (
+          <>
+            <br />
+            <button
+              type="button"
+              className="btn btn-secondary btn-sm"
+              style={{ marginTop: '10px' }}
+              onClick={openDefaultApps}
+            >
+              Open Default Apps settings
+            </button>
+          </>
+        )}
       </p>
 
       <section className="faq wide">

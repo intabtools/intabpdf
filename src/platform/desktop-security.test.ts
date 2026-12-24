@@ -23,6 +23,11 @@ async function start(isPackaged: boolean, dev: boolean) {
   const electron = {
     app: { isPackaged, requestSingleInstanceLock: () => true, whenReady: () => Promise.resolve(), on: vi.fn() },
     ipcMain: { on: ipc.set.bind(ipc), handle: handlers.set.bind(handlers) },
+    Menu: {
+      buildFromTemplate: vi.fn(() => ({ popup: vi.fn() })),
+      setApplicationMenu: vi.fn(),
+    },
+    nativeTheme: { shouldUseDarkColors: false },
     session: { defaultSession: {
       webRequest: { onBeforeRequest }, setPermissionRequestHandler: vi.fn(), setPermissionCheckHandler: vi.fn(),
     } },
@@ -33,6 +38,9 @@ async function start(isPackaged: boolean, dev: boolean) {
       loadFile = loadFile;
       loadURL = loadURL;
       isDestroyed = () => false;
+      isMinimized = () => false;
+      restore = vi.fn();
+      focus = vi.fn();
       on = vi.fn();
       setMenuBarVisibility = vi.fn();
       removeMenu = vi.fn();
@@ -128,4 +136,11 @@ it('accepts print IPC only on trusted Viewer main frames with a bounded PDF payl
   for (const payload of [null, 'file:///document.pdf', new Uint8Array(0), Buffer.from('HTML text')]) {
     expect(preview(event, payload)).toBe(false);
   }
+});
+
+it('opens Windows default apps settings only on win32 from trusted main frames', async () => {
+  const { handlers, event } = await start(true, false);
+  const openDefaults = handlers.get('open-default-apps-settings')!;
+  expect(await openDefaults(event, undefined)).toBe(false);
+  expect(await openDefaults({ ...event, senderFrame: { ...event.senderFrame } }, undefined)).toBe(false);
 });

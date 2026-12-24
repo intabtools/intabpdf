@@ -66,6 +66,8 @@ ipcRenderer.on('context-select-all', () => {
 });
 
 contextBridge.exposeInMainWorld('intab', {
+  platform: process.platform,
+  openDefaultAppsSettings: () => ipcRenderer.invoke('open-default-apps-settings'),
   previewPrintPdf: (bytes) => bytes instanceof Uint8Array && bytes.byteLength <= 200 * 1024 * 1024
     ? ipcRenderer.invoke('preview-print-pdf', bytes) : Promise.resolve(false),
   setDocumentState: (state) => ipcRenderer.send('document-state', state),
