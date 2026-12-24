@@ -26,8 +26,19 @@ All facts below reflect public product positioning and search results verified o
 | --- | --- | --- | --- |
 | **Toolvala** (`toolvala.in`), **ToolLab** (`toollab.in`), **PDFCourt** (`pdfcourt.com`), **11zon** (`11zon.com`), **Pi7** (`pi7.org`), **Edesy** (`edesy.in`) | Exact-size PDF/image compression (`50 KB`, `100 KB`, `200 KB`) for Indian govt/exam portals | Rank well for transactional exact-KB queries via direct preset pages and binary-search / client-side compression; mostly ad-supported | **InTabPDF** offers zero ads, zero tracking, open-source MIT transparency, native offline Android/Windows/Linux apps, and honest distinction between text-preserving vs. image-only compression |
 | **FileToolz** (`filetoolz.in`) | Local browser utilities for Indian users | Explicitly emphasizes client-side privacy and zero uploads | InTabPDF adds mature cross-platform desktop & Android apps (with native camera scanner on Android) and a cohesive workspace UX |
+| **DigiTools Marathi** (`digitoolsmarathi.in`), **DesiUtils** (`desiutils.in`) | Regional / India-focused utility portals (incl. Marathi PDF size guidance) | Illustrate active regional-language & transliterated search demand in India | Validates future Hindi/Hinglish validation (P6) while avoiding premature thin regional subfolders |
 
-## 3. Privacy-First Browser-Local & Open-Source Competitors
+## 3. Observed Market-Leader URL, H1 & UX Patterns **[Verified 2026-12-24]**
+
+Analysis of **iLovePDF**, **Smallpdf**, and **PDF24** public tool pages:
+
+- **URL structure:** Flat, hyphenated, keyword-direct slugs (e.g., `/merge-pdf`, `/compress-pdf`, `/edit-pdf`; PDF24 uses `/en/edit-pdf` for localization). Short URLs maximize readability and `hreflang` clarity. *(Note: Keep InTabPDF's existing `/tool/<id>` URLs stable — do not churn live indexed URLs without strong evidence and 301s.)*
+- **Inverted content layout:** Functional file picker / drag-and-drop CTA sits immediately **above the fold** (satisfying instant transactional intent and reducing bounce), while step-by-step instructions, feature highlights, and contextual FAQs sit **below the fold** to capture long-tail informational intent.
+- **H1 formula:** `[Primary Action Verb/Keyword] + [Clear Benefit]` (e.g., *"Merge PDF: Combine PDF Files…"* or *"Edit PDF – 100% free & online"*), avoiding vague branding slogans as the H1.
+- **Internal linking hubs:** Tool pages cross-link tightly to adjacent workflows (e.g., *Compress* ↔ *Split* ↔ *Merge* ↔ *Images to PDF*) to pass crawl equity and keep users inside the toolkit.
+- **Note on PDF Editor competitors:** See dedicated matrix in [editor-seo-strategy.md](editor-seo-strategy.md) covering Adobe Acrobat, Sejda, PDFescape, DocHub, PDF24, PDFgear, SimplePDF, CrabPDF, and PDF Notepad.
+
+## 4. Privacy-First Browser-Local & Open-Source Competitors
 
 | Competitor | Model & License | Key Positioning | Comparison with InTabPDF |
 | --- | --- | --- | --- |

@@ -44,9 +44,22 @@
 | `pdf size kam kaise kare` | Hinglish (Latin script) | Live SERP (iLovePDF `/hi/`, Adobe IN, Pi7, ToolLab, Play Store apps) | Real Indian search behavior confirmed. Do **not** translate literally into formal Sanskritized Hindi only; Hinglish matches everyday typing. |
 | `pdf ko 100kb me kaise banaye` / `pdf ko 200kb kaise kare` | Hinglish | Live SERP | High-intent form/exam phrasing. Pilot **one** dedicated Hindi/Hinglish guide after Search Console confirms demand (P5). |
 | `pdf merge kaise kare` / `photo se pdf kaise banaye` | Hinglish | **[Hypothesis]** (consistent with Hinglish pattern) | Validate with Search Console before creating dedicated pages. |
-| Regional scripts (`/bn/`, `/ta/`, `/te/`, `/mr/`) | Bengali / Tamil / Telugu / Marathi | Live SERP check of iLovePDF | Even iLovePDF does **not** maintain `/bn/`, `/ta/`, `/te/`, `/mr/` tool subfolders. Defer regional subfolders until maintenance capacity and actual Search Console demand justify them. |
+| `pdf size komanor upay` / `pdf compress online bangla` | Bengali transliteration / script | Live SERP check | Active transliterated phrasing; **do not** build `/bn/` subfolders prematurely. |
+| `pdf size kurikka online` / `pdf compress tamil` | Tamil transliteration / script | Live SERP check | Active transliterated phrasing; defer `/ta/` until Search Console proves demand. |
+| `pdf size thagginchatam ela` / `pdf compress telugu` | Telugu transliteration / script | Live SERP check | Active transliterated phrasing; defer `/te/` until Search Console proves demand. |
+| `pdf file size kami karne` / `pdf compress marathi online` | Marathi transliteration / script | Live SERP check (`digitoolsmarathi.in`) | Real regional site exists; defer `/mr/` until maintenance capacity justifies it. |
+| Regional subfolders (`/bn/`, `/ta/`, `/te/`, `/mr/`) | Bengali / Tamil / Telugu / Marathi | Live SERP check of iLovePDF | Even iLovePDF does **not** maintain `/bn/`, `/ta/`, `/te/`, `/mr/` tool subfolders. Defer until proven demand. |
 
 *Volume for all rows above:* **`Unavailable`**.
+
+## 3B. PDF Editor Queries *(Future Workstream — Gated Behind Release)*
+
+See full capability audit and pre-launch checklist in [editor-seo-strategy.md](editor-seo-strategy.md). Do **not** index `/editor` while gated behind `import.meta.env.DEV`.
+
+- `free pdf editor no upload` / `edit pdf offline free` (Strong match — P5)
+- `add text to pdf online free no watermark` / `draw on pdf free browser` (Strong match — P5)
+- `insert image into pdf free` / `add signature image to pdf` (Strong match — P5)
+- `edit existing text in pdf free` (Mismatch — clarify overlay-only honestly)
 
 ## 4. Unsupported Features — Do NOT Target
 

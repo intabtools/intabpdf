@@ -11,10 +11,14 @@
 | **SSC** (CGL/CHSL/MTS/GD) | **Live capture only** (webcam/app during OTR) | 10 KB – 200 KB | Thumb for specific PwD categories | Specified per portal prompt (typically **500 KB – 1 MB** where PDF upload is requested) |
 | **NTA** (`nta.ac.in` — NEET UG / JEE Main) | Passport & postcard: 10 KB – 200 KB (80% face coverage, white background) | 10 KB – 100 KB | Left/right finger/thumb: 10 KB – 200 KB | Category / PwD / citizenship certificates generally **50 KB – 300 KB** (varies by information bulletin) |
 | **IBPS** (`ibps.in` — PO/Clerk/SO/RRB) | 20 KB – 50 KB (+ live photo capture option) | 10 KB – 200 KB (black ink on white paper) | Thumb: 20 KB – 50 KB; Handwritten declaration: 50 KB – 100 KB | Supporting documents (resume, experience, certificates) commonly capped at **500 KB** |
+| **GATE** (`iitm.ac.in` — IIT Organized) | 5 KB – 600 KB (200×260 to 530×690 px, 60–70% face, white bg) | 3 KB – 300 KB (250×80 to 580×180 px) | N/A | Category/PwD certificates via DigiLocker Drive: **10 KB – 600 KB** PDF (verify folder/year rules per brochure) |
+| **CUET** (`s3waas.gov.in` / NTA) | 10 KB – 200 KB (80% face, white bg) + live capture | 10 KB – 50 KB | Non-Aadhaar ID proof: 10 KB – 200 KB (JPG/JPEG) | Supporting documents / marksheets / category certificates: **50 KB – 300 KB** PDF |
+| **RRB / Indian Railways** (NTPC/ALP/Group D) | **Live capture** via webcam/phone on portal | 30 KB – 49 KB (up to 70 KB on some CENs; min 140×60 px; cursive only) | N/A | SC/ST travel pass / certificates: under **400 KB – 500 KB** PDF |
+| **PAN Card** (Protean/NSDL & UTIITSL) | 3.5×2.5 cm, 200 DPI, **< 50 KB** (JPEG) | **< 50 KB** (JPEG) | N/A | Identity / address proof documents: **≤ 300 KB per page** PDF |
+| **DigiLocker** (`digilocker.gov.in` Drive) | N/A | N/A | N/A | Personal Drive uploads (PDF/JPEG/PNG): max **10 MB per document** |
 
 ### Other High-Value Indian Document Workflows (Hypotheses to Validate)
-- **University admissions & entrance exams** (CUET, GATE, state counseling): commonly ask for marksheets, degree/provisional certificates, migration, caste/EWS/income PDFs under 200 KB–500 KB.
-- **Scholarships & state portals** (NSP, state schemes): scanned income/domicile/bonafide certificates uploaded from Android phones.
+- **State PSC & scholarships** (NSP, state schemes): scanned income/domicile/bonafide certificates uploaded from Android phones.
 - **Identity & address documents** (Aadhaar, PAN, passport, voter ID, bank statements): **privacy is a massive differentiator** — users frequently hesitate to upload Aadhaar/PAN/bank statements to unknown ad-heavy cloud sites.
 - **Mobile-first reality:** Many Indian students prepare documents on mid-range Android phones over variable mobile data, making lightweight local web tools + the offline Android app (with camera scanner) especially relevant.
 
