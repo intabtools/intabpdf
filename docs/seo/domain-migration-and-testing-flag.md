@@ -38,7 +38,10 @@ Why the Editor was missing from `https://testing.intabpdf.pages.dev`:
    - HTTP 200, loads PDF Editor cleanly.
    - Response header includes `X-Robots-Tag: noindex` AND HTML includes `<meta name="robots" content="noindex">`.
    - `sitemap.xml` does **NOT** contain `/editor`.
-   - Verify production (`main`) has **no** `VITE_ENABLE_EDITOR` variable and `/editor` returns HTTP 404.
+   - Verify production (`main`): `/editor` returns HTTP `200`, is indexable (`index,follow`, no `X-Robots-Tag: noindex`), and is listed in `sitemap.xml` (23 URLs).
+   - Verify preview (`testing`): `/editor` returns HTTP `200` with both `X-Robots-Tag: noindex` and `<meta name="robots" content="noindex">`, and is excluded from `sitemap.xml` (22 URLs).
+
+*(Current live note, post-v2.5.0: `https://pdf.intabtools.in/` is already bound on Cloudflare Pages and returning HTTP `200`, but still serves `intabpdf.pages.dev` canonicals, `robots.txt`, and `sitemap.xml`. Complete Step 3 and Step 4 below atomically after owner approval to resolve the temporary duplicate-host state.)*
 
 ## 3. Loop-Free & Testing-Safe Production Domain Migration Sequence
 
@@ -46,11 +49,11 @@ Why the Editor was missing from `https://testing.intabpdf.pages.dev`:
 
 1. **Verify ownership:** Confirm control of `intabtools.in`, `pdf.intabtools.in`, `intabpdf.pages.dev`, and `intabtools.pages.dev` in Google Search Console and Bing Webmaster Tools. Preserve `public/google26ce2f5d2d180e2e.html`.
 2. **Bind custom domain on Cloudflare Pages:** Add `pdf.intabtools.in` under **Custom domains**; confirm active DNS (CNAME) and TLS certificate; verify HTTP 200 on every clean URL, `robots.txt`, `sitemap.xml`, `social-card.png`, `favicon-48x48.png`, `404.html`, and strict CSP headers **before** switching canonicals.
-3. **Atomic source switch (`feature/seo` → `testing` → `main`):**
-   - Update `origin` in `src/web/pages.ts` from `'https://intabpdf.pages.dev'` to `'https://pdf.intabtools.in'`.
-   - Update `organization['@id']` to `'https://intabtools.in/#organization'` and add `url: 'https://intabtools.in/'` (confirm `intabtools.in` links reciprocally to `pdf.intabtools.in`).
-   - Update `src/core/seo-audit.test.ts` (currently enforces `origin === 'https://intabpdf.pages.dev'` and blocks `intabtools.in`).
-   - Run `npm run build` and `node scripts/test-csp-runtime.mjs`.
+3. **Atomic source switch (temporary branch from `testing` → `main`):**
+   - Set `VITE_SITE_ORIGIN=https://pdf.intabtools.in` in Cloudflare Pages Production build variables (and/or update `LEGACY_ORIGIN` usage in [src/web/pages.ts](../../src/web/pages.ts) so `origin` defaults to `https://pdf.intabtools.in`). Note: `src/web/pages.ts` already emits `organization.url = 'https://intabtools.in/'` when `origin === MIGRATED_ORIGIN`, and `organization['@id']` resolves to `https://pdf.intabtools.in/#publisher` (or update intentionally to `https://intabtools.in/#organization` if coordinated across both sites).
+   - Update [src/core/seo-audit.test.ts](../../src/core/seo-audit.test.ts) lines `33` (expected `origin`), `100–108` (`organization.url`), and `146` (currently forbids `intabtools.in` in JSON-LD).
+   - Also update hardcoded `https://intabpdf.pages.dev` links in [docs/website-seo.md](../website-seo.md), [docs/platforms.md](../platforms.md), and [README.md](../../README.md).
+   - Run `VITE_SITE_ORIGIN=https://pdf.intabtools.in npm run build && node scripts/test-csp-runtime.mjs`.
 4. **Configure Cloudflare Bulk Redirects (loop-free & testing-safe):**
    - **Account Home → Bulk Redirects → Create Bulk Redirect List**:
      - Source URL: **`intabpdf.pages.dev`** *(exact hostname match — **does NOT match `testing.intabpdf.pages.dev`**!)*
