@@ -1186,6 +1186,14 @@
   .ed-subbar .ed-tool-sep { margin: 0 1px; }
   .ed-zoom-group, .ed-page-nav { gap: 1px; }
 }
+@media (min-width: 1020px) and (max-width: 1119.98px) {
+  .ed-control-rows { padding: 6px 4px; gap: 2px; }
+  .ed-tool-group, .ed-view-group { gap: 1px; }
+  .ed-tool-group button { font-size: 11.5px; padding: 0 3px; gap: 2px; }
+  .ed-tool-group button svg { width: 14px; height: 14px; }
+  .ed-control-rows .ed-icon-btn { min-width: 32px; width: 32px; padding: 0; }
+  .ed-subbar .ed-tool-sep { margin: 0; }
+}
 @media (max-width: 1019.98px), (pointer: coarse) and (max-width: 1349.98px) {
   html:not([data-platform="electron"]) .ed-tool-group button span { display: none; }
   html:not([data-platform="electron"]) .ed-tool-group button { padding: 0 8px; min-width: 36px; }
