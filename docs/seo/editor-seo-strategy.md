@@ -72,3 +72,13 @@ When the owner decides to ship the PDF Editor in production web builds:
 4. **Update `scripts/test-csp-runtime.mjs` & `e2e/`:** Verify `/editor` returns HTTP 200, passes strict CSP, hydrates cleanly, has zero console errors, passes Core Web Vitals checks (keep heavy Editor code lazy-loaded so `/` stays fast!), and verify `sitemap.xml` includes `/editor`.
 5. **Update internal links & `/about` / `/download`:** Add contextual links from `HomePage`, `Sign`, and `Images to PDF` only after production `/editor` is live and verified.
 6. **Avoid `404`/soft-404 flips:** Keep `/editor` returning real 404 until the exact release deploy that enables it; never list `/editor` in `sitemap.xml` before it returns 200.
+
+## 5. Post-Release Metadata, Structured Data & Internal-Link Spec *(Template — Do NOT Apply Yet)*
+
+- **Canonical URL:** `<origin>/editor` (extensionless, HTTPS, matching `publicPages()` pattern).
+- **`<title>`:** `Free PDF Editor Without Uploading – Add Text, Shapes & Images | InTabPDF`
+- **`<meta name="description">`:** `Add text boxes, shapes, arrows, drawings, signatures, and cropped images to a PDF locally in your browser. Zero uploads, no watermark, up to 16 MiB and 50 pages. Overlay editing only.`
+- **JSON-LD additions on `/editor`:** `WebPage` (`publisher` → `@id` Organization) + `BreadcrumbList` (`All tools` → `PDF Editor`).
+- **JSON-LD update on `/`:** Append `"PDF Editor"` to `WebApplication.featureList` **and** update `src/core/seo-audit.test.ts` (lines 61 and 72 intentionally block `/editor` and `editor` today until release).
+- **Crawlable internal links (post-release only):** `HomePage` card, `WebShell` nav/footer (optional), `/tool/sign` ("Need text, shapes, or cropped images too?"), `/tool/images-to-pdf`, `/download`, and `/about`.
+- **Sitemap entry:** Automatic once `/editor` enters `publicPages()` in `src/web/pages.ts`.

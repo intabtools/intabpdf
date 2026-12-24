@@ -1,6 +1,6 @@
 # InTabPDF SEO Strategy & Research (2026-12-24)
 
-**Status:** Initial research committed (`4342667`); comprehensive deep research expanded on `feature/seo` and awaiting owner approval before any code changes.
+**Status:** CP1 committed (`4342667`), CP2 reviewed, **CP3 comprehensive research & strategy complete on `feature/seo`** — awaiting owner approval before any implementation. Deferred GitHub Actions CI failures remain unresolved release blockers (no full regression pass claimed).
 **Product baseline:** InTabPDF `2.4.0` on `testing` (`79f4940`), `main` at `14a88b5`, `feature/scanner-improvements` (`3bc4cd6`, intentionally suspended).
 **Primary market focus:** India-first, global-compatible organic search discovery (including future PDF Editor indexing strategy once released).
 **Constraints:** Preserve React/Vite static prerendering, local-only zero-upload processing, offline desktop/Android support, zero accounts/tracking/ads/AI bloat, no new functional features, preserve the PDF Editor `import.meta.env.DEV` production gate until explicit release approval, and keep scanner development deferred.
@@ -13,11 +13,15 @@
 
 ## Document Index
 
-1. [Competitor Research Matrix](competitor-research.md) — Global incumbents, PDF Editor competitors, India-focused exact-size & regional sites, privacy-first browser-local tools, open-source/offline peers, and verified URL/H1/UX patterns.
-2. [Keyword & Search-Intent Register](keyword-register.md) — All 13 currently available tools, gated PDF Editor queries (future workstream), compression targets, alternative queries, Indian English, Hindi, Hinglish, and Bengali/Tamil/Telugu/Marathi transliteration patterns.
-3. [India-Specific & Compression Strategy](india-and-compression-strategy.md) — Official UPSC, SSC, NTA (NEET/JEE/CUET), IBPS, GATE, RRB/Indian Railways, PAN, and DigiLocker document limits (JPEG vs. PDF separated), disclaimers, and honest text-preserving vs. image-only compression positioning.
-4. [PDF Editor SEO & Future Indexing Strategy](editor-seo-strategy.md) — Source-grounded audit of shipped Editor capabilities & limits, honest overlay-editor positioning, Editor competitor matrix, feature-gate discipline, and exact pre-launch indexing checklist.
-5. [Technical Audit, Content Architecture, Domain Migration & Distribution](technical-audit-and-migration.md) — Audit of prerender/metadata/headers/sitemap/Editor-gating, Core Web Vitals/AI Overviews/E-E-A-T/Spam Policy compliance, Cloudflare **Bulk Redirects** loop-free migration plan for `intabtools.in` / `pdf.intabtools.in` / `intabpdf.pages.dev` / `intabtools.pages.dev`, and verified directory submission requirements (`AlternativeTo`, `awesome-privacy`, `Flathub`, `F-Droid`, `IzzyOnDroid`).
+1. [Master Reconciliation & Consolidated Roadmap](reconciliation-and-roadmap.md) — Coverage matrix against master directive + Editor amendment, evidence quality audit, separated implementation/deployment/migration/distribution/measurement tracks, owner decisions, and deferred CI release blockers. *(Supersedes the provisional P0–P6 list below.)*
+2. [Competitor Research Matrix](competitor-research.md) — Global incumbents, PDF Editor competitors, India-focused exact-size & regional sites, privacy-first browser-local tools, open-source/offline peers, and verified URL/H1/UX patterns.
+3. [Keyword & Search-Intent Register](keyword-register.md) + **[keywords.csv](keywords.csv)** — **1,088 deduplicated machine-readable entries** covering all 13 available tools, gated PDF Editor, brand variations, privacy/offline/FOSS/platform combinations, compression targets, alternatives, troubleshooting, English, Indian English, Hindi, Hinglish, and regional transliterations.
+4. [Brand & Entity SEO Strategy](brand-and-entity-seo.md) — Canonical naming (`InTabPDF` / `InTab PDF` / `InTab Tools`), spacing inconsistency audit, entity graph, `sameAs`, logo/favicon rules, and strict exclusion of unverified third-party `intabtools.com`.
+5. [Google Sitelinks & Search Appearance](search-appearance-and-sitelinks.md) — Organic sitelinks, site name, favicon (`48×48+`), titles/snippets, breadcrumbs, featured snippets/AI Overviews, deprecated Sitelinks Search Box (Nov 21, 2024) & `FAQPage` (May 7, 2026), and ideal sitelink hierarchy.
+6. [Complete Proposed Content Architecture](content-architecture.md) — Full URL plan evaluating every compression target individually (no premature restriction to 50/100/200 KB), guides, hubs, and anti-cannibalization rules.
+7. [India-Specific & Compression Strategy](india-and-compression-strategy.md) — Official UPSC, SSC, NTA (NEET/JEE/CUET), IBPS, GATE, RRB/Indian Railways, PAN, and DigiLocker limits (JPEG vs. PDF separated), disclaimers, and honest text-preserving vs. image-only compression positioning.
+8. [PDF Editor SEO & Future Indexing Strategy](editor-seo-strategy.md) — Source-grounded audit of shipped Editor capabilities & limits, honest overlay-editor positioning, Editor competitor matrix, feature-gate discipline, and post-release metadata/JSON-LD/sitemap/internal-link spec.
+9. [Technical Audit, Content Architecture, Domain Migration & Distribution](technical-audit-and-migration.md) — Audit of prerender/metadata/headers/sitemap/Editor-gating, Core Web Vitals/AI Overviews/E-E-A-T/Spam Policy compliance, Cloudflare **Bulk Redirects** loop-free migration plan, and verified directory submission requirements.
 
 Existing build/deployment reference remains in [../website-seo.md](../website-seo.md).
 
@@ -26,9 +30,10 @@ Existing build/deployment reference remains in [../website-seo.md](../website-se
 | Checkpoint | Status | Summary |
 | --- | --- | --- |
 | **CP1** (`4342667`) | Committed | Initial 5-document research suite, 13-tool keyword register, UPSC/SSC/NTA/IBPS overview, technical SEO audit. |
-| **CP2** (working tree) | Ready for review | Fixed `README.md` trailing whitespace; treated `intabtools.com` as unverified third-party; added dedicated PDF Editor SEO strategy grounded in `src/editor/` & `src/core/editor/limits.ts`; expanded Indian portals (GATE, CUET, RRB, PAN, DigiLocker), regional transliterations, URL/H1 competitor patterns, Cloudflare Bulk Redirects loop-free guide, CWV/AI Overviews/E-E-A-T/Spam Policy rules, and directory submission criteria (including existing `fastlane/` discovery). |
+| **CP2** | Folded into CP3 | Fixed `README.md` trailing whitespace; treated `intabtools.com` as unverified third-party; added Editor strategy, expanded Indian portals, regional transliterations, Cloudflare Bulk Redirects, CWV/AIO/E-E-A-T/Spam rules, and directory criteria. |
+| **CP3** (working tree) | Ready for owner approval | Added **1,088-row `keywords.csv`**, dedicated Brand & Entity SEO, Sitelinks & Search Appearance (incl. Sitelinks Search Box Nov 2024 deprecation & `48×48+` favicon fallback gap), full Content Architecture evaluating every compression size individually, Master Directive Reconciliation & separated Roadmap (Tracks A–E), Editor post-release JSON-LD/sitemap/link spec, and recorded deferred GitHub Actions CI failures as unresolved release blockers. |
 
-## Prioritized Implementation Roadmap (Awaiting Approval)
+## Prioritized Implementation Roadmap *(Provisional Summary — See [reconciliation-and-roadmap.md](reconciliation-and-roadmap.md) for Authoritative Tracks A–E)*
 
 | Priority | Phase | Scope | Expected Benefit | Complexity | Risk / Notes |
 | --- | --- | --- | --- | --- | --- |
