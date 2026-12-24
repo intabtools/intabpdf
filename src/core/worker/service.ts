@@ -12,6 +12,7 @@ import type { ProtectPdfOptions } from '../protect';
 import type { UnlockPdfOptions } from '../unlock';
 
 import type { EditorRequest, OpenResult } from '../editor/scene';
+import { EDITOR_ENABLED } from '../../config/features';
 
 type Result = Uint8Array | OpenResult;
 
@@ -545,7 +546,7 @@ class PdfProcessingService {
     }
 
     // Parsing editor input requires a terminable worker.
-    if (import.meta.env.DEV && (operation === 'editor-open' || operation === 'editor-save')) {
+    if (EDITOR_ENABLED && (operation === 'editor-open' || operation === 'editor-save')) {
       throw new Error('The editor needs a working PDF worker. Reload and try again.');
     }
     switch (operation) {

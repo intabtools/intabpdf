@@ -85,11 +85,11 @@ export const toolGuides: Record<string, ToolGuide> = {
   compress: {
     steps: [
       'Choose your PDFs. Start with Preserve text if people need to search or copy words.',
-      'Choose a preset or select Target size and enter the limit in KB or MB.',
+      'Choose a preset or select Target size and enter the limit in KB or MB (presets include 100 KB, 200 KB, 500 KB, 1 MB and 2 MB).',
       'Compress the files. Compare the result with the limit and check small print before downloading.',
     ],
     questions: [
-      ['Can I compress a PDF to 200 KB?', 'In the PDF compressor, choose Target size, enter 200 and select KB. The result may exceed the target, especially for long documents or files that are already compressed.'],
+      ['Can I compress a PDF to 50 KB, 100 KB or 200 KB?', 'Choose Target size and enter 50, 100 or 200 KB. The result may exceed the target, especially for multi-page documents or files that are already compressed.'],
       ['Can I reduce file size without losing quality?', 'Try High quality first. Recompressing pictures can soften detail. Image-only mode turns each page into a picture and removes text selection. Keep the original.'],
     ],
   },

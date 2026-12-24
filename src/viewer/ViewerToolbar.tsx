@@ -23,6 +23,7 @@ import {
   Sun,
 } from 'lucide-react';
 import { getPlatformType } from '../platform';
+import { EDITOR_ENABLED } from '../config/features';
 import type { PdfDocument } from './renderPage';
 import type { ViewRotation } from './types';
 import ThumbnailPanelIcon from './ThumbnailPanelIcon';
@@ -286,7 +287,7 @@ export default function ViewerToolbar({
             </button>
           )}
 
-          {import.meta.env.DEV && onEditPdf && (
+          {EDITOR_ENABLED && onEditPdf && (
             <button
               type="button"
               className="ib sm vtb-edit-btn"
@@ -434,7 +435,7 @@ export default function ViewerToolbar({
                   <span>Save a copy</span>
                 </button>
               )}
-              {import.meta.env.DEV && onEditPdf && (
+              {EDITOR_ENABLED && onEditPdf && (
                 <button className="menu-phone"
                   type="button"
                   role="menuitem"

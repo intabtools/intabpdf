@@ -1,16 +1,22 @@
 import { describe, expect, it } from 'vitest';
 import { toolGuides } from '../web/toolGuides';
 import { getAvailableTools } from '../tools/registry';
+import { CONTENT_PAGE_LIST } from '../web/contentPages';
 import { metadata, origin, publicPages, toolCopy } from '../web/pages';
 
 describe('website route metadata', () => {
   const pages = publicPages();
   const tools = getAvailableTools();
 
-  it('covers the available catalog exactly once and excludes application state', () => {
-    expect([...pages.keys()]).toEqual(['/', '/about', ...tools.map((t) => '/tool/' + t.id)]);
+  it('covers the available catalog and static guides exactly once and excludes gated/app state', () => {
+    expect([...pages.keys()]).toEqual([
+      '/',
+      '/about',
+      ...tools.map((t) => '/tool/' + t.id),
+      ...CONTENT_PAGE_LIST.map((p) => p.path),
+    ]);
     expect(Object.keys(toolCopy).sort()).toEqual(tools.map((t) => t.id).sort());
-    expect(Object.keys(toolGuides).sort()).toEqual(tools.map(t => t.id).sort());
+    expect(Object.keys(toolGuides).sort()).toEqual(tools.map((t) => t.id).sort());
     expect(pages.has('/editor')).toBe(false);
     expect(pages.has('/viewer')).toBe(false);
     expect(origin).toBe('https://intabpdf.pages.dev');
@@ -29,6 +35,13 @@ describe('website route metadata', () => {
     expect(new Set(tags.map((t) => t.name.description)).size).toBe(pages.size);
   });
 
+  it('omits hreflang between non-equivalent tool and guide pages', () => {
+    const en = metadata('/tool/compress', pages.get('/tool/compress')!);
+    const hi = metadata('/hi/compress-pdf', pages.get('/hi/compress-pdf')!);
+    expect(en.alternates).toEqual([]);
+    expect(hi.alternates).toEqual([]);
+  });
+
   it.each([...pages])(
     'keeps canonical, social and structured data aligned for %s',
     (path, copy) => {
@@ -38,10 +51,13 @@ describe('website route metadata', () => {
       expect(property['og:site_name']).toBe('InTabPDF');
       expect(property['og:url']).toBe(url);
       expect(property['og:title']).toBe(title);
+      expect(name['twitter:card']).toBe('summary_large_image');
       expect(name['twitter:title']).toBe(title);
       expect(name['twitter:description']).toBe(copy.description);
       expect(property['og:description']).toBe(copy.description);
-      expect(property['og:image']).toBe(origin + '/intabpdf.png');
+      expect(property['og:image']).toBe(origin + '/social-card.png');
+      expect(property['og:image:width']).toBe('1200');
+      expect(property['og:image:height']).toBe('630');
       expect(name['twitter:image']).toBe(property['og:image']);
       const schema = JSON.parse(json);
       expect(schema['@context']).toBe('https://schema.org');
@@ -49,15 +65,30 @@ describe('website route metadata', () => {
       const [page, second, app] = graph;
       const publisher = { '@id': origin + '/#publisher' };
       expect(graph.filter((node: { '@type': string }) => node['@type'] === 'Organization')).toEqual([
-        { ...publisher, '@type': 'Organization', name: 'InTab Tools', alternateName: 'InTabTools' },
+        {
+          ...publisher,
+          '@type': 'Organization',
+          name: 'InTab Tools',
+          alternateName: ['InTabTools', 'In Tab Tools'],
+          sameAs: ['https://github.com/intabtools'],
+        },
       ]);
       expect(page).toMatchObject({ '@type': 'WebPage', url, name: title, publisher });
       if (path === '/') {
-        const product = { name: 'InTabPDF', alternateName: 'InTab PDF', url, publisher };
+        const product = {
+          name: 'InTabPDF',
+          alternateName: ['InTab PDF', 'In Tab PDF', 'In-Tab PDF'],
+          url,
+          publisher,
+        };
         expect(second).toMatchObject({ ...product, '@type': 'WebSite', '@id': url + '#website' });
         expect(app).toMatchObject({
-          ...product, '@type': 'WebApplication', '@id': url + '#application',
-          operatingSystem: 'Web browser', isAccessibleForFree: true,
+          ...product,
+          '@type': 'WebApplication',
+          '@id': url + '#application',
+          operatingSystem: 'Web browser',
+          isAccessibleForFree: true,
+          sameAs: ['https://github.com/intabtools/intabpdf'],
         });
         expect(app.featureList).toEqual(tools.map((tool) => toolCopy[tool.id].heading));
         expect(app.featureList.join(' ')).not.toMatch(/editor|scanner|viewer|ocr/i);
@@ -68,8 +99,15 @@ describe('website route metadata', () => {
           { position: 1, item: origin + '/' },
           { position: 2, item: url },
         ]);
+        if (path === '/download') {
+          const apps = graph.filter((node: { '@type': string }) => node['@type'] === 'SoftwareApplication');
+          expect(apps.map((n: { operatingSystem: string }) => n.operatingSystem)).toEqual([
+            'Windows, Linux',
+            'Android',
+          ]);
+        }
       }
-      expect(json).not.toMatch(/aggregateRating|reviewCount|<script|intabtools\.in|\/editor/);
+      expect(json).not.toMatch(/aggregateRating|reviewCount|<script|intabtools\.com|intabtools\.in|\/editor/);
     }
   );
 });

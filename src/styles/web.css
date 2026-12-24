@@ -781,3 +781,97 @@ html:not([data-theme="dark"]) .web .theme-sun {
   color: var(--accent);
   text-decoration: underline;
 }
+
+.web .guide-page {
+  max-width: 74ch;
+  padding: 20px 0 48px;
+  line-height: 1.65;
+  user-select: text;
+}
+
+.web .guide-cta-row {
+  margin: 18px 0 12px;
+}
+
+.web .guide-cta-row .cta {
+  text-decoration: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.web .guide-note {
+  margin: 12px 0 24px;
+  padding: 12px 16px;
+  border-radius: var(--radius-md);
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  font-size: 0.92rem;
+  color: var(--text-muted);
+}
+
+.web .guide-section {
+  margin-top: 28px;
+}
+
+.web .guide-section h2 {
+  font-size: 1.25rem;
+  margin-bottom: 10px;
+}
+
+.web .guide-section ol,
+.web .guide-section ul {
+  padding-inline-start: 24px;
+  margin: 10px 0;
+}
+
+.web .guide-section li + li {
+  margin-top: 6px;
+}
+
+.web .guide-table-wrap {
+  overflow-x: auto;
+  margin: 14px 0;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+}
+
+.web .guide-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.92rem;
+  text-align: left;
+}
+
+.web .guide-table caption {
+  padding: 10px 14px;
+  text-align: left;
+  font-weight: 600;
+  color: var(--text-muted);
+  background: var(--surface-2);
+  border-bottom: 1px solid var(--border);
+}
+
+.web .guide-table th,
+.web .guide-table td {
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--border);
+  vertical-align: top;
+}
+
+.web .guide-table tr:last-child td {
+  border-bottom: none;
+}
+
+.web .guide-faq {
+  margin-top: 32px;
+}
+
+.web .guide-related {
+  margin-top: 32px;
+}
+
+.web .wfl {
+  flex-wrap: wrap;
+  gap: 8px 16px;
+}

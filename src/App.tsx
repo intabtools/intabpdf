@@ -11,6 +11,7 @@ import { SaveRecoveryProvider } from './components/SaveRecoveryDialog';
 import { ViewerProvider } from './viewer/ViewerContext';
 import { ViewerContext } from './viewer/viewerContextDef';
 import { getInitialDestination, isScreenEnabled, resolveDestination } from './config/screens';
+import { EDITOR_ENABLED } from './config/features';
 import { getPlatformType } from './platform';
 import { setKeepScreenAwake } from './platform/screenAwake';
 
@@ -19,9 +20,11 @@ import PaperOrbit from './components/PaperOrbit';
 import HomePage from './pages/HomePage';
 
 // On-demand lazy-loaded secondary screens; HomePage loads eagerly for instant initial paint
-const EditorPage = import.meta.env.DEV ? lazy(() => import('./editor/EditorPage')) : null;
+const EditorPage = EDITOR_ENABLED ? lazy(() => import('./editor/EditorPage')) : null;
 const ViewerPage = lazy(() => import('./viewer/ViewerPage'));
-const AboutPage = lazy(() => import('./pages/AboutPage'));
+import AboutPage from './pages/AboutPage';
+import GuidePage from './pages/GuidePage';
+import { CONTENT_PAGE_LIST } from './web/contentPages';
 const ToolPage = lazy(() => import('./pages/ToolPage'));
 
 // A Viewer-initiated edit keeps the reader's DOM and React state, while
@@ -109,7 +112,7 @@ function EditorFallback() {
 
 function PageSuspenseFallback() {
   const location = useLocation();
-  if (import.meta.env.DEV && location.pathname === '/editor') {
+  if (EDITOR_ENABLED && location.pathname === '/editor') {
     return <EditorFallback />;
   }
   return (
@@ -203,7 +206,7 @@ export default function App(): ReactNode {
                       path="/viewer"
                       element={
                         isScreenEnabled('viewer', platform) ? (
-                          import.meta.env.DEV ? <DocumentWorkspace /> : <ViewerPage />
+                          EDITOR_ENABLED && import.meta.env.DEV ? <DocumentWorkspace /> : <ViewerPage />
                         ) : (
                           <Navigate to={initialDest} replace />
                         )
@@ -229,6 +232,13 @@ export default function App(): ReactNode {
                         )
                       }
                     />
+                    {CONTENT_PAGE_LIST.map((spec) => (
+                      <Route
+                        key={spec.path}
+                        path={spec.path}
+                        element={<GuidePage spec={spec} />}
+                      />
+                    ))}
                     <Route path="*" element={<Navigate to={initialDest} replace />} />
                   </Routes>
                 </Suspense>

@@ -3,6 +3,7 @@ import type { FocusEvent, MouseEvent, ReactNode } from 'react';
 import { Code2, Eye, Info, LayoutGrid, Plus, X } from 'lucide-react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { TOOL_CATEGORIES, getToolsByCategory, isToolImplemented } from '../tools/registry';
+import { EDITOR_ENABLED } from '../config/features';
 import { isAndroidScannerSupported, useScanDocument } from '../hooks/useScanDocument';
 import { useViewer } from '../hooks/useViewer';
 import { useToast } from '../hooks/useToast';
@@ -173,7 +174,7 @@ export default function Sidebar({ onCloseDrawer, isCollapsed }: SidebarProps): R
             <span>Viewer</span>
           </Link>
 
-          {import.meta.env.DEV && (
+          {EDITOR_ENABLED && (
             <Link
               to="/editor"
               className={`si ${isEditorActive ? 'on' : ''}`}

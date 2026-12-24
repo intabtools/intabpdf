@@ -1,9 +1,10 @@
 import { copyFile, mkdir, readFile, writeFile, appendFile } from 'node:fs/promises';
+import { dirname } from 'node:path';
 import { prerender } from 'react-dom/static';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { createMemoryRouter, RouterProvider } from 'react-router-dom';
 import App from '../src/App';
-import { metadata, origin, publicPages } from '../src/web/pages';
+import { editorCopy, metadata, origin, publicPages } from '../src/web/pages';
 
 const pages = publicPages();
 const template = await readFile('dist/index.html', 'utf8');
@@ -11,6 +12,8 @@ if (!template.includes('<div id="root"></div>') || !template.includes('<title>')
   throw new Error('Missing website template slots');
 }
 const preview = process.env.CF_PAGES_BRANCH !== undefined && process.env.CF_PAGES_BRANCH !== 'main';
+const testingEditor = process.env.VITE_ENABLE_EDITOR === 'true' && (preview || process.env.VITE_INDEX_EDITOR !== 'true');
+const sitemapPaths = Array.from(pages.keys()).filter((p) => !(preview && p === '/editor'));
 
 async function render(path: string) {
   const router = createMemoryRouter([{ path: '*', element: <App /> }], { initialEntries: [path] });
@@ -30,14 +33,16 @@ async function render(path: string) {
   }
 }
 
-await mkdir('dist/tool', { recursive: true });
-for (const [path, page] of pages) {
-  const { title, url, name, property, json } = metadata(path, page);
+async function writeRoute(path: string, page: Parameters<typeof metadata>[1], forceNoindex = false) {
+  const { title, url, name, property, json, alternates } = metadata(path, page);
   const head = renderToStaticMarkup(
     <>
       <title>{title}</title>
       <link rel="canonical" href={url} />
-      <meta name="robots" content={preview ? 'noindex' : 'index,follow'} />
+      <meta name="robots" content={preview || forceNoindex ? 'noindex' : 'index,follow'} />
+      {alternates.map((alt) => (
+        <link key={alt.hreflang} rel="alternate" hrefLang={alt.hreflang} href={alt.href} />
+      ))}
       {Object.entries(name).map(([key, value]) => (
         <meta key={key} name={key} content={value} />
       ))}
@@ -49,18 +54,27 @@ for (const [path, page] of pages) {
   );
   const body = await render(path);
   if (!body.includes('<h1') || body.includes('<script')) throw new Error('Invalid render ' + path);
+  const outFile = 'dist' + (path === '/' ? '/index' : path) + '.html';
+  await mkdir(dirname(outFile), { recursive: true });
   const html = template
     .replace('<html lang="en">', '<html lang="en" data-platform="web" data-shell="web">')
     .replace(/<title>.*?<\/title>/, () => head)
     .replace('<div id="root"></div>', () => '<div id="root">' + body + '</div>');
-  await writeFile('dist' + (path === '/' ? '/index' : path) + '.html', html);
+  await writeFile(outFile, html);
+}
+
+for (const [path, page] of pages) {
+  await writeRoute(path, page, preview && path === '/editor');
+}
+if (testingEditor && (!pages.has('/editor') || preview)) {
+  await writeRoute('/editor', editorCopy, true);
 }
 await copyFile('electron/icons/512x512.png', 'dist/intabpdf.png');
 await writeFile(
   'dist/sitemap.xml',
   `<?xml version="1.0" encoding="UTF-8"?>
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
-${Array.from(pages.keys(), (path) => '  <url><loc>' + origin + path + '</loc></url>').join('\n')}
+${sitemapPaths.map((path) => '  <url><loc>' + origin + path + '</loc></url>').join('\n')}
 </urlset>
 `
 );
@@ -85,4 +99,10 @@ await writeFile(
 <style>body{color-scheme:light dark;font:1rem system-ui;margin:10vh auto;max-width:40rem;padding:1rem}</style>
 </head><body><main><h1>Page not found</h1><a href="/">Browse all PDF tools</a></main></body></html>`
 );
-console.log('Generated', pages.size, 'public pages', preview ? '(preview)' : '');
+console.log(
+  'Generated',
+  pages.size,
+  'public pages',
+  testingEditor && !pages.has('/editor') ? '+ testing /editor (noindex)' : '',
+  preview ? '(preview)' : ''
+);

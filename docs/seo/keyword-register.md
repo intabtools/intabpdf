@@ -8,7 +8,7 @@
 - **Total deduplicated keywords:** **`1,088`**
 - **Schema:** `id,keyword,intent,cluster,tool_id,gate_status,canonical_target,audience,geo,language,evidence_status,evidence_source,search_volume,difficulty,ranking_prediction,notes`
 - **Breakdown by `evidence_status`:** `observed_serp`: **82** · `verified_repo`: **3** · `hypothesis_pending_gsc`: **9** · `generated_candidate`: **994**
-- **Breakdown by `gate_status`:** `available`: **953** · `gated_dev_only` (PDF Editor): **135**
+- **Breakdown by `gate_status`:** `available`: **953** · `gated_dev_only`: **135** *(134 rows with `tool_id=editor` + 1 branded Editor query `KW-0012` `"intabpdf pdf editor"` with `tool_id=brand`)*
 - **Breakdown by `intent`:** `transactional`: **923** · `commercial`: **85** · `informational`: **60** · `navigational`: **20**
 - **Breakdown by `language`:** `en`: **960** · `en-IN`: **100** · `hinglish`: **16** · `bn-Latn`: **3** · `mr-Latn`: **3** · `hi`: **2** · `ta-Latn`: **2** · `te-Latn`: **2**
 - **Breakdown by `tool_id`:** `compress`: **224** · `home`: **141** · `editor`: **134** · `alternatives`: **85** · `images-to-pdf`: **61** · `merge`: **57** · `split`: **37** · `unlock`: **37** · `rotate`: **36** · `pdf-to-images`: **36** · `protect`: **36** · `reorder`: **35** · `sign`: **35** · `remove-pages`: **34** · `text-to-pdf`: **34** · `extract-text`: **34** · `brand`: **20** · `download`: **10** · `about`: **2**

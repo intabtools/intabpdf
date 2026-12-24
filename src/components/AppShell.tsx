@@ -17,6 +17,7 @@ import Sidebar from './Sidebar';
 import StatusBar from './StatusBar';
 import { getPlatformType } from '../platform';
 import { getToolById } from '../tools/registry';
+import { EDITOR_ENABLED } from '../config/features';
 
 // The phone header is tinted. Wider layouts and full-bleed screens use
 // different surfaces, so sample the rendered colors after each layout change.
@@ -236,7 +237,7 @@ export default function AppShell({ children, onSwitchToWeb, showAppLayout = true
   const isEditorPage = location.pathname === '/editor' || location.pathname.startsWith('/editor/');
   if (location.pathname === '/viewer' || location.pathname.startsWith('/viewer')) {
     subTitle = undefined;
-  } else if (import.meta.env.DEV && isEditorPage) {
+  } else if (EDITOR_ENABLED && isEditorPage) {
     subTitle = 'PDF Editor';
   } else if (location.pathname === '/about') {
     subTitle = 'About';

@@ -116,6 +116,23 @@ export default function AboutPage(): ReactNode {
         {shell === 'web' && (
           <>
             <details>
+              <summary>How can I verify that files never leave my device?</summary>
+              <p>
+                Open your browser developer tools, switch to the Network tab, clear existing
+                entries, choose a PDF in any tool, and run the operation. You may see local app
+                assets load initially, but zero document-upload requests are sent externally.
+              </p>
+            </details>
+            <details>
+              <summary>Where can I download the offline apps or compare alternatives?</summary>
+              <p>
+                Visit the <Link to="/download">downloads page</Link> for Windows, Linux, and
+                Android builds, read our{' '}
+                <Link to="/guides/compress-pdf-for-indian-forms">Indian forms PDF guide</Link>, or
+                review <Link to="/alternatives">how InTabPDF compares to popular PDF tools</Link>.
+              </p>
+            </details>
+            <details>
               <summary>Do I need a PDF application on my PC or phone?</summary>
               <p>
                 You can use the PDF tools in a desktop or mobile browser. For offline PDF software, download

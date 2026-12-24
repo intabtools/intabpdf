@@ -4,6 +4,7 @@ import { useDocumentTitle } from '../platform/useDocumentTitle';
 // Screen component coordinating PDF viewer lifecycle, platform integrations, and sub-views.
 import type { Session } from '../editor/prepare';
 import { editorEligibility } from '../core/editor/limits';
+import { EDITOR_ENABLED } from '../config/features';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { ClipboardEvent as ReactClipboardEvent, ReactNode } from 'react';
 import { useNavigate } from 'react-router-dom';
@@ -365,7 +366,7 @@ export default function ViewerPage({ onPrepared, failure, clearFailure }: {
     setPreparation('');
     restoreEditFocus();
   };
-  const handleEditPdf = import.meta.env.DEV && onPrepared && activeDocFile && pdfDoc && !isLoading
+  const handleEditPdf = EDITOR_ENABLED && onPrepared && activeDocFile && pdfDoc && !isLoading
     ? async () => {
       if (preparing.current) return;
       clearFailure?.();
@@ -698,7 +699,7 @@ export default function ViewerPage({ onPrepared, failure, clearFailure }: {
         />
       )}
 
-      {import.meta.env.DEV && (failure || preparation) && (!checking || feedback !== 'pending') && (
+      {EDITOR_ENABLED && (failure || preparation) && (!checking || feedback !== 'pending') && (
         <div className="viewer-edit-feedback" data-find-open={isSearchOpen}>
           {checking && <PaperOrbit size={32} />}
           <span role="status">{failure || preparation}{!checking && ' You can keep reading here.'}</span>

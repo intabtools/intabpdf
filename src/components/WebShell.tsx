@@ -235,6 +235,13 @@ export default function WebShell({
 
             <div className="wfl">
               <Link to="/">Tools</Link>
+              <Link to="/compress-pdf-to-50kb">50 KB guide</Link>
+              <Link to="/compress-pdf-to-100kb">100 KB guide</Link>
+              <Link to="/compress-pdf-to-200kb">200 KB guide</Link>
+              <Link to="/guides/compress-pdf-for-indian-forms">India forms</Link>
+              <Link to="/hi/compress-pdf">Hindi / Hinglish</Link>
+              <Link to="/alternatives">Alternatives</Link>
+              <Link to="/download">Downloads</Link>
               <Link to="/about">About</Link>
               <a
                 href="https://github.com/intabtools/intabpdf"

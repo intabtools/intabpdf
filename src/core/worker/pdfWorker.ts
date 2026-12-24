@@ -13,6 +13,7 @@ import {
   unlockPdf,
 } from '../index';
 import type { EditorRequest } from '../editor/scene';
+import { EDITOR_ENABLED } from '../../config/features';
 import type { PageRange, SplitOptions } from '../split';
 import type { ImagesToPdfOptions, InputImage } from '../images-to-pdf';
 import type { RotateOptions } from '../rotate';
@@ -55,7 +56,7 @@ self.onmessage = async (e: MessageEvent<WorkerMessageData>) => {
   try {
     let result: Uint8Array;
 
-    if (import.meta.env.DEV && (operation === 'editor-open' || operation === 'editor-save')) {
+    if (EDITOR_ENABLED && (operation === 'editor-open' || operation === 'editor-save')) {
       if (!payload.buffer) throw new Error('Missing PDF input.');
       const { openEditor, saveEditor } = await import('../editor/document');
       if (operation === 'editor-open') {

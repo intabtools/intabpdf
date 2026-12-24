@@ -5,6 +5,7 @@ import type { ReactNode } from 'react';
 import { Search } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { isScreenEnabled } from '../config/screens';
+import { EDITOR_ENABLED } from '../config/features';
 import { TOOLS, isToolImplemented } from '../tools/registry';
 import { isAndroidScannerSupported, useScanDocument } from '../hooks/useScanDocument';
 import { useToast } from '../hooks/useToast';
@@ -72,7 +73,7 @@ export default function CommandPalette({ isOpen, onClose }: CommandPaletteProps)
           },
         ]
       : []),
-    ...(import.meta.env.DEV
+    ...(EDITOR_ENABLED
       ? [
           {
             id: 'editor',

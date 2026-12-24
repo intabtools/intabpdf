@@ -10,6 +10,7 @@ import { useToast } from '../hooks/useToast';
 import { useViewer } from '../hooks/useViewer';
 import { resolveViewerNavigationTarget } from '../viewer/viewerContextDef';
 import { getPlatformType, openPdfInNewTab } from '../platform';
+import { EDITOR_ENABLED } from '../config/features';
 import type { OpenedFile } from '../platform';
 import { TOOL_CATEGORIES, getToolsByCategory, isToolImplemented } from '../tools/registry';
 
@@ -96,7 +97,7 @@ export default function HomePage(): ReactNode {
             <div key={category}>
               <h3 className="wgl">{category}</h3>
               <div className="wgrid">
-                {import.meta.env.DEV && category === 'Sign and convert' && (
+                {EDITOR_ENABLED && category === 'Sign and convert' && (
                   <Link
                     to="/editor"
                     className="tc"
@@ -248,7 +249,7 @@ export default function HomePage(): ReactNode {
                     </span>
                   </button>
                 )}
-                {import.meta.env.DEV && category === 'Sign and convert' && (
+                {EDITOR_ENABLED && category === 'Sign and convert' && (
                   <Link
                     to="/editor"
                     className="cell"
