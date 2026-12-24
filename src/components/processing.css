@@ -140,25 +140,3 @@
   cursor: not-allowed;
   color: var(--text-muted);
 }
-
-.processing-compact {
-  position: fixed;
-  z-index: 9999;
-  left: 50%;
-  bottom: calc(16px + env(safe-area-inset-bottom, 0px));
-  transform: translateX(-50%);
-  width: max-content;
-  max-width: calc(100vw - 24px);
-  background: var(--surface);
-  border: 1px solid var(--border);
-  box-shadow: var(--shadow-md);
-  border-radius: var(--radius-md);
-}
-.processing-compact .processing-loading-view {
-  flex-direction: row;
-  gap: 10px;
-  padding: 8px 12px;
-  min-height: 0;
-}
-.processing-compact .processing-loading-text { font-size: 14px; }
-.processing-compact .processing-cancel-btn { margin: 0; }

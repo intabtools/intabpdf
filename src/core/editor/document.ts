@@ -64,6 +64,16 @@ function normalizeSceneInput(input: Scene | V1Scene): Scene {
             const copy = cloneSceneObject(o)
             if ('strokeOpacity' in copy && copy.strokeOpacity === copy.opacity) delete copy.strokeOpacity
             if (copy.type === 'image' && isDefaultCrop(copy.crop)) delete copy.crop
+            if (copy.type === 'text') {
+              if (!copy.outlineEnabled) {
+                delete copy.outlineEnabled
+                delete copy.outlineColor
+                delete copy.outlineWidth
+                delete copy.outlineOpacity
+              } else if (copy.outlineOpacity === copy.opacity) {
+                delete copy.outlineOpacity
+              }
+            }
             return copy
           }),
           groups: (p.groups ?? []).map((g) => ({

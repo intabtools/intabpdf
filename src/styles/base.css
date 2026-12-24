@@ -44,6 +44,13 @@ html, body {
   user-select: none;
 }
 
+/* During a theme switch, snap all color/border/shadow/surface tokens in the same paint frame. */
+:root[data-theme-switching] *,
+:root[data-theme-switching] *::before,
+:root[data-theme-switching] *::after {
+  transition-duration: 0s !important;
+}
+
 #root {
   height: 100%;
   display: flex;
@@ -51,6 +58,13 @@ html, body {
   -webkit-user-select: none;
   -moz-user-select: none;
   user-select: none;
+}
+
+/* During a theme switch, snap all color/border/shadow/surface tokens in the same paint frame. */
+:root[data-theme-switching] *,
+:root[data-theme-switching] *::before,
+:root[data-theme-switching] *::after {
+  transition-duration: 0s !important;
 }
 
 button {
@@ -156,6 +170,13 @@ dialog,
   -webkit-user-select: none;
   -moz-user-select: none;
   user-select: none;
+}
+
+/* During a theme switch, snap all color/border/shadow/surface tokens in the same paint frame. */
+:root[data-theme-switching] *,
+:root[data-theme-switching] *::before,
+:root[data-theme-switching] *::after {
+  transition-duration: 0s !important;
 }
 
 /* Explicit exceptions: areas where text selection must remain naturally available */
@@ -785,8 +806,8 @@ textarea,
   cursor: pointer;
 }
 
-/* The resting Open PDF card changes theme in the same paint as the catalog. */
-.cnt > .dz:not(.tool-file-picker, :hover, .drag) {
+/* Resting Open PDF and tool picker cards change theme in the same paint as surrounding surfaces. */
+.dz:not(:hover, .drag) {
   transition: none;
 }
 
@@ -3742,21 +3763,7 @@ html[data-platform="android"] *::-webkit-scrollbar {
    Android HomePage Floating Scan Document Action Pill
    ========================================================================== */
 
-.cnt-with-scan-fab {
-  padding-bottom: calc(72px + env(safe-area-inset-bottom, 0px));
-}
-
-@container app (min-width: 520px) {
-  .cnt-with-scan-fab {
-    padding-bottom: calc(56px + env(safe-area-inset-bottom, 0px));
-  }
-}
-
-@media (min-width: 520px) {
-  .cnt-with-scan-fab {
-    padding-bottom: calc(56px + env(safe-area-inset-bottom, 0px));
-  }
-}
+/* The Scan Document pill is a floating overlay and does not reserve extra bottom space. */
 
 .scan-fab-dock {
   position: absolute;
@@ -3956,6 +3963,9 @@ svg[data-tool-tone] {
   background: var(--dz-bg);
   border-color: var(--dz-border-color);
   box-shadow: var(--dz-shadow);
+}
+
+.dz.tool-file-picker:is(:hover, .drag) {
   transition: background-color 0.16s ease, border-color 0.16s ease, box-shadow 0.16s ease;
 }
 

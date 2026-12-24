@@ -1,4 +1,4 @@
-const { app, BrowserWindow, Menu, clipboard, dialog, ipcMain, screen, session, shell } = require('electron');
+const { app, BrowserWindow, Menu, clipboard, dialog, ipcMain, nativeTheme, screen, session, shell } = require('electron');
 // AppRun can silently add --no-sandbox if its user namespace probe fails.
 if (process.platform === 'linux' && app.isPackaged && process.env.APPIMAGE &&
     app.commandLine.hasSwitch('no-sandbox')) {
@@ -290,7 +290,7 @@ function createWindow({ cascade = false } = {}) {
     autoHideMenuBar: true,
     title: 'InTabPDF',
     icon: path.join(__dirname, 'icon.png'),
-    backgroundColor: '#ffffff',
+    backgroundColor: nativeTheme?.shouldUseDarkColors ? '#0C0E18' : '#F2F4FA',
     webPreferences: {
       preload: path.join(__dirname, 'preload.cjs'),
       contextIsolation: true,

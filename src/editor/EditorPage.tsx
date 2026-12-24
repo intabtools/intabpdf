@@ -7,12 +7,13 @@ import { checkAssetBudget, imageIds, type ImageAsset } from '../core/editor/asse
 import { commitImageCrop, effectiveCrop, resetImageCrop, ZERO_CROP } from '../core/editor/imageCrop';
 import type { ImageCrop, ImageObject } from '../core/editor/scene';
 import { useLoadingStage } from '../hooks/useLoadingStage';
+import ProcessingLoadingScreen from '../components/ProcessingLoadingScreen';
 import { useDrawerFocus } from '../hooks/useDrawerFocus';
 import { createPortal } from 'react-dom';
 import { useWorkspaceMenu } from '../hooks/useWorkspaceMenu';
 import { checkPrintPermissions, printDocument } from '../viewer/printDocument';
 import { useDocumentTitle } from '../platform/useDocumentTitle';
-import { useCallback, useContext, useEffect, useReducer, useRef, useState } from 'react';
+import { useCallback, useContext, useEffect, useLayoutEffect, useReducer, useRef, useState } from 'react';
 import { useBlocker, useNavigate } from 'react-router-dom';
 import {
   AlignLeft, AlignCenter, AlignRight, AlignStartHorizontal, AlignCenterHorizontal, AlignEndHorizontal,
@@ -167,7 +168,7 @@ function EditorSession({ close }: { close: () => void }) {
   const current = useRef<AbortController | null>(null);
   const seq = useRef(0);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     setActiveWorkspace?.('none');
     return () => setActiveWorkspace?.('none');
   }, [setActiveWorkspace]);
@@ -179,6 +180,12 @@ function EditorSession({ close }: { close: () => void }) {
   useEffect(() => () => {
     if (session) void destroyPdf(session.pdf);
   }, [session]);
+
+  const cancelPreparation = useCallback(() => {
+    current.current?.abort();
+    current.current = null;
+    setBusy(false);
+  }, []);
 
   const open = useCallback(
     async (
@@ -260,52 +267,39 @@ function EditorSession({ close }: { close: () => void }) {
 
       {shell !== 'web' && <h1 className="ed-sr-only">PDF Editor</h1>}
 
-      {busy && preparing !== 'pending' ? (
-        <div className="card busy" role="status" aria-live="polite">
-          <PaperOrbit size={preparing === 'inline' ? 24 : 44} />
-          <div className="busy-text">
-            <b>Preparing PDF…</b>
-            <small>Verifying document compatibility and structure locally.</small>
-          </div>
-          <button
-            type="button"
-            className="btn btn-secondary"
-            onClick={() => {
-              current.current?.abort();
-              current.current = null;
-              setBusy(false);
-            }}
-          >
-            Cancel
-          </button>
-        </div>
-      ) : (
-        <DropZone
-          className="tool-file-picker"
-          describedBy={error ? 'ed-open-error' : undefined}
-          title="PDF Editor"
-          ctaText="Choose PDF"
-          artwork={<ToolIcon name="pen" size={56} />}
-          showDropHint
-          subtitle="Add text, shapes and drawings locally"
-          onFilesSelectedStart={(files) => {
-            setReadFailure(null);
-            setFailed(null);
-            setError('');
-            if (files[0].size > outputLimit) {
-              setError('Choose a PDF up to 16 MiB.');
-              return false;
-            }
-            current.current?.abort();
-            current.current = new AbortController();
-            setBusy(true);
-            return ++seq.current;
-          }}
-          onFilesSelected={(files, id, failure) => void open(files[0], id!, failure)}
-          onFileRejected={setError}
-          onMultipleRejected={() => setError('Choose one PDF at a time.')}
+      {busy && preparing !== 'pending' && (
+        <ProcessingLoadingScreen
+          message="Preparing PDF…"
+          description="Verifying document compatibility and structure locally."
+          onCancel={cancelPreparation}
         />
       )}
+
+      <DropZone
+        className="tool-file-picker"
+        describedBy={error ? 'ed-open-error' : undefined}
+        title="PDF Editor"
+        ctaText="Choose PDF"
+        artwork={<ToolIcon name="pen" size={56} />}
+        showDropHint
+        subtitle="Add text, shapes and drawings locally"
+        onFilesSelectedStart={(files) => {
+          setReadFailure(null);
+          setFailed(null);
+          setError('');
+          if (files[0].size > outputLimit) {
+            setError('Choose a PDF up to 16 MiB.');
+            return false;
+          }
+          current.current?.abort();
+          current.current = new AbortController();
+          setBusy(true);
+          return ++seq.current;
+        }}
+        onFilesSelected={(files, id, failure) => void open(files[0], id!, failure)}
+        onFileRejected={setError}
+        onMultipleRejected={() => setError('Choose one PDF at a time.')}
+      />
 
       {error && (
         <NoticeBanner variant="danger" role="alert" title="This file could not be opened for editing">
@@ -352,7 +346,7 @@ function EditorSession({ close }: { close: () => void }) {
           showToast('Coming soon');
         }}
       >
-        <section ref={entryRef} inert={busy && preparing === 'pending'} className="ed ed-start ed-start-web" aria-label="Open a PDF for editing">
+        <section ref={entryRef} inert={(busy && preparing === 'pending') || undefined} className="ed ed-start ed-start-web" aria-label="Open a PDF for editing">
           {startBody}
         </section>
       </ToolWebLayout>
@@ -360,7 +354,7 @@ function EditorSession({ close }: { close: () => void }) {
   }
 
   return (
-    <section ref={entryRef} inert={busy && preparing === 'pending'} className="cnt ed ed-start" aria-label="Open a PDF for editing">
+    <section ref={entryRef} inert={(busy && preparing === 'pending') || undefined} className="cnt ed ed-start" aria-label="Open a PDF for editing">
       {startBody}
     </section>
   );
@@ -414,7 +408,7 @@ function Workspace({ session, close, onPreviewFailure }: EntryProps & { session:
     if (onPreviewFailure && !previewVerified.current) onPreviewFailure(reason);
     else setError(reason);
   }, [onPreviewFailure]);
-  const [notice, setNotice] = useState(restored ? 'Editable objects restored.' : '');
+  const [notice, setNotice] = useState('');
   const [lastSavedDoc, setLastSavedDoc] = useState<ExportedCopy | null>(null);
   const [downloadToConfirm, setDownloadToConfirm] = useState<ExportedCopy | null>(null);
   const leaveAttempt = useRef(0);
@@ -466,7 +460,7 @@ function Workspace({ session, close, onPreviewFailure }: EntryProps & { session:
   const selectedIds = expandSelectionToRoots(currentPageScene, selectionByPage[page] ?? []);
   const editCounts = new Map(scene.pages.map((p) => [p.page, p.objects.length] as const));
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     setActiveWorkspace?.('editor');
     return () => setActiveWorkspace?.('none');
   }, [setActiveWorkspace]);
@@ -1184,6 +1178,20 @@ function Workspace({ session, close, onPreviewFailure }: EntryProps & { session:
       if (patch.strokeWidth !== undefined && Number.isFinite(patch.strokeWidth)) {
         updated.strokeWidth = Math.min(MAX_STROKE_WIDTH, Math.max(0.5, patch.strokeWidth));
       }
+      if (updated.type === 'freehand' && mode === 'draw') {
+        const nextStyle: DrawStyle = {
+          strokeColor: updated.strokeColor,
+          strokeWidth: updated.strokeWidth,
+          opacity: updated.opacity,
+        };
+        if (
+          nextStyle.strokeColor !== drawStyle.strokeColor ||
+          nextStyle.strokeWidth !== drawStyle.strokeWidth ||
+          nextStyle.opacity !== drawStyle.opacity
+        ) {
+          setDrawStyle(nextStyle);
+        }
+      }
       if (updated.type === 'arrow') {
         if (patch.headStart !== undefined) updated.headStart = patch.headStart;
         if (patch.headEnd !== undefined) updated.headEnd = patch.headEnd;
@@ -1231,6 +1239,32 @@ function Workspace({ session, close, onPreviewFailure }: EntryProps & { session:
           MAX_LINE_HEIGHT,
           Math.max(MIN_LINE_HEIGHT, patch.lineHeight),
         );
+      }
+      if (patch.outlineEnabled === false) {
+        delete updated.outlineEnabled;
+        delete updated.outlineColor;
+        delete updated.outlineWidth;
+        delete updated.outlineOpacity;
+      } else if (patch.outlineEnabled === true || updated.outlineEnabled) {
+        const nextEnabled = patch.outlineEnabled ?? updated.outlineEnabled;
+        if (nextEnabled) {
+          updated.outlineEnabled = true;
+          updated.outlineColor =
+            patch.outlineColor !== undefined && validHexColor(patch.outlineColor)
+              ? patch.outlineColor
+              : updated.outlineColor ?? colors.blue;
+          updated.outlineWidth =
+            patch.outlineWidth !== undefined && Number.isFinite(patch.outlineWidth)
+              ? Math.min(MAX_STROKE_WIDTH, Math.max(0.5, patch.outlineWidth))
+              : updated.outlineWidth ?? 1.5;
+          if (patch.outlineOpacity !== undefined) {
+            const nextOutlineOpacity = normalizeOpacity(patch.outlineOpacity);
+            if (nextOutlineOpacity === updated.opacity) delete updated.outlineOpacity;
+            else updated.outlineOpacity = nextOutlineOpacity;
+          } else if (updated.outlineOpacity === updated.opacity) {
+            delete updated.outlineOpacity;
+          }
+        }
       }
     }
 
@@ -1884,7 +1918,6 @@ function Workspace({ session, close, onPreviewFailure }: EntryProps & { session:
                     current.current?.abort();
                     current.current = null;
                     setBusy(null);
-                    setNotice('Save cancelled.');
                   }}
                 >
                   Cancel

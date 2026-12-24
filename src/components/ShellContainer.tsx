@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useInsertionEffect, useLayoutEffect, useState } from 'react';
+import { useCallback, useEffect, useInsertionEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import AppShell from './AppShell';
 import WebShell from './WebShell';
@@ -53,9 +53,34 @@ export default function ShellContainer({ children }: { children: ReactNode }): R
     );
   });
 
+  const hasMountedThemeRef = useRef(false);
+
   // Publish the CSS theme before AppShell measures system bar surfaces in layout.
+  // On actual theme switches, disable transition interpolation for the single paint frame
+  // so backgrounds, borders, shadows, and text flip together without flickering.
   useInsertionEffect(() => {
-    document.documentElement.dataset.theme = isDark ? 'dark' : 'light';
+    const root = document.documentElement;
+    const nextTheme = isDark ? 'dark' : 'light';
+    if (!hasMountedThemeRef.current) {
+      hasMountedThemeRef.current = true;
+      root.dataset.theme = nextTheme;
+      return;
+    }
+    root.dataset.themeSwitching = '';
+    root.dataset.theme = nextTheme;
+    // Flush style recalculation synchronously under data-theme-switching.
+    void getComputedStyle(root).color;
+    let innerRaf = 0;
+    const outerRaf = window.requestAnimationFrame(() => {
+      innerRaf = window.requestAnimationFrame(() => {
+        delete root.dataset.themeSwitching;
+      });
+    });
+    return () => {
+      window.cancelAnimationFrame(outerRaf);
+      if (innerRaf) window.cancelAnimationFrame(innerRaf);
+      delete root.dataset.themeSwitching;
+    };
   }, [isDark]);
 
   useLayoutEffect(() => {

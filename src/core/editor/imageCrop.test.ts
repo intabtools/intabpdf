@@ -135,7 +135,7 @@ describe('Editor reversible image crop', () => {
     expect(sceneWriteVersion([{ page: 0, objects: [plain], groups: [] }])).toBe(4);
 
     const cropped = makeImage({ crop: { left: 0.1, top: 0.1, right: 0.1, bottom: 0.1 } });
-    expect(CURRENT_SCENE_VERSION).toBe(7);
+    expect(CURRENT_SCENE_VERSION).toBe(8);
     expect(sceneWriteVersion([{ page: 0, objects: [cropped], groups: [] }])).toBe(7);
 
     // Version 6 payload sneaking a crop field must be rejected

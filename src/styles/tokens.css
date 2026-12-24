@@ -1,6 +1,7 @@
 /* design tokens: colors, fonts, spacing, shadows, and radii for light and dark mode */
 
 :root {
+  color-scheme: light;
   /* surfaces */
   --header: #E2E7FA;
   --background: #F2F4FA;
@@ -92,6 +93,7 @@
 }
 
 :root[data-theme="dark"] {
+  color-scheme: dark;
   --settings-track: #181D2B;
   --settings-card: #191F31;
   --settings-selected: #2B3358;

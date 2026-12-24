@@ -1,15 +1,18 @@
 import { useEffect, useState } from 'react';
 
-// Delay only the indicator. Work, cancellation and navigation guards start immediately.
-export function useLoadingStage(active: boolean) {
-  const [stage, setStage] = useState<'pending' | 'inline' | 'full'>('pending');
+export type LoadingStage = 'pending' | 'full';
+
+// Anti-flash delay only; work, cancellation and navigation guards start immediately.
+// Once feedback becomes necessary, transition directly to the full-screen loader.
+export const LOADING_ANTI_FLASH_DELAY_MS = 160;
+
+export function useLoadingStage(active: boolean): LoadingStage {
+  const [stage, setStage] = useState<LoadingStage>('pending');
   useEffect(() => {
     if (!active) return;
-    const short = window.setTimeout(() => setStage('inline'), 160);
-    const long = window.setTimeout(() => setStage('full'), 1000);
+    const timer = window.setTimeout(() => setStage('full'), LOADING_ANTI_FLASH_DELAY_MS);
     return () => {
-      window.clearTimeout(short);
-      window.clearTimeout(long);
+      window.clearTimeout(timer);
       setStage('pending');
     };
   }, [active]);

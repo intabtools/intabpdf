@@ -44,39 +44,45 @@ async function failOnce(page: Page, names: string[]) {
   }, names);
 }
 
-test('Merge rejects a partial selection and retries the whole set once in order', async ({ page }) => {
+test('Merge retains valid files on partial selection failure and retries only failed files', async ({ page }) => {
   await page.goto('/tool/merge');
   await failOnce(page, ['second.pdf']);
   await page.locator('.dz input').setInputFiles([
     await pdf('first.pdf', 'FIRST', 'SECOND'),
     await pdf('second.pdf', 'THIRD', 'FOURTH'),
   ]);
-  const failure = page.getByRole('dialog', { name: 'Could not add files' });
+  const failure = page.getByRole('dialog', { name: 'Some files could not be added' });
   await expect(failure).toContainText('second.pdf');
-  await expect(page.locator('.fi, .tool-result-actions, .card.opts')).toHaveCount(0);
-  await failure.getByRole('button', { name: 'Try again' }).click();
+  await expect(failure).toContainText('File could not be read.');
+  await expect(page.locator('.fi')).toHaveCount(1);
+  await expect(page.locator('.fi')).toHaveText(/first.pdf/);
+  await failure.getByRole('button', { name: 'Retry failed files' }).click();
   await expect(page.locator('.fi')).toHaveCount(2);
   await page.getByRole('button', { name: 'Merge 2 files' }).click();
   expectPageMarkers(await savePdf(page, 'complete.pdf'), ['FIRST', 'SECOND', 'THIRD', 'FOURTH']);
 });
 
-test('failed Add more reports all failed files and keeps the previous selection on cancellation', async ({ page }) => {
+test('partial Add more retains readable files, reports failures with reasons, and keeps added files on dismiss', async ({ page }) => {
   await page.setViewportSize({ width: 375, height: 720 });
   await page.goto('/tool/merge');
   await page.locator('.dz input').setInputFiles(await pdf('original.pdf', 'ORIGINAL'));
   const extra = [await pdf('bad.pdf', 'A'), await pdf('ok.pdf', 'B'), await pdf('last.pdf', 'C')];
   await failOnce(page, ['bad.pdf', 'last.pdf']);
   await page.locator('.dz.add input').setInputFiles(extra);
-  const failure = page.getByRole('dialog', { name: 'Could not add files' });
+  const failure = page.getByRole('dialog', { name: 'Some files could not be added' });
   await expect(failure).toContainText('bad.pdf');
   await expect(failure).toContainText('last.pdf');
-  await expect(page.locator('.fi')).toHaveCount(1);
+  await expect(failure).toContainText('File could not be read.');
+  await expect(page.locator('.fi')).toHaveCount(2);
+  await expect(page.locator('.fi').nth(0)).toHaveText(/original.pdf/);
+  await expect(page.locator('.fi').nth(1)).toHaveText(/ok.pdf/);
   await expect(page.locator('.tool-result-actions')).toHaveCount(0);
-  await failure.getByRole('button', { name: 'Cancel import' }).click();
-  await expect(page.locator('.fi')).toHaveText(/original.pdf/);
-  await page.locator('.dz.add input').setInputFiles(extra);
+  await failure.getByRole('button', { name: 'Keep added files' }).click();
+  await expect(page.locator('.fi')).toHaveCount(2);
+  await page.locator('.dz.add input').setInputFiles([extra[0], extra[2]]);
+  await expect(page.locator('.fi')).toHaveCount(4);
   await page.getByRole('button', { name: 'Merge 4 files' }).click();
-  expectPageMarkers(await savePdf(page, 'added.pdf'), ['ORIGINAL', 'A', 'B', 'C']);
+  expectPageMarkers(await savePdf(page, 'added.pdf'), ['ORIGINAL', 'B', 'A', 'C']);
 });
 
 test('Remove pages download excludes deleted content even in unreferenced objects', async ({ page }) => {

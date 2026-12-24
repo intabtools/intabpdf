@@ -15,17 +15,21 @@ import { digest } from './streams'
 
 // Cross-tool rewrites of older documents must not require a symbol-aware reader.
 export const SYMBOL_FREE_SCENE_VERSION = 4 as const
-export const CURRENT_SCENE_VERSION = 7 as const
-export const SUPPORTED_SCENE_VERSIONS = [1, 2, 3, 4, 5, 6, 7] as const
+export const CURRENT_SCENE_VERSION = 8 as const
+export const SUPPORTED_SCENE_VERSIONS = [1, 2, 3, 4, 5, 6, 7, 8] as const
 export type SupportedSceneVersion = (typeof SUPPORTED_SCENE_VERSIONS)[number]
 
 export type WritableSceneVersion = Exclude<SupportedSceneVersion, 1>
 
 export function sceneWriteVersion(pages: readonly PageScene[]) {
+  const hasTextOutline = pages.some(page => page.objects.some(
+    object => object.type === 'text' && object.outlineEnabled === true,
+  ))
+  if (hasTextOutline) return CURRENT_SCENE_VERSION
   const hasCrop = pages.some(page => page.objects.some(
     object => object.type === 'image' && object.crop !== undefined,
   ))
-  if (hasCrop) return CURRENT_SCENE_VERSION
+  if (hasCrop) return 7 as const
   const separateAlpha = pages.some(page => page.objects.some(
     object => 'strokeOpacity' in object && object.strokeOpacity !== undefined,
   ))
@@ -125,6 +129,9 @@ export function parseSceneMetadata(raw: string, pageIndex: number): ParsedPageMe
   )
   const objects =
     version === 2 ? (parsed.objects as RectObject[]) : (parsed.objects as SceneObject[])
+  if (version < 8) check(objects.every(o =>
+    !('outlineEnabled' in o) && !('outlineColor' in o) &&
+    !('outlineWidth' in o) && !('outlineOpacity' in o)), UNSUPPORTED_MSG)
   if (version < 7) check(objects.every(o => !('crop' in o)), UNSUPPORTED_MSG)
   if (version < 6) check(objects.every(o => !('strokeOpacity' in o)), UNSUPPORTED_MSG)
   if (version < 5) check(objects.every(o => o.type !== 'symbol'), UNSUPPORTED_MSG)

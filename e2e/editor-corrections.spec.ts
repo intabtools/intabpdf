@@ -174,7 +174,11 @@ for (const reason of ['pages', 'structure', 'cancel', 'back']) {
       await expect(button(page, 'Shapes')).toBeEnabled();
       await button(page, 'Back to viewer').click();
     } else if (reason === 'cancel') {
-      await button(page, 'Cancel').click();
+      await expect(page.locator('.processing-full-loading-screen')).toBeVisible();
+      await expect(page.locator('.processing-compact')).toHaveCount(0);
+      await expect(page.locator('.viewer-edit-feedback')).toBeHidden();
+      await button(page, 'Cancel processing').click();
+      await expect(page.locator('.processing-full-loading-screen')).toBeHidden();
       await expect(page.locator('.viewer-edit-feedback')).toBeHidden();
     } else {
       await expect(page.locator('.viewer-edit-feedback')).toContainText(reason === 'pages' ? '51 pages' : 'Certified');

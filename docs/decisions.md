@@ -173,3 +173,13 @@ This updates the canvas and worker guidance in 014 and 015. The processing servi
 ## 018. Native checks and website generation
 
 The [CI workflow](../.github/workflows/ci.yml) now includes Android checks alongside the four jobs in 016. Only the website build generates public HTML. Keeping the [prerenderer](website-seo.md) in the build avoids a runtime server and leaves native routing and titles independent of search metadata.
+
+## 019: Application-wide loading and toast policy
+
+Status: accepted
+
+Context: An intermediate `'inline'` stage in `useLoadingStage` caused a fixed bottom compact pill (`processing-compact`) to flash before the full-screen `PaperOrbit` loader, and Viewer/Editor preparation paths rendered inconsistent inline progress chrome. Partial multi-file import failures also discarded readable files unnecessarily.
+
+Decision: Remove the intermediate `'inline'` loading stage and `.processing-compact` presentation so operations transition directly from the `160ms` anti-flash delay to the full-screen `ProcessingLoadingScreen` (with `PdfLoadingScreen` for Viewer document opens). Omit progress toasts, successful-import toasts, redundant processing-success toasts and unnecessary cancellation notices. Retain toasts for saves, downloads, clipboard operations, failures, permission errors and warnings. On partial multi-file imports, retain readable files and report failed items with safe reasons and targeted retry in the persistent dialog. See [Loading and toast policy](code-quality.md#loading-and-toast-policy).
+
+Consequences: Consistent, distraction-free feedback across web, desktop and Android with fewer transient notifications and better resilience during partial multi-file imports.

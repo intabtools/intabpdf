@@ -6,7 +6,6 @@ import { normalizeLoadingProgress, type LoadingProgress } from './loadingOperati
 import './processing.css';
 
 export interface ProcessingLoadingScreenProps {
-  compact?: boolean;
   message?: string;
   description?: string;
   progress?: LoadingProgress | null;
@@ -18,7 +17,6 @@ export default function ProcessingLoadingScreen({
   message = 'Processing PDF…',
   description,
   progress,
-  compact = false,
   className = '',
   onCancel,
 }: ProcessingLoadingScreenProps): ReactNode {
@@ -57,7 +55,7 @@ export default function ProcessingLoadingScreen({
 
   return (
     <div
-      className={`${compact ? 'processing-compact' : 'processing-full-loading-screen'} ${className}`}
+      className={`processing-full-loading-screen ${className}`}
       ref={screenRef}
       tabIndex={-1}
       onKeyDown={(event) => {
@@ -69,12 +67,12 @@ export default function ProcessingLoadingScreen({
       aria-live="polite"
     >
       <div className="processing-loading-view">
-        <PaperOrbit size={compact ? 24 : 56} />
+        <PaperOrbit size={56} />
         <div className="processing-loading-copy">
           <span className="processing-loading-text">{message}</span>
-          {!compact && description && <p className="processing-loading-description">{description}</p>}
+          {description && <p className="processing-loading-description">{description}</p>}
         </div>
-        {!compact && normalizedProgress && (
+        {normalizedProgress && (
           <div className="processing-progress">
             <div
               className="processing-progress-track"

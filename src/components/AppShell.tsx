@@ -262,7 +262,6 @@ export default function AppShell({ children, onSwitchToWeb, showAppLayout = true
       {isViewerLoading && <PdfLoadingScreen message="Opening PDF…" />}
       {!isViewerLoading && isProcessingActive && feedback !== 'pending' && (
         <ProcessingLoadingScreen
-          compact={feedback === 'inline'}
           message={processing?.message || 'Processing PDF…'}
           description={processing?.description}
           progress={processing?.progress}

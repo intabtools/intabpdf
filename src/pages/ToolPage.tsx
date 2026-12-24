@@ -190,7 +190,7 @@ export default function ToolPage(): ReactNode {
     setIsImporting(false);
     if (failure) {
       setReadFailure(failure);
-      return;
+      if (files.length === 0 || isSingleFileTool || activeOperation.current) return;
     }
     if (files.length === 0 || activeOperation.current) return;
     if (isSingleFileTool && files.length > 1) {
@@ -419,12 +419,21 @@ export default function ToolPage(): ReactNode {
       <ModalDialog
         isOpen={!!readFailure}
         onClose={() => setReadFailure(null)}
-        title="Could not add files"
+        title={(readFailure?.importedCount ?? 0) > 0 ? 'Some files could not be added' : 'Could not add files'}
         description={
           <>
-            <p>No files from this selection were added. These files could not be read.</p>
+            <p>
+              {(readFailure?.importedCount ?? 0) > 0
+                ? `Added ${readFailure?.importedCount} ${readFailure?.importedCount === 1 ? 'file' : 'files'}. ${readFailure?.names.length} could not be read and ${readFailure?.names.length === 1 ? 'was' : 'were'} skipped.`
+                : 'No files from this selection were added. These files could not be read.'}
+            </p>
             <ul style={{ overflowWrap: 'anywhere', maxHeight: '30vh', overflowY: 'auto', marginTop: '8px' }}>
-              {readFailure?.names.map((name, i) => <li key={i}><bdi>{name}</bdi></li>)}
+              {(readFailure?.details ?? readFailure?.names.map((name) => ({ name, reason: '' })))?.map((item, i) => (
+                <li key={i}>
+                  <bdi>{item.name}</bdi>
+                  {item.reason ? ` — ${item.reason}` : ''}
+                </li>
+              ))}
             </ul>
           </>
         }
@@ -433,13 +442,13 @@ export default function ToolPage(): ReactNode {
       >
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px', justifyContent: 'flex-end', marginTop: '16px' }}>
           <button type="button" className="btn btn-secondary" onClick={() => setReadFailure(null)}>
-            Cancel import
+            {(readFailure?.importedCount ?? 0) > 0 ? 'Keep added files' : 'Cancel import'}
           </button>
           <button type="button" className="btn btn-primary" onClick={() => {
             setReadFailure(null);
             readFailure?.retry();
           }}>
-            Try again
+            {(readFailure?.importedCount ?? 0) > 0 ? 'Retry failed files' : 'Try again'}
           </button>
         </div>
       </ModalDialog>

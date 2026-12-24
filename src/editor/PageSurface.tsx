@@ -366,8 +366,24 @@ function SceneObjectSvg({
       key={o.id}
       {...commonEvents}
       transform={transform}
-      opacity={isInlineEditing ? 0 : o.opacity}
+      opacity={isInlineEditing ? 0 : o.outlineEnabled ? 1 : o.opacity}
     >
+      {o.outlineEnabled && o.outlineColor && o.outlineWidth && (
+        <rect
+          data-text-outline="true"
+          x={-o.width / 2}
+          y={-o.height / 2}
+          width={o.width}
+          height={o.height}
+          fill="none"
+          stroke={o.outlineColor}
+          strokeWidth={o.outlineWidth}
+          strokeLinejoin="miter"
+          strokeLinecap="butt"
+          strokeOpacity={o.outlineOpacity ?? o.opacity}
+          pointerEvents="none"
+        />
+      )}
       <rect
         x={-o.width / 2}
         y={-o.height / 2}
@@ -380,6 +396,7 @@ function SceneObjectSvg({
         vectorEffect="non-scaling-stroke"
         pointerEvents="all"
       />
+      <g opacity={o.outlineEnabled ? o.opacity : undefined} pointerEvents="none">
       {layout.lines.map((line, i) => {
         const anchorX =
           o.align === 'center'
@@ -429,6 +446,7 @@ function SceneObjectSvg({
           </g>
         );
       })}
+      </g>
     </g>
   );
 }

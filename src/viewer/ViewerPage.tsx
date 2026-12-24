@@ -1,5 +1,5 @@
 import { printDocument } from './printDocument';
-import PaperOrbit from '../components/PaperOrbit';
+import ProcessingLoadingScreen from '../components/ProcessingLoadingScreen';
 import { useDocumentTitle } from '../platform/useDocumentTitle';
 // Screen component coordinating PDF viewer lifecycle, platform integrations, and sub-views.
 import type { Session } from '../editor/prepare';
@@ -699,13 +699,19 @@ export default function ViewerPage({ onPrepared, failure, clearFailure }: {
         />
       )}
 
-      {EDITOR_ENABLED && (failure || preparation) && (!checking || feedback !== 'pending') && (
+      {EDITOR_ENABLED && checking && feedback === 'full' && (
+        <ProcessingLoadingScreen
+          message="Preparing Editor…"
+          description="Verifying document compatibility and structure locally."
+          onCancel={cancelPreparation}
+        />
+      )}
+      {EDITOR_ENABLED && !checking && (failure || preparation) && (
         <div className="viewer-edit-feedback" data-find-open={isSearchOpen}>
-          {checking && <PaperOrbit size={32} />}
-          <span role="status">{failure || preparation}{!checking && ' You can keep reading here.'}</span>
-          {!checking && <button type="button" className="btn btn-secondary" onClick={handleEditPdf}>Retry</button>}
+          <span role="status">{failure || preparation} You can keep reading here.</span>
+          <button type="button" className="btn btn-secondary" onClick={handleEditPdf}>Retry</button>
           <button type="button" className="btn btn-secondary" onClick={cancelPreparation}>
-            {checking ? 'Cancel' : 'Dismiss'}
+            Dismiss
           </button>
         </div>
       )}

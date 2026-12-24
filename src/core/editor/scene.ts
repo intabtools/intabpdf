@@ -105,6 +105,10 @@ export type TextObject = SceneObjectBase & {
   align: TextAlign
   letterSpacing?: number
   lineHeight: number
+  outlineEnabled?: boolean
+  outlineColor?: string
+  outlineWidth?: number
+  outlineOpacity?: number
 }
 
 export const MIN_CROP_SPAN = 0.02
@@ -416,7 +420,11 @@ export type PaintOpacity = { key: string; fill: number; stroke: number }
 
 function paintOpacity(obj: SceneObject): PaintOpacity | null {
   const fill = normalizeOpacity(obj.opacity)
-  const stroke = 'strokeOpacity' in obj ? normalizeOpacity(obj.strokeOpacity ?? fill) : fill
+  const stroke = 'strokeOpacity' in obj
+    ? normalizeOpacity(obj.strokeOpacity ?? fill)
+    : obj.type === 'text' && obj.outlineEnabled && obj.outlineOpacity !== undefined
+      ? normalizeOpacity(obj.outlineOpacity)
+      : fill
   if (fill === 1 && stroke === 1) return null
   // Stay inside the existing numeric resource namespace. Each independent
   // alpha gets four digits (0050–1000), disjoint from legacy single values.
@@ -464,8 +472,9 @@ export function objectStrokePad(obj: SceneObject): number {
       return Math.max(obj.strokeWidth / 2, Math.max(0, halfWidth - obj.height / 2 + 0.5))
     }
     case 'image':
-    case 'text':
       return 0
+    case 'text':
+      return obj.outlineEnabled ? (obj.outlineWidth ?? 1) / 2 : 0
   }
 }
 
@@ -639,10 +648,39 @@ export function validatePageScene(
           item.points.every((p) => Number.isFinite(p) && p >= 0 && p <= 1),
       )
     } else if (item.type === 'text') {
+      const textBaseKeys = keys
+        .filter((k) => !['groupId', 'outlineEnabled', 'outlineColor', 'outlineWidth', 'outlineOpacity'].includes(k))
+        .join()
       if (item.letterSpacing !== undefined) {
         check(Number.isFinite(item.letterSpacing) && item.letterSpacing >= 0 && item.letterSpacing <= 12)
-        check(withoutGroup === TEXT_KEYS.replace('lineHeight', 'letterSpacing,lineHeight'))
-      } else check(withoutGroup === TEXT_KEYS)
+        check(textBaseKeys === TEXT_KEYS.replace('lineHeight', 'letterSpacing,lineHeight'))
+      } else check(textBaseKeys === TEXT_KEYS)
+      const hasOutlineField =
+        item.outlineEnabled !== undefined ||
+        item.outlineColor !== undefined ||
+        item.outlineWidth !== undefined ||
+        item.outlineOpacity !== undefined
+      if (hasOutlineField) {
+        check(item.outlineEnabled === true, 'Disabled text outline fields must be omitted.')
+        check(validHexColor(item.outlineColor), 'Invalid text box outline color.')
+        check(
+          typeof item.outlineWidth === 'number' &&
+            Number.isFinite(item.outlineWidth) &&
+            item.outlineWidth >= 0.5 - 1e-6 &&
+            item.outlineWidth <= MAX_STROKE_WIDTH + 1e-6,
+          'Invalid text box outline width.',
+        )
+        if (item.outlineOpacity !== undefined) {
+          check(
+            typeof item.outlineOpacity === 'number' &&
+              Number.isFinite(item.outlineOpacity) &&
+              item.outlineOpacity >= MIN_OPACITY - 1e-6 &&
+              item.outlineOpacity <= 1 &&
+              Math.abs(normalizeOpacity(item.outlineOpacity) - item.outlineOpacity) < 1e-6,
+            'Invalid text box outline opacity.',
+          )
+        }
+      }
       check(
         typeof item.text === 'string' &&
           item.text.length >= 1 &&
@@ -917,7 +955,11 @@ export function artwork(g: Geometry, objects: SceneObject[], sceneId?: string) {
           return parts.join(' ') + '\n'
         }
 
-        // Text object: flip text space Y back upright against our display-down CTM.
+        // Text object: draw optional box outline first, then flip text space Y back upright.
+        if (obj.outlineEnabled && obj.outlineColor && obj.outlineWidth) {
+          parts.push(`${hexRgb(obj.outlineColor)} RG ${decimal(obj.outlineWidth)} w 0 j 0 J`)
+          parts.push(`${[decimal(-hw), decimal(-hh), decimal(obj.width), decimal(obj.height)].join(' ')} re S`)
+        }
         const layout = layoutTextBox(obj)
         const fontName = fontResourceName(layout.face, sceneId)
         const rgb = hexRgb(obj.color)

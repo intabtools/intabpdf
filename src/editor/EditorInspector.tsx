@@ -96,6 +96,10 @@ export interface ObjectPropsPatch {
   strokeWidth?: number;
   opacity?: number;
   strokeOpacity?: number;
+  outlineEnabled?: boolean;
+  outlineColor?: string;
+  outlineWidth?: number;
+  outlineOpacity?: number;
   text?: string;
   fontFamily?: StandardFontFamily;
   fontSize?: number;
@@ -111,7 +115,7 @@ export interface ObjectPropsPatch {
   headEnd?: boolean;
 }
 
-type NumericProperty = 'x' | 'y' | 'width' | 'height' | 'rotation' | 'strokeWidth' | 'fontSize' | 'letterSpacing' | 'lineHeight';
+type NumericProperty = 'x' | 'y' | 'width' | 'height' | 'rotation' | 'strokeWidth' | 'outlineWidth' | 'fontSize' | 'letterSpacing' | 'lineHeight';
 type FinishAdjustment = (cancel?: boolean, issue?: string) => void;
 
 interface InspectorNumberProps {
@@ -358,7 +362,7 @@ export default function EditorInspector({
   const canDistribute = selectedUnits.length >= 3;
   const canReorder = selectedUnits.length >= 1 && allUnits.length >= 2;
 
-  function opacityControl(label: string, property: 'opacity' | 'strokeOpacity', value: number, disabled = false) {
+  function opacityControl(label: string, property: 'opacity' | 'strokeOpacity' | 'outlineOpacity', value: number, disabled = false) {
     if (!singleItem) return null;
     const displayedOpacity = Math.round(value * 100);
     return (
@@ -787,11 +791,80 @@ export default function EditorInspector({
                     </>
                   )}
 
+                  {singleItem.type === 'text' && (
+                    <>
+                      <div className="ed-appear-row">
+                        <label className="ed-toggle-label">
+                          <input
+                            type="checkbox"
+                            checked={!!singleItem.outlineEnabled}
+                            disabled={!ready}
+                            onChange={(e) => onCommitProps(singleItem.id, { outlineEnabled: e.target.checked })}
+                          />
+                          <span>Outline</span>
+                        </label>
+                      </div>
+                      <div className="ed-appear-row">
+                        <VectorColor
+                          label="Outline color"
+                          value={singleItem.outlineColor ?? colors.blue}
+                          none={{
+                            label: 'Outline: None',
+                            selected: !singleItem.outlineEnabled,
+                            apply: () => onCommitProps(singleItem.id, { outlineEnabled: false }),
+                          }}
+                          enabled={!!singleItem.outlineEnabled}
+                          disabled={!ready || !!draft}
+                          onPreview={(color) =>
+                            onPreview(
+                              color
+                                ? {
+                                    ...singleItem,
+                                    outlineEnabled: true,
+                                    outlineColor: color,
+                                    outlineWidth: singleItem.outlineWidth ?? 1.5,
+                                  }
+                                : null,
+                            )
+                          }
+                          onApply={(color) =>
+                            onCommitProps(singleItem.id, {
+                              outlineEnabled: true,
+                              outlineColor: color,
+                              outlineWidth: singleItem.outlineWidth ?? 1.5,
+                            })
+                          }
+                        />
+                        <label className="ed-inline-num">
+                          <span>Width</span>
+                          <InspectorNumber
+                            {...numeric('outlineWidth', singleItem.outlineWidth ?? 1.5)}
+                            aria-label="Outline width (pt)"
+                            min={0.5}
+                            max={MAX_STROKE_WIDTH}
+                            step={0.5}
+                            disabled={!ready || !!draft?.issue || !singleItem.outlineEnabled}
+                          />
+                        </label>
+                      </div>
+                    </>
+                  )}
+
                   {'strokeEnabled' in singleItem ? (
                     <>
                       {opacityControl('Fill opacity', 'opacity', singleItem.opacity, !singleItem.fillEnabled)}
                       {opacityControl('Outline opacity', 'strokeOpacity',
                         singleItem.strokeOpacity ?? singleItem.opacity, !singleItem.strokeEnabled)}
+                    </>
+                  ) : singleItem.type === 'text' ? (
+                    <>
+                      {opacityControl('Opacity', 'opacity', singleItem.opacity)}
+                      {opacityControl(
+                        'Outline opacity',
+                        'outlineOpacity',
+                        singleItem.outlineOpacity ?? singleItem.opacity,
+                        !singleItem.outlineEnabled,
+                      )}
                     </>
                   ) : opacityControl('Opacity', 'opacity', singleItem.opacity)}
                 </div>

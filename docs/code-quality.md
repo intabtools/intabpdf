@@ -14,6 +14,18 @@ Keep each pull request focused. Explain what changed, why and how to test it. Fo
 
 The PDF worker returns `{ id, ok: false, error }` on failure. Give users a clear reason and a way to retry. Do not expose stack traces or log private data. Explain any intentionally ignored cleanup failure. Distinguish cancellation from a failed input and from a valid result that misses a size target.
 
+## Loading and toast policy
+
+Apply this policy consistently across all PDF tools, image imports, Viewer, Editor and scanner document handoff:
+
+- **Loading feedback:** Display immediate operations directly without loading chrome. Keep an anti-flash delay (`LOADING_ANTI_FLASH_DELAY_MS` in `src/hooks/useLoadingStage.ts`) for fast work. When feedback becomes necessary, transition directly to the approved full-screen Paper Orbit `ProcessingLoadingScreen` (`PdfLoadingScreen` for Viewer document opens). Never display intermediate compact loading pills, bottom processing banners, floating progress pills or progress toasts. Preserve meaningful progress information and cancellation where supported.
+- **Successful imports and visible results:** Do not show successful-import or redundant processing-success toasts when the imported files or output are already visible in the interface (single-file, multi-file, multi-image or document opens). Do not replace removed success toasts with unnecessary banners or dialogs.
+- **Appropriate toasts:** Keep toasts for non-obvious or actionable outcomes: successful PDF saving/downloading, clipboard copies, import/processing failures, partial import failures, permission errors and important warnings.
+- **Import failures:** For partial multi-file imports, retain successfully read files and clearly report skipped files or counts with safe human-readable reasons and a targeted retry option. For complete import failures, show actionable persistent inline feedback or a dialog when a transient toast is insufficient.
+- **Cancellations:** Do not show unnecessary notifications when a user cancels an operation. (Keep cancellation text only when explaining why a guarded close/leave dialog stayed open.)
+
+Enforce loading staging through shared components (`useLoadingStage`, `ProcessingContext`, `ProcessingLoadingScreen`, `AppShell`, `WebShell`) rather than per-tool workarounds.
+
 Lazy-load heavy libraries. Use the processing service for worker operations. Transfer owned buffers and keep caller-owned inputs available for retries. Process large jobs sequentially. Release canvases, object URLs, PDF.js tasks and temporary buffers on success, failure, cancellation and navigation away. Measure time, memory and bundle size before and after an optimization.
 
 ## Tests and review

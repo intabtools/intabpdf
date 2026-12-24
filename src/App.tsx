@@ -16,7 +16,7 @@ import { getPlatformType } from './platform';
 import { setKeepScreenAwake } from './platform/screenAwake';
 
 import { useLoadingStage } from './hooks/useLoadingStage';
-import PaperOrbit from './components/PaperOrbit';
+import ProcessingLoadingScreen from './components/ProcessingLoadingScreen';
 import HomePage from './pages/HomePage';
 
 // On-demand lazy-loaded secondary screens; HomePage loads eagerly for instant initial paint
@@ -107,7 +107,12 @@ class ScreenErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySta
 
 function EditorFallback() {
   const stage = useLoadingStage(true);
-  return stage === 'pending' ? null : <div className="cnt" role="status"><PaperOrbit size={24} /> Loading Editor…</div>;
+  return stage === 'pending' ? null : (
+    <ProcessingLoadingScreen
+      message="Loading Editor…"
+      description="Preparing the local PDF Editor workspace."
+    />
+  );
 }
 
 function PageSuspenseFallback() {
