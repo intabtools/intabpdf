@@ -39,6 +39,7 @@ async function writeRoute(path: string, page: Parameters<typeof metadata>[1], fo
     <>
       <title>{title}</title>
       <link rel="canonical" href={url} />
+      <link rel="manifest" href="/manifest.webmanifest" />
       <meta name="robots" content={preview || forceNoindex ? 'noindex' : 'index,follow'} />
       {alternates.map((alt) => (
         <link key={alt.hreflang} rel="alternate" hrefLang={alt.hreflang} href={alt.href} />
@@ -88,7 +89,8 @@ await writeFile('dist/_redirects', redirects.join('\n') + '\n');
 await appendFile(
   'dist/_headers',
   (preview ? '  X-Robots-Tag: noindex\n' : '') +
-    '\n/assets/*\n  Cache-Control: public, max-age=31536000, immutable\n'
+    '\n/assets/*\n  Cache-Control: public, max-age=31536000, immutable\n' +
+    '\n/fonts/editor/*\n  Cache-Control: public, max-age=604800\n'
 );
 
 await writeFile(
@@ -99,6 +101,7 @@ await writeFile(
 <style>body{color-scheme:light dark;font:1rem system-ui;margin:10vh auto;max-width:40rem;padding:1rem}</style>
 </head><body><main><h1>Page not found</h1><a href="/">Browse all PDF tools</a></main></body></html>`
 );
+
 console.log(
   'Generated',
   pages.size,
