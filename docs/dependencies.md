@@ -41,6 +41,9 @@ Review the npm overrides when upgrading Electron Builder. Remove each override o
 - tar 8 handles archives on the build host. Keep node-gyp 13.2.0 with it because node-gyp 12 uses an incompatible extraction stream. The app ships no native Node modules.
 - @electron/asar 4 uses a patched glob. The minimatch override covers app-builder-lib and @electron/universal. The exceptions preserve the existing APIs for dir-compare, filelist and temp.
 - The unused Squirrel.Windows dependency chain still resolves glob 7 through temp and rimraf 2. Its callback API prevents a direct glob 14 substitution. Review [the ignore-pattern advisory](https://github.com/advisories/GHSA-c6wh-w8c3-cv3g) before enabling Squirrel or changing packaging targets.
+- `vite` is updated to `^8.4.4` (resolves `vite@8.4.6` / `rolldown@1.6.0`) to remediate `GHSA-p4f5-76q4-ffq7` (critical, `>=8.3.0 <8.3.7` network-exposed dev server RCE; dev server remains localhost-only by default in `vite.config.ts`).
+- `axios@1.22.0` overrides `wait-on@9.5.1`'s `axios@1.20.0` (dev-only) to remediate `GHSA-6746-99mh-37fc` (high) and `GHSA-26pv-57r2-4g6r` (moderate).
+- `semver@5` (`5.7.3`), `semver@6` (`6.3.2`), and `semver@7` (`7.8.6`) patch `GHSA-rfgr-cjwv-66j6` (moderate ReDoS in range parsing) across dev/build tooling without major-version bumps. Remove once upstream parents require patched versions.
 
 ## Testing tooling
 
