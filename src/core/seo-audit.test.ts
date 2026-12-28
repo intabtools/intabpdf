@@ -30,7 +30,9 @@ describe('website route metadata', () => {
     expect(Object.keys(toolGuides).sort()).toEqual(tools.map((t) => t.id).sort());
     expect(pages.has('/editor')).toBe(true);
     expect(pages.has('/viewer')).toBe(false);
-    expect(origin).toBe('https://intabpdf.pages.dev');
+    expect(LEGACY_ORIGIN).toBe('https://intabpdf.pages.dev');
+    expect(MIGRATED_ORIGIN).toBe('https://pdf.intabtools.in');
+    expect(origin).toBe(import.meta.env.VITE_SITE_ORIGIN === MIGRATED_ORIGIN ? MIGRATED_ORIGIN : LEGACY_ORIGIN);
   });
 
   it('keeps format variants on the two existing conversion pages', () => {
@@ -60,6 +62,10 @@ describe('website route metadata', () => {
     expect(resolveSiteOrigin('https://intabtools.com')).toBe(LEGACY_ORIGIN);
     expect(resolveSiteOrigin('https://testing.intabpdf.pages.dev')).toBe(LEGACY_ORIGIN);
     expect(resolveSiteOrigin('https://evil.example')).toBe(LEGACY_ORIGIN);
+    for (const value of [MIGRATED_ORIGIN + '/', MIGRATED_ORIGIN + '.example', MIGRATED_ORIGIN + '?x',
+      'http://pdf.intabtools.in', 'https://intabtools.in', ' ' + MIGRATED_ORIGIN]) {
+      expect(resolveSiteOrigin(value)).toBe(LEGACY_ORIGIN);
+    }
   });
 
   it('keeps official Odisha portals and all guide external links on HTTPS without intabtools.com', () => {
@@ -101,6 +107,7 @@ describe('website route metadata', () => {
       expect(graph.filter((node: { '@type': string }) => node['@type'] === 'Organization')).toEqual([
         {
           ...publisher,
+          ...(origin === MIGRATED_ORIGIN ? { url: 'https://intabtools.in/' } : {}),
           '@type': 'Organization',
           name: 'InTab Tools',
           alternateName: ['InTabTools', 'In Tab Tools'],
@@ -144,7 +151,9 @@ describe('website route metadata', () => {
           ]);
         }
       }
-      expect(json).not.toMatch(/aggregateRating|reviewCount|<script|intabtools\.com|intabtools\.in/);
+      expect(json).not.toMatch(/aggregateRating|reviewCount|<script|intabtools\.com/);
+      if (origin === LEGACY_ORIGIN) expect(json).not.toContain('intabtools.in');
+      else expect(json).not.toContain('intabpdf.pages.dev');
       if (path !== '/editor') {
         expect(json).not.toMatch(/\/editor/);
       }
