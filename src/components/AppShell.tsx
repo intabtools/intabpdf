@@ -213,7 +213,8 @@ export default function AppShell({ children, onSwitchToWeb, showAppLayout = true
   const feedback = processing?.feedback ?? 'full';
   const isFullScreenOverlay = isViewerLoading || (isProcessingActive && feedback === 'full');
 
-  const isDedicatedWorkspace = activeWorkspace !== 'none';
+  // The loading overlay can close before ViewerPage registers its workspace.
+  const isDedicatedWorkspace = activeWorkspace !== 'none' || (isViewerPage && Boolean(viewer?.pdfDoc));
   const showShellChrome = showAppLayout && !isFullScreenOverlay && !isDedicatedWorkspace;
 
   useLayoutEffect(() => {

@@ -1,4 +1,7 @@
-# Master Directive Reconciliation, Evidence Audit & Consolidated Roadmap (2026-12-24)
+# Master Directive Reconciliation, Evidence Audit & Consolidated Roadmap (Updated Post-v2.5.0)
+
+> [!IMPORTANT]
+> **Active baseline:** `InTabPDF v2.5.0` is published (`main`, `testing`, and remote tag `v2.5.0` at `556e3ec`). Sections 1–5 preserve the historical CP1–CP3 audit trail created at `2.4.0`; **Section 6** is the authoritative post-release status and defect/roadmap register.
 
 ## 1. Master Directive Coverage Matrix
 
@@ -83,27 +86,35 @@
 5. **Social & privacy header choice:** Keep `Referrer-Policy: no-referrer` (recommended for privacy) and confirm whether to keep `summary` or upgrade to `summary_large_image` (`1200×630`).
 6. **PDF Editor release timing:** Keep `/editor` gated until you explicitly approve its production release (Track A4).
 
-## 6. Consolidated Requirements Register (Updated 2026-12-24)
+## 6. Consolidated Post-Release Register (Updated Post-v2.5.0, `556e3ec`)
 
-| ID | Requirement | Status | Notes / Acceptance Gate |
+### A. Completed, Defect & Roadmap Status
+
+| ID | Requirement / Item | Status | Notes / Acceptance Gate |
 | --- | --- | --- | --- |
-| `SEO-01` | Local SEO implementation (22 prerendered pages, metadata, favicons, `1200×630` social card, `summary_large_image`, brand/entity JSON-LD, benchmarks, Hindi/Hinglish pilot) | **Completed and verified** | Integrated into `testing` (`1787fd0`); live on `testing.intabpdf.pages.dev` (`200`, `22` sitemap URLs, `noindex`, CSP intact). |
-| `SEO-02` | Official central & state Indian application portal links (UPSC, SSC, NTA, IBPS, DigiLocker, NSP, MPSC, BPSC, UPPSC, TNPSC, KPSC, WBPSC, RPSC, **OPSC & OSSSC Odisha**) | **Implemented but not deployed** | Added to `/guides/compress-pdf-for-indian-forms` on `fix/mobile-home-editor-loader` (`2026-12-24`, all verified `HTTP 200`). |
-| `SEO-03` | Live `testing.intabpdf.pages.dev` Editor activation (`VITE_ENABLE_EDITOR=true` Preview var / branch-conditional build) | **Awaiting owner action** | Live `/editor` currently returns `404` + `X-Robots-Tag: noindex`. Local preview guard verified (`CF_PAGES_BRANCH=testing` + accidental `VITE_INDEX_EDITOR=true` → `noindex`, excluded from `sitemap.xml`). |
-| `SEO-04` | Parent organization website (`intabtools.in`) & `intabtools.pages.dev` live check | **Verified live** | Both `https://intabtools.in/` and `https://intabtools.pages.dev/` returned `HTTP 200` (`InTab Tools: useful tools, less complexity, more control for users`, `2026-12-24`). `AboutPage` links to `https://intabtools.in/`; `intabtools.com` remains strictly excluded. |
-| `SEO-05` | Product domain migration (`intabpdf.pages.dev` → `pdf.intabtools.in`) & loop-free Cloudflare **Bulk Redirects** (`Include subdomains` UNCHECKED so `testing` never redirects) | **Ready for owner deployment** | Strict allow-listed `resolveSiteOrigin()` wired via `VITE_SITE_ORIGIN=https://pdf.intabtools.in` (`ZERO_LEAKS_MIGRATED`, `22` pages, `"url":"https://intabtools.in/"`); execute Bulk Redirects only after owner approves. |
-| `SEO-06` | Google Search Console & Bing Webmaster Tools property verification, sitemap submission & canonical monitoring | **Awaiting owner action** | No sitemap submission or verification claimed without external account evidence. |
+| `SEO-01` | Local SEO implementation (23 prerendered pages incl. `/editor`, metadata, favicons, `1200×630` social card, `summary_large_image`, brand/entity JSON-LD, benchmarks, Hindi/Hinglish pilot) | **Completed & verified (v2.5.0)** | Live on `intabpdf.pages.dev` (`23/23` sitemap URLs HTTP `200`, unique titles, self-canonicals, strict CSP, zero `noindex`). |
+| `SEO-02` | Official central & state Indian application portal links (UPSC, SSC, NTA, IBPS, DigiLocker, NSP, MPSC, BPSC, UPPSC, TNPSC, KPSC, WBPSC, RPSC, **OPSC & OSSSC Odisha**) | **Shipped (re-verify cycle PDFs)** | Shipped in `v2.5.0` on `/guides/compress-pdf-for-indian-forms`. Re-verify primary cycle notification PDFs before publishing requirement updates. |
+| `SEO-03` | Live `testing.intabpdf.pages.dev` Editor & indexing protection | **Completed & verified (v2.5.0)** | Live `/editor` returns `200` with both `X-Robots-Tag: noindex` and `<meta name="robots" content="noindex">`; testing `sitemap.xml` excludes `/editor` (22 URLs). |
+| `SEO-04` | Parent organization website (`intabtools.in`) & `intabtools.pages.dev` live check | **Verified live** | Both `https://intabtools.in/` and `https://intabtools.pages.dev/` return `HTTP 200`. `AboutPage` links to `https://intabtools.in/`; `intabtools.com` remains strictly excluded. |
+| `SEO-05` | Product domain migration (`intabpdf.pages.dev` → `pdf.intabtools.in`) & loop-free Cloudflare **Bulk Redirects** (`Include subdomains` UNCHECKED so `testing` never redirects) | **Defect: duplicate-host state / awaiting owner cutover** | `https://pdf.intabtools.in/` is already bound and serving `200` with legacy `intabpdf.pages.dev` canonicals, `robots.txt`, and `sitemap.xml`, while `intabpdf.pages.dev` also returns `200`. Complete atomic cutover (`VITE_SITE_ORIGIN=https://pdf.intabtools.in` + `seo-audit.test.ts` + Bulk Redirects) once owner approves. |
+| `SEO-06` | Google Search Console & Bing Webmaster Tools property verification, sitemap submission & canonical monitoring | **Awaiting owner action** | No sitemap submission or verification claimed without external account evidence. Keep `public/google26ce2f5d2d180e2e.html`. |
 | `SEO-07` | External distribution & legitimate backlinks (GitHub topics, AlternativeTo, `awesome-privacy`, IzzyOnDroid using `fastlane/`, Flathub post-2.5.0) | **Awaiting owner action** | Materials ready in `distribution-readiness.md`; no automated/paid submissions. |
 | `SEO-08` | Indexing, impressions, CTR, canonical selection & field Core Web Vitals (CrUX) monitoring | **Ongoing post-release maintenance** | Zero client-side tracking; aggregate GSC/Bing/optional Cloudflare counts only. |
-| `REL-01` | Production PDF Editor activation across **web, Windows, Linux, and Android** for 2.5.0 (incl. `/editor` metadata, sitemap, internal links, `seo-audit.test.ts` update) | **Implemented — ready for release** | Enabled by default in `src/config/features.ts` (`VITE_ENABLE_EDITOR !== 'false'`), Viewer handoff un-gated in `src/App.tsx:214`, `worker: { format: 'es' }` keeps `pdfWorker` small (`575 KB` vs `20.3 MB`), preview deployments forced `noindex` via `prerender.tsx`, `scripts/test-csp-runtime.mjs` passed on all 23 public pages. |
-| `REL-02` | Live production SEO verification after `testing` → `main` release | **Release-blocking** (for 2.5.0) | Verify HTTP 200, canonicals, `sitemap.xml`, `robots.txt`, `social-card.png`, `404.html`, CSP, and absence of `noindex` on production. |
-| `REL-03` | Deferred GitHub Actions CI failures & unhandled errors | **Resolved locally** | Fixed missing `Menu`/`nativeTheme`/`isMinimized`/`restore`/`focus` mocks in `desktop-security.test.ts`, toast tone args in `viewer-links.test.ts`, and excluded `artifacts/**` in `vitest.config.ts` & `eslint.config.js`. |
-| `REL-04` | Remaining application release gates (5 GitHub CI jobs, native Windows installer smoke test, CI release-signed APKs & GPG-signed checksums) | **Release-blocking** (for `v2.5.0`) | Version bumped to `2.5.0` on `testing`; local Linux/Android/web gates passed (`1,455/1,455` automated tests). |
-| `ENG-01` | Lightweight installable web app (`manifest.webmanifest` with `any` + `maskable` icons, `standalone` mode, no service worker or custom offline caching) | **Implemented** | Scoped to browser installation only; guaranteed offline use stays with native desktop and Android apps. |
-| `SCAN-01` | Scanner algorithm development (`feature/scanner-improvements`, `3bc4cd6`) | **Deferred** | Suspended until after 2.5.0. |
+| `REL-01` | Production PDF Editor activation across **web, Windows, Linux, and Android** | **Completed & verified (v2.5.0)** | Enabled by default (`VITE_ENABLE_EDITOR !== 'false'`), Viewer handoff un-gated, `pdfWorker` `588 KB`, single-copy static `.ttf` fonts, live `/editor` returns `200` with `0` external requests and `0` console errors. |
+| `REL-02` | Live production SEO verification on `intabpdf.pages.dev` | **Completed & verified (v2.5.0)** | All `23/23` sitemap URLs returned `200`, `404` on unknown/`sw.js`/`offline.json`, `301` on `/viewer` & `/about/`, manifest valid with `0` errors and `0` SW/cache entries. |
+| `REL-03` | GitHub Actions CI (`ci.yml`) | **Completed & verified (v2.5.0)** | `5/5` jobs passed on both `main` (`51626409134`) and `testing` (`51628477517`) at `556e3ec`. |
+| `REL-04` | Release packaging (`release.yml`) & artifact verification | **Completed & verified (v2.5.0)** | `4/4` jobs passed (`51627499622`); `11/11` assets uploaded; all 9 digests match `SHA256SUMS.txt`; GPG signature verified (`2C62FA1D98AD0618CA6FF425A669D2436512FFB7`); all 3 Android APKs v2-signed with pinned cert (`c83dafca...64b7`) and no `INTERNET` permission. |
+| `REL-05` | Native Windows `v2.5.0` installer & portable ZIP runtime acceptance | **Awaiting acceptance** | Built & checksummed by CI; wizard, shortcuts, Open With, Default Apps button, and uninstall preservation still require execution on a Windows host. |
+| `REL-06` | Manual Android TalkBack walkthrough & `repeatedScanLaunchesWorkCleanlyAfterCancellation` harness stall | **Awaiting acceptance** | Camera closes cleanly in normal usage; Android 16 Viewer emulator timeout remains deferred per resource policy. |
+| `DEF-01` | **Android startup splash transition overlap & icon contrast** (`MainActivity.java`, `styles.xml`, `colors.xml`) | **Confirmed defect (High — candidate for 2.5.1 or early 2.6.0)** | Reproduced on physical POCO M2 Pro (API 35, `verify250b`). Default Android 15 `SplashScreen` radial reveal overlaps fading splash window + ghost icon across Home UI (~233 ms Light, ~500 ms System-Dark/App-Light) and `Opening PDF…`. White page icon disappears on `#FFFFFF` light splash and glares on `#000000` dark splash. External PDF cold launch also flashes unpopulated Viewer chrome (~100 ms, `f86–f88`). |
+| `ENG-01` | Lightweight installable web app (`manifest.webmanifest`, no SW/cache) | **Completed & verified (v2.5.0)** | Live CDP verified: `manifestErrors: []`, `installabilityErrors: []`, `swLen: 0`, `cacheLen: 0`, all 6 icons `200`. |
+| `FEAT-260-1` | **Keep Pages** mode inside existing Remove Pages tool (preserve Remove default, deduplicate, preserve order, prevent empty output) | **Approved for 2.6.0 (planned)** | Reuses `remove-pages.ts`, `SegmentedControl`, and existing `remove-pages` worker op. Not yet implemented. |
+| `FEAT-260-2` | **Crop PDF** standalone non-destructive page cropping tool (8-handle overlay, numeric margins, per-page/selected/all, rotation/box/permission handling, redaction disclaimer) | **Approved for 2.6.0 (planned)** | Reuses `pagePlacement.ts`, `editablePdf.ts`, PDF.js preview, and `ImageCropOverlay` interaction model. Auto-detection/freeform/redaction deferred. Not yet implemented. |
+| `UX-260-1` | Minor usability batch: footer link/guide grouping, Editor protected-region warning specificity, mobile touch-target audit | **Approved for 2.6.0 (planned)** | Preserves existing visual depth, approved layouts, and 1-click SSR crawlability. Not yet implemented. |
+| `SCAN-01` | Scanner algorithm development (`feature/scanner-improvements`, `3bc4cd6`) | **Deferred** | Unmerged branch preserved untouched; suspended until approved post-release. |
 
-## 5. Deferred Release Blockers (Explicitly Unresolved)
+## 5. Historical Deferred Release Blockers (Superseded at `v2.5.0` — `556e3ec`)
 
-- **GitHub Actions CI failures** previously reported remain **unresolved release blockers** and are intentionally deferred during this SEO research phase.
-- **No full regression pass is claimed** on the consolidated application during CP3.
-- **Scanner algorithm development** remains deferred on `feature/scanner-improvements` (`3bc4cd6`).
+- ~~GitHub Actions CI failures~~ — **Resolved and verified** (`5/5` CI jobs passed on `main` and `testing` at `556e3ec`).
+- ~~Full regression pass pending~~ — **Completed and verified** for `v2.5.0` (`1,108/1,108` Vitest, `227/227` Playwright, `120/120` Android JVM, `5/5` CI jobs, `4/4` Release jobs).
+- **Still deferred:** Scanner algorithm development (`feature/scanner-improvements`, `3bc4cd6`), Android 16 Viewer emulator timeout, Indic complex-script shaping, `Inter`/`JetBrains Mono` fonts, and tiled high-zoom rendering.

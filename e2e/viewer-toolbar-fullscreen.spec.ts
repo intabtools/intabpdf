@@ -616,3 +616,44 @@ test('desktop reading preferences expose their states without moving the toolbar
   await expect(page.getByRole('menuitemcheckbox', { name: /Auto-hide fullscreen controls/ })).toBeVisible();
   await expect(page.getByRole('menuitemcheckbox', { name: /distraction-free|Hide app navigation|Show app navigation/i })).toHaveCount(0);
 });
+
+for (const mobile of [false, true]) {
+  test(`auto-hide switch stays open and remembers the session on ${mobile ? 'touch' : 'desktop'}`, async ({ browser }) => {
+    const page = await browser.newPage({
+      viewport: mobile ? { width: 360, height: 740 } : { width: 1280, height: 760 },
+      hasTouch: mobile, isMobile: mobile, colorScheme: mobile ? 'dark' : 'light',
+    });
+    try {
+      const more = page.getByRole('button', { name: 'More document actions' });
+      const option = page.getByRole('menuitemcheckbox', { name: 'Auto-hide fullscreen controls' });
+      const open = async () => {
+        await page.goto('/viewer?platform=' + (mobile ? 'android' : 'electron'));
+        await page.locator('input[type=file]').first().setInputFiles({
+          name: 'controls.pdf', mimeType: 'application/pdf', buffer: await createBlankPdf(1),
+        });
+        await more.click();
+      };
+      await open();
+      await expect(option).toBeChecked();
+      if (mobile) {
+        expect((await option.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+        await option.tap();
+      } else {
+        await page.keyboard.press('End');
+        await expect(option).toBeFocused();
+        await page.keyboard.press('Space');
+      }
+      await expect(more).toHaveAttribute('aria-expanded', 'true', { timeout: 1000 });
+      await expect(option).not.toBeChecked();
+      await page.keyboard.press('Escape');
+      await expect(more).toBeFocused();
+      await open();
+      await expect(option).not.toBeChecked();
+      await option.locator('.vtb-switch').click();
+      await expect(option).toBeChecked();
+      await expect(more).toHaveAttribute('aria-expanded', 'true');
+    } finally {
+      await page.close();
+    }
+  });
+}

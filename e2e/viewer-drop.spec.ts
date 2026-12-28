@@ -67,3 +67,22 @@ test('multiple files dropped on the empty card are rejected before reading', asy
   await expect(page.locator('html')).toHaveAttribute('data-loads', '0');
   await expect(page.locator('.empty-card .dz')).toBeVisible();
 });
+
+test('a failed external open keeps the current document and reading position', async ({ page }) => {
+  await drop(page.locator('.empty-card .dz'), 'Original');
+  await expect(page.locator('.textLayer').getByText('Original')).toBeAttached();
+  await page.getByRole('button', { name: 'Next page', exact: true }).click();
+  await expect(page.locator('.vtb-page-badge')).toHaveText('2 / 2');
+
+  await page.evaluate(async () => {
+    const modulePath = '/src/platform/index.ts';
+    const { notifyFileOpenError } = await import(modulePath);
+    notifyFileOpenError('Could not read the incoming PDF.');
+  });
+
+  await expect(page.locator('.intab-toast')).toContainText('Could not read the incoming PDF.');
+  await expect(page.locator('.vtb-page-badge')).toHaveText('2 / 2');
+  await expect(page.locator('html')).toHaveAttribute('data-terminated', '0');
+  await page.getByRole('button', { name: 'Previous page', exact: true }).click();
+  await expect(page.locator('.textLayer').getByText('Original')).toBeAttached();
+});

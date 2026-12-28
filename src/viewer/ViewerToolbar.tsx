@@ -477,13 +477,10 @@ export default function ViewerToolbar({
                 role="menuitemcheckbox"
                 className="menu-reading"
                 aria-checked={autoHideControls}
-                onClick={() => {
-                  onToggleAutoHide();
-                  setMoreOpen(false);
-                }}
+                onClick={onToggleAutoHide}
               >
-                {autoHideControls ? <EyeOff size={16} /> : <Eye size={16} />}
                 <span>Auto-hide fullscreen controls</span>
+                <span className="vtb-switch" aria-hidden="true" />
               </button>
             </div>
           )}

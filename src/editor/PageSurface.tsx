@@ -68,6 +68,7 @@ type MarqueeBox = { x: number; y: number; width: number; height: number };
 type DragState =
   | {
       kind: 'move';
+      editOnRelease?: string;
       pointer: number;
       baseScene: PageScene;
       activeIds: string[];
@@ -1057,6 +1058,11 @@ export default function PageSurface({
               onSelectIds(hit, additive ? 'add' : 'replace');
               return;
             }
+            if (d.kind === 'move' && !d.moved && d.editOnRelease) {
+              cancelDrag();
+              onStartEditText(d.editOnRelease);
+              return;
+            }
             if (d.kind === 'move' && e.pointerType === 'touch') onSelectIds(d.activeIds, 'replace');
             const res = d.moved ? computeDragResult(d, e) : { nextScene: null, nextGuides: [] };
             cancelDrag();
@@ -1097,9 +1103,14 @@ export default function PageSurface({
                 if (!alreadySelected && e.pointerType !== 'touch') {
                   onSelectIds(activeIds, 'replace');
                 }
+                // Pointer capture retargets double-clicks to the SVG. Use a stationary
+                // second press and prevent a synthetic mousedown stealing sheet focus.
+                const editOnRelease = alreadySelected && activeIds.length === 1 && o.type === 'text' ? o.id : undefined;
+                if (editOnRelease && e.pointerType === 'touch') e.preventDefault();
                 svg.setPointerCapture(e.pointerId);
                 drag.current = {
                   kind: 'move',
+                  editOnRelease,
                   pointer: e.pointerId,
                   baseScene: pageScene,
                   activeIds,

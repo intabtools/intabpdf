@@ -396,7 +396,7 @@ function Workspace({ session, close, onPreviewFailure }: EntryProps & { session:
   const [snapEnabled, setSnapEnabled] = useState(true);
   const [clipboard, setClipboard] = useState<ClipboardData | null>(null);
   const [preview, setPreview] = useState<SceneObject | null>(null);
-  const [draft, setDraft] = useState<{ id: string; value: string; issue: string; composing: boolean } | null>(null);
+  const [draft, setDraft] = useState<{ id: string; value: string; issue: string; composing: boolean; awaitingEnd?: boolean } | null>(null);
   const [editingTextId, setEditingTextId] = useState<string | null>(null);
   const [ready, setReady] = useState(false);
   const [previewAttempt, retryPreview] = useReducer((i: number) => i + 1, 0);
@@ -1100,13 +1100,22 @@ function Workspace({ session, close, onPreviewFailure }: EntryProps & { session:
   function updateDraft(id: string, value: string, composing: boolean, commit = false) {
     const prev = objects.find(o => o.id === id);
     if (prev?.type !== 'text' || (draft && draft.id !== id)) return;
+    // IME candidates are provisional. Blur can arrive before compositionend,
+    // so keep the draft mounted and wait for the final value before validating.
+    if (composing) {
+      setLastSavedDoc(null);
+      setNotice('');
+      setPreview(null);
+      setDraft({ id, value, issue: '', composing, awaitingEnd: commit });
+      return;
+    }
     const next = { ...prev, text: normalizeTextContent(value) };
-    let issue = composing ? 'Finish composing text before saving.' : textBoxIssue(next);
+    let issue = textBoxIssue(next);
     if (!issue) {
       expandTextBox(next);
       if (!fits(g, next) || !textFits(next)) issue = textFitMessage;
     }
-    if (!draft && next.text === prev.text && !composing) {
+    if (!draft && next.text === prev.text) {
       if (commit) cancelDraft();
       return;
     }
@@ -1582,6 +1591,7 @@ function Workspace({ session, close, onPreviewFailure }: EntryProps & { session:
     ) {
       return;
     }
+    if (draft?.composing) return;
     if (draft?.issue) {
       setMoreOpen(false);
       setError(draft.issue);
@@ -1687,8 +1697,9 @@ function Workspace({ session, close, onPreviewFailure }: EntryProps & { session:
   const editedReadonlyPage = scene.pages.some(
     (p) => p.objects.length > 0 && readonlyPages.includes(p.page),
   );
-  const canSave = ready && !draft?.issue && !editedReadonlyPage && (hasEditsOnAnyPage || restored);
-  const canPlain = ready && !draft?.issue && (hasEditsOnAnyPage || restored);
+  const draftBlocked = !!draft?.issue || !!draft?.composing;
+  const canPlain = ready && !draft?.issue && !draft?.awaitingEnd && (hasEditsOnAnyPage || restored);
+  const canSave = canPlain && !editedReadonlyPage;
 
   let actionItems = null;
   if (actions) {
@@ -1898,7 +1909,7 @@ function Workspace({ session, close, onPreviewFailure }: EntryProps & { session:
             className="ed-btn ed-icon-btn"
             aria-label="Undo"
             title="Undo (Ctrl+Z)"
-            disabled={!!busy || !!draft?.issue || (!adjustment && !past.length)}
+            disabled={!!busy || draftBlocked || (!adjustment && !past.length)}
             onClick={() => step('undo')}
           >
             <Undo2 size={17} aria-hidden="true" />
@@ -1908,7 +1919,7 @@ function Workspace({ session, close, onPreviewFailure }: EntryProps & { session:
             className="ed-btn ed-icon-btn"
             aria-label="Redo"
             title="Redo (Ctrl+Shift+Z)"
-            disabled={!!busy || !!draft?.issue || !!adjustment || !future.length}
+            disabled={!!busy || draftBlocked || !!adjustment || !future.length}
             onClick={() => step('redo')}
           >
             <Redo2 size={17} aria-hidden="true" />
@@ -2003,7 +2014,7 @@ function Workspace({ session, close, onPreviewFailure }: EntryProps & { session:
                         type="button"
                         role="menuitem"
                         aria-label="Print PDF"
-                        disabled={!ready || !!busy || !!draft?.issue}
+                        disabled={!ready || !!busy || draftBlocked}
                         onClick={() => void handlePrint()}
                         title="Print with current edits (Ctrl+P)"
                       >
@@ -2117,7 +2128,7 @@ function Workspace({ session, close, onPreviewFailure }: EntryProps & { session:
             </button>
             <span className="ed-tool-sep" aria-hidden="true" />
             <button type="button" className="ed-btn ed-insert" aria-label="Add text" title="Add text"
-              disabled={!!busy || !ready || !!draft?.issue || objects.length >= MAX_OBJECTS_PER_PAGE}
+              disabled={!!busy || !ready || draftBlocked || objects.length >= MAX_OBJECTS_PER_PAGE}
               onClick={() => addObject('text')}>
               <Type size={16} aria-hidden="true" />
               <span>Text</span>
@@ -2125,7 +2136,7 @@ function Workspace({ session, close, onPreviewFailure }: EntryProps & { session:
             <button type="button" className="ed-btn ed-insert ed-shapes" ref={shapeTrigger}
               aria-haspopup="menu" aria-expanded={shapesOpen} aria-label="Shapes"
               aria-description={`Selected shape: ${shapeLabel}`} title={`Shapes (${shapeLabel})`}
-              disabled={!!busy || !ready || !!draft?.issue || objects.length >= MAX_OBJECTS_PER_PAGE}
+              disabled={!!busy || !ready || draftBlocked || objects.length >= MAX_OBJECTS_PER_PAGE}
               onClick={() => setShapesOpen(v => !v)}
               onKeyDown={e => {
                 if (e.key === 'ArrowDown') {
@@ -2156,7 +2167,7 @@ function Workspace({ session, close, onPreviewFailure }: EntryProps & { session:
             )}
             <button type="button" className="ed-btn ed-insert ed-shapes" ref={symbolTrigger}
               aria-haspopup="menu" aria-expanded={symbolsOpen} aria-label="Symbols" title="Symbols"
-              disabled={!!busy || !ready || !!draft?.issue || objects.length >= MAX_OBJECTS_PER_PAGE}
+              disabled={!!busy || !ready || draftBlocked || objects.length >= MAX_OBJECTS_PER_PAGE}
               onClick={() => setSymbolsOpen(v => !v)}
               onKeyDown={e => {
                 if (e.key === 'ArrowDown') {
@@ -2224,7 +2235,7 @@ function Workspace({ session, close, onPreviewFailure }: EntryProps & { session:
               type="button"
               className="ed-btn ed-icon-btn"
               aria-label="Previous page"
-              disabled={!!busy || !!draft?.issue || page <= 0}
+              disabled={!!busy || draftBlocked || page <= 0}
               onClick={() => goToPage(page - 1)}
             >
               <ChevronLeft size={16} aria-hidden="true" />
@@ -2234,7 +2245,7 @@ function Workspace({ session, close, onPreviewFailure }: EntryProps & { session:
               type="button"
               className="ed-btn ed-icon-btn"
               aria-label="Next page"
-              disabled={!!busy || !!draft?.issue || page >= pages.length - 1}
+              disabled={!!busy || draftBlocked || page >= pages.length - 1}
               onClick={() => goToPage(page + 1)}
             >
               <ChevronRight size={16} aria-hidden="true" />
@@ -2507,7 +2518,9 @@ function Workspace({ session, close, onPreviewFailure }: EntryProps & { session:
               <button
                 type="button"
                 className="ed-btn ed-sheet-done"
-                onClick={() => setMobileSheet(null)}
+                onClick={() => {
+                  if (!draft?.composing && !draft?.issue) setMobileSheet(null);
+                }}
               >
                 Done
               </button>
