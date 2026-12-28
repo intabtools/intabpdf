@@ -151,6 +151,27 @@
   background: var(--surface-2);
 }
 
+.vtb-switch {
+  flex: none;
+  margin-inline-start: auto;
+  width: 34px;
+  padding: 3px;
+  border-radius: 10px;
+  background: var(--text-muted);
+}
+
+.vtb-switch::before {
+  content: '';
+  display: block;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: var(--surface);
+}
+
+[aria-checked="true"] > .vtb-switch { background: var(--accent); }
+[aria-checked="true"] > .vtb-switch::before { margin-inline-start: auto; }
+
 @media (max-width: 959.98px) {
   .vtb .vtb-edit-label,
   .vtb .vtb-wide-only {
