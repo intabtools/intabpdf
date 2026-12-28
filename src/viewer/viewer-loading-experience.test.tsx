@@ -1061,5 +1061,59 @@ describe('Stage 4: Loading-System Verification & Header Wordmark Refinement', ()
         platform.pickPdfFile = originalPick;
       }
     });
+
+    it('hides app shell chrome on /viewer as soon as pdfDoc exists without waiting for activeWorkspace effect', () => {
+      const mockViewer = {
+        currentFile: null,
+        setCurrentFile: vi.fn(),
+        openPdfPicker: vi.fn(),
+        loadFile: vi.fn(),
+        isLoading: false,
+        setIsLoading: vi.fn(),
+        pdfDoc: { numPages: 1 } as unknown as import('./renderPage').PdfDocument,
+      };
+      const htmlWithDoc = renderToString(
+        <MemoryRouter initialEntries={['/viewer']}>
+          <ToastProvider>
+            <ViewerContext.Provider value={mockViewer}>
+              <AppShell>
+                <div data-testid="viewer-body">PDF Viewer</div>
+              </AppShell>
+            </ViewerContext.Provider>
+          </ToastProvider>
+        </MemoryRouter>
+      );
+      expect(htmlWithDoc).toContain('is-workspace');
+      expect(htmlWithDoc).not.toContain('<header class="hdr');
+      expect(htmlWithDoc).not.toContain('<nav class="vt"');
+
+      const htmlEmptyViewer = renderToString(
+        <MemoryRouter initialEntries={['/viewer']}>
+          <ToastProvider>
+            <ViewerContext.Provider value={{ ...mockViewer, pdfDoc: null }}>
+              <AppShell>
+                <div data-testid="viewer-empty">No PDF</div>
+              </AppShell>
+            </ViewerContext.Provider>
+          </ToastProvider>
+        </MemoryRouter>
+      );
+      expect(htmlEmptyViewer).toContain('<header class="hdr');
+      expect(htmlEmptyViewer).toContain('<nav class="vt"');
+
+      const htmlHomeWithCachedDoc = renderToString(
+        <MemoryRouter initialEntries={['/']}>
+          <ToastProvider>
+            <ViewerContext.Provider value={mockViewer}>
+              <AppShell>
+                <div data-testid="home-body">Home</div>
+              </AppShell>
+            </ViewerContext.Provider>
+          </ToastProvider>
+        </MemoryRouter>
+      );
+      expect(htmlHomeWithCachedDoc).toContain('<header class="hdr');
+      expect(htmlHomeWithCachedDoc).toContain('<nav class="vt"');
+    });
   });
 });

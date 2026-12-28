@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { getPlatformType, platform, type OpenedFile } from '../platform';
+import { useToast } from '../hooks/useToast';
 import type { PageSize, PdfDocument } from './renderPage';
 import {
   ViewerContext,
@@ -24,6 +25,7 @@ async function safelyDestroyPdf(doc: PdfDocument): Promise<void> {
 }
 
 export function ViewerProvider({ children }: { children: ReactNode }) {
+  const { showToast } = useToast();
   const [currentFile, setCurrentFile] = useState<OpenedFile | null>(null);
   const [initialHasPending] = useState(() => platform.hasPendingFile?.() ?? false);
   const [isLoading, setIsLoading] = useState(initialHasPending);
@@ -136,12 +138,15 @@ export function ViewerProvider({ children }: { children: ReactNode }) {
       }
       applyOpenedFile(file);
     });
-    const unsubError = platform.onFileOpenError?.(() => {
+    const unsubError = platform.onFileOpenError?.((message) => {
       if (externalFileGuardRef.current) {
         externalFileGuardRef.current({ onProceed: () => {} });
         return;
       }
       setIsLoading(false);
+      if (activePdfDocRef.current) {
+        showToast(message || 'Could not open this PDF.', undefined, 'error');
+      }
       if (getPlatformType() !== 'web') {
         navigateToViewer(navigateRef.current);
       }
@@ -155,7 +160,7 @@ export function ViewerProvider({ children }: { children: ReactNode }) {
       unsubError?.();
       unsubCancel?.();
     };
-  }, [externalFileGuardRef, navigateToViewer]);
+  }, [externalFileGuardRef, navigateToViewer, showToast]);
 
   const loadFile = useCallback(
     (file: OpenedFile) => {

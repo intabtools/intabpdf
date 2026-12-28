@@ -294,12 +294,14 @@ export function usePdfDocumentLoader(): UsePdfDocumentLoaderResult {
 
   useEffect(() => {
     return platform.onFileOpenError?.((err: string) => {
+      // ViewerProvider reports a rejected replacement without retiring the current PDF.
+      if (isSessionActive) return;
       setPdfDoc(null);
       setPageSizes([]);
       setError(err || 'Could not open this PDF. Check whether the file is damaged, unsupported, or accessible.');
       setLoading(false);
     });
-  }, [setLoading]);
+  }, [isSessionActive, setLoading]);
 
   useEffect(() => {
     if (currentFile && currentFile !== lastOpenedFileRef.current) {
