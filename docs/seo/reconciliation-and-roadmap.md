@@ -112,7 +112,7 @@
 | `FEAT-260-2` | **Crop PDF** standalone non-destructive page cropping tool (8-handle overlay, numeric margins, per-page/selected/all, rotation/box/permission handling, redaction disclaimer) | **Core proof only** | Phase 1B demonstrates native tight crops. Interactive tool, preview, batch application and paper controls remain pending. Auto-detection, freeform editing and redaction remain deferred. |
 | `UX-260-1` | Minor usability batch: footer link/guide grouping, Editor protected-region warning specificity, mobile touch-target audit | **Approved for 2.6.0 (planned)** | Preserves existing visual depth, approved layouts, and 1-click SSR crawlability. Not yet implemented. |
 | `SCAN-01` | Scanner algorithm development (`feature/scanner-improvements`, `3bc4cd6`) | **Deferred** | Unmerged branch preserved untouched; suspended until approved post-release. |
-| `FEAT-260-3` | Combine Pages and shared crop geometry | **Phase 1A accepted at `8119b57`, Phase 1B foundation accepted** | Single-source native export supports retained leaves, tight crops, blank sheets and explicitly placed regions. Synthetic six-to-four workflow and repeated cutouts passed. Worker cancellation, fallback and memory budgets await Phase 1C. |
+| `FEAT-260-3` | Combine Pages and shared crop geometry | **Phase 1A accepted at `8119b57`, Phase 1B foundation accepted** | Single-source native export supports retained leaves, tight crops, blank sheets and explicitly placed regions. Synthetic six-to-four workflow and repeated cutouts passed. Phase 1C worker integration is complete at `8bee0df`. Linux resource thresholds remain provisional. See Section 6D. |
 | `FEAT-260-4` | Structured composition | **Pending** | Edit existing or start empty. Support independent crops, repeated and non-adjacent regions from one page, per-sheet ordering, Grid and order-preserving Compact with explicit scaling and overflow. Include preview, counts, undo, reset and accessible controls. |
 | `FID-260` | Operation-specific preservation | **Hidden-text usability issue open** | See the Phase 1B evidence below. Keep unsupported operations blocked. No automatic flattening or raster fallback. |
 | `ED-260` | Editor | **Partly implemented** | Reversible image crop and direct permission-aware print have Chromium coverage. #50 and IME fixes shipped in 2.5.1 with Android 15 acceptance on the hotfix source. Blank insertion, page crops and #47 remain pending. Evaluate handoff separately. Reproduce dismissal and overlay reports before edits. |
@@ -139,12 +139,39 @@ The proof in `src/core/composition/` keeps original page references and uses the
 
 A stamp rendered with annotations enabled and disappeared when Poppler hid annotations. Its appearance is separate from page artwork. A future opt-in printable copy would need to select valid print appearances, transform and clip them, and disclose the loss of interaction. Missing or dynamic appearances need independent review. No flattening path is approved.
 
-Permanent synthetic checks live in `src/core/composition/*.test.ts` and `e2e/composition-selection.spec.ts`. These prove the listed fixtures only. Large-document budgets, physical printing and platform acceptance remain pending.
+Permanent synthetic checks live in `src/core/composition/*.test.ts` and `e2e/composition-selection.spec.ts`. These prove the listed fixtures only. Large-document limits beyond the measured workloads, physical printing and platform acceptance remain pending.
 
 ### C. Fidelity checkpoint before production Combine Pages UI acceptance
 
 1. **Excluded text.** Evaluate existing library capabilities and bounded content-aware approaches against the native export baseline. Compare search, selection, copying and extraction across PDF.js, Chromium and Poppler. Include nested Form XObjects, text matrices, glyph positioning, font encodings, partially intersecting text, clipping paths and graphics-state dependencies. Verify retained selectable text, vectors, embedded fonts, original image resources, rendering and document structure. Measure peak memory on comparable inputs. Report tradeoffs and remaining failures before choosing an approach. Preserve the native implementation and Chromium characterization. Automatic rasterization and speculative rewriting are out of scope. A general content-stream rewriting engine requires separate approval.
 2. **Hyperlinks and visible annotations.** Separately assess remapping ordinary links, destinations and annotation appearances under cropping, scaling, rotation and repeated placement. Verify interaction, printing and permissions. Retain controlled refusal wherever preservation is uncertain. Do not silently drop or flatten content.
+
+### D. Phase 1C worker and resource checkpoint
+
+The serialized PDF service runs `compose` in a dedicated worker, transfers a copy of the input and returns the result buffer. The main-thread fallback yields cooperatively. Both paths enforce the same export policy. The existing two-minute merge/split timeout class applies. This watchdog guards against stalled jobs. The worker, retry and fallback produced identical bytes for the mixed-sheet Chromium fixture. The separate hidden-text defect remains open.
+
+Previously, manual `terminateWorker()` could leave the active request unsettled and block the queue. The service now rejects that request with `AbortError` and immediately dispatches the queued retry. Focused regressions cover termination, queued and active cancellation, timeouts and reuse of the original input. In the fallback test, cancellation stopped embedding after the first region and retry completed all four.
+
+The benchmark at `49670b0` produced these provisional baselines using the isolated Vite engine build on Linux with Node 22.23.5 and headless Chromium 159. Run `node scripts/benchmark-composition.mjs worker` and repeat with `fallback` or `direct`. The benchmark excludes UI, file input and saving. Values are warm medians of three runs, or twenty for mixed pages. RSS is the sampled peak for the entire renderer process, including worker threads. The 2 ms sampling interval can miss short peaks.
+
+| Synthetic workload | Worker ms | Fallback ms | Worker RSS MiB | Fallback RSS MiB |
+| --- | ---: | ---: | ---: | ---: |
+| Six pages to four | 44.1 | 5.1 | 120.42 | 112.89 |
+| 50 mixed pages | 58.45 | 23.4 | 128.13 | 117.58 |
+| 250 text-heavy pages | 219.9 | 151.6 | 147.61 | 136.35 |
+| 12 scanned pages, 1200 × 1600 | 60.5 | 23.9 | 174.18 | 156.61 |
+| 12 independent regions | 46.4 | 7.0 | 123.02 | 112.67 |
+| 300 placements of one region | 50.1 | 17.6 | 128.07 | 118.82 |
+
+Investigate repeatable increases above 10% in duration or peak RSS for the same workload, path and environment. These provisional thresholds impose no document limits. Use `--cleanup` after the mode for a 50-cycle mixed replay. Require zero remaining workers and object URLs, unchanged retry input and successful recovery. Inspect sustained post-warm-up growth separately. Worker rejection can precede physical thread disposal. Fallback cancellation waits for the next checkpoint and cannot interrupt a PDF library call. Android memory use and packaged application performance remain unverified.
+
+### E. Remaining implementation and acceptance
+
+- Phase 2 covers standalone Crop PDF and reusable crop controls.
+- Phase 3 covers structured Combine Pages with per-sheet Grid and Compact layouts. Complete both investigations in Section 6C before production acceptance.
+- Phase 4 covers Keep Pages in Remove Pages (#48) and Editor page management.
+- Phase 5 covers remaining approved Editor, Viewer and application UI improvements.
+- Phase 6 covers integration, documentation, release automation, packaged and platform acceptance, and release verification.
 
 ## 5. Historical Deferred Release Blockers (Superseded at `v2.5.0` — `556e3ec`)
 
