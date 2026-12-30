@@ -15,6 +15,28 @@ import { loadEditablePdf } from '../editablePdf';
 import { checkFidelity, checkReferences } from './fidelity';
 import { resolvePlan, type CompositionPlan, type Region, type ResolvedPlan } from './plan';
 
+export type CompositionRequest = { buffer: Uint8Array; sourceId: string; plan: CompositionPlan };
+
+export function exportComposition(request: CompositionRequest, signal?: AbortSignal): Promise<Uint8Array> {
+  if (!request.buffer?.byteLength) throw new Error('Choose a non-empty PDF to compose.');
+  if (!request.plan?.sheets || !request.plan.regions) throw new Error('Provide a composition plan.');
+  return composePdf({ id: request.sourceId, bytes: request.buffer }, request.plan, signal);
+}
+
+// Match compression's cooperative fallback. A dedicated worker needs no yields.
+// Return to the event loop so cancellation and timeout events can actually run.
+function fallbackCheckpoint(signal: AbortSignal) {
+  let next = performance.now() + 8;
+  return async () => {
+    signal.throwIfAborted();
+    if (performance.now() < next) return;
+    if (globalThis.scheduler?.yield) await globalThis.scheduler.yield();
+    else await new Promise<void>((resolve) => setTimeout(resolve, 0));
+    signal.throwIfAborted();
+    next = performance.now() + 8;
+  };
+}
+
 // The native form BBox clips visually. The whole content stream remains
 // recoverable and even ordinary text extraction can include hidden text.
 async function embed(doc: PDFDocument, page: PDFPage, region: Region): Promise<PDFRef> {
@@ -30,10 +52,15 @@ async function embed(doc: PDFDocument, page: PDFPage, region: Region): Promise<P
   return form.ref;
 }
 
-async function buildSheets(doc: PDFDocument, plan: ResolvedPlan): Promise<PDFPage[]> {
+async function buildSheets(
+  doc: PDFDocument,
+  plan: ResolvedPlan,
+  checkpoint?: () => Promise<void>,
+): Promise<PDFPage[]> {
   const forms = new Map<string, PDFRef>();
   const result: PDFPage[] = [];
   for (const sheet of plan.sheets) {
+    if (checkpoint) await checkpoint();
     if ('page' in sheet) {
       result.push(doc.getPage(sheet.page));
       continue;
@@ -43,6 +70,7 @@ async function buildSheets(doc: PDFDocument, plan: ResolvedPlan): Promise<PDFPag
     page.setCropBox(0, 0, sheet.width, sheet.height);
     page.setRotation(degrees(0));
     for (const item of sheet.items) {
+      if (checkpoint) await checkpoint();
       const { region, x, y, w, h, scale: s, angle } = item;
       const source = doc.getPage(region.page);
       if (!source.node.Contents()) continue; // valid blank source
@@ -73,18 +101,24 @@ async function buildSheets(doc: PDFDocument, plan: ResolvedPlan): Promise<PDFPag
 export async function composePdf(
   source: { id: string; bytes: Uint8Array },
   plan: CompositionPlan,
+  signal?: AbortSignal,
 ): Promise<Uint8Array> {
+  signal?.throwIfAborted();
+  const checkpoint = signal && fallbackCheckpoint(signal);
   if (!source.id || source.id !== plan.sourceId) throw new Error('Composition source does not match.');
   const doc = await loadEditablePdf(source.bytes);
+  if (checkpoint) await checkpoint();
   const pages = doc.getPages();
   const resolved = resolvePlan(pages, plan);
+  if (checkpoint) await checkpoint();
   if (!resolved.structural && !resolved.crops.size) return source.bytes.slice();
   checkFidelity(doc, pages, resolved);
   const crops = new Map([...resolved.crops].map(([index, box]) => [pages[index].ref, box]));
   checkReferences(doc, new Set(), crops);
+  if (checkpoint) await checkpoint();
   const removed = new Set<PDFRef>();
   if (resolved.structural) {
-    const result = await buildSheets(doc, resolved);
+    const result = await buildSheets(doc, resolved, checkpoint);
     for (const [index, page] of pages.entries()) {
       if (!resolved.retained.has(index)) {
         removed.add(page.ref);
@@ -97,10 +131,17 @@ export async function composePdf(
         if (value) page.node.set(key, value);
       }
     }
-    for (let i = pages.length - 1; i >= 0; i--) doc.removePage(i);
-    for (const page of result) doc.addPage(page);
+    for (let i = pages.length - 1; i >= 0; i--) {
+      if (checkpoint) await checkpoint();
+      doc.removePage(i);
+    }
+    for (const page of result) {
+      if (checkpoint) await checkpoint();
+      doc.addPage(page);
+    }
   }
   for (const [index, { left, bottom, right, top }] of resolved.crops) {
+    if (checkpoint) await checkpoint();
     const page = pages[index];
     // Store exact edges, avoiding a subtract/add round trip at offset origins.
     for (const key of [PDFName.MediaBox, PDFName.CropBox]) {
@@ -108,5 +149,8 @@ export async function composePdf(
     }
   }
   if (removed.size) checkReferences(doc, removed);
-  return doc.save({ updateFieldAppearances: false });
+  if (checkpoint) await checkpoint();
+  const output = await doc.save({ updateFieldAppearances: false });
+  if (checkpoint) await checkpoint();
+  return output;
 }

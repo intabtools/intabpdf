@@ -1,5 +1,6 @@
 // PDF Processing Service: dispatches operations to Web Worker with main-thread fallback,
 // FIFO serialized queue, dedicated worker isolation, and universal cancellation support.
+import type { CompositionRequest } from '../composition/export';
 import type { PageRange, SplitOptions } from '../split';
 import type { ImagesToPdfOptions, InputImage } from '../images-to-pdf';
 import type { RotateOptions } from '../rotate';
@@ -19,6 +20,7 @@ type Result = Uint8Array | OpenResult;
 export type PdfOperation =
   | 'editor-open'
   | 'editor-save'
+  | 'compose'
   | 'merge'
   | 'rotate'
   | 'remove-pages'
@@ -34,6 +36,7 @@ export type PdfOperation =
 export interface OperationPayloads {
   'editor-open': { buffer: Uint8Array };
   'editor-save': EditorRequest;
+  compose: CompositionRequest;
   merge: { buffers: Uint8Array[]; options?: MergeOptions };
   rotate: { buffer: Uint8Array; options?: RotateOptions };
   'remove-pages': { buffer: Uint8Array; pageIndices: number[] };
@@ -91,6 +94,7 @@ class PdfProcessingService {
       case 'protect':
       case 'unlock':
         return 60_000; // 60 seconds
+      case 'compose':
       case 'merge':
       case 'split':
         return 120_000; // 120 seconds (2 minutes)
@@ -550,6 +554,10 @@ class PdfProcessingService {
       throw new Error('The editor needs a working PDF worker. Reload and try again.');
     }
     switch (operation) {
+      case 'compose': {
+        const { exportComposition } = await import('../composition/export');
+        return exportComposition(payload as OperationPayloads['compose'], signal);
+      }
       case 'merge': {
         const { mergePdfs } = await import('../merge');
         const p = payload as OperationPayloads['merge'];
@@ -673,8 +681,7 @@ class PdfProcessingService {
    */
   public terminateWorker(): void {
     if (this.activeRequest?.dispatchedWorker) {
-      this.terminateAndDetachWorker(this.activeRequest.dispatchedWorker);
-      this.activeRequest.dispatchedWorker = null;
+      this.handleActiveCancellation(this.activeRequest);
     }
   }
 }

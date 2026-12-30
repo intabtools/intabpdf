@@ -12,6 +12,8 @@ import {
   textToPdf,
   unlockPdf,
 } from '../index';
+import type { PdfOperation } from './service';
+import type { CompositionRequest } from '../composition/export';
 import type { EditorRequest } from '../editor/scene';
 import { EDITOR_ENABLED } from '../../config/features';
 import type { PageRange, SplitOptions } from '../split';
@@ -27,10 +29,9 @@ import type { UnlockPdfOptions } from '../unlock';
 
 interface WorkerMessageData {
   id: string;
-  operation: 'editor-open' | 'editor-save' | 'merge' | 'rotate' | 'remove-pages' | 'split' | 'images-to-pdf' | 'compress' | 'text-to-pdf' | 'reorder' | 'sign' | 'protect' | 'unlock';
-  payload: {
+  operation: PdfOperation;
+  payload: Partial<CompositionRequest> & {
     buffers?: Uint8Array[];
-    buffer?: Uint8Array;
     text?: string;
     textOptions?: TextToPdfOptions;
     pageOrder?: number[];
@@ -72,6 +73,11 @@ self.onmessage = async (e: MessageEvent<WorkerMessageData>) => {
       }
       result = await saveEditor(payload as EditorRequest);
     } else switch (operation) {
+      case 'compose': {
+        const { exportComposition } = await import('../composition/export');
+        result = await exportComposition(payload as CompositionRequest);
+        break;
+      }
       case 'merge': {
         if (!payload.buffers || payload.buffers.length === 0) {
           throw new Error('Merge operation requires at least one PDF buffer.');

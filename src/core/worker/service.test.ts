@@ -48,6 +48,69 @@ describe('PdfProcessingService Dedicated Worker & Cancellation Architecture', ()
     vi.useRealTimers();
   });
 
+  it('settles manual worker termination and immediately dispatches the queued retry', async () => {
+    const buffer = await createTestPdf();
+    const first = pdfProcessingService.execute('rotate', { buffer });
+    const retry = pdfProcessingService.execute('rotate', { buffer });
+    const rejected = expect(first).rejects.toMatchObject({ name: 'AbortError' });
+    pdfProcessingService.terminateWorker();
+    expect(createdWorkers[0].terminate).toHaveBeenCalledTimes(1);
+    expect(createdWorkers).toHaveLength(2);
+    const next = createdWorkers[1];
+    const { id } = next.postMessage.mock.calls[0][0];
+    next.onmessage!({ data: { id, ok: true, result: buffer } } as MessageEvent);
+    await rejected;
+    await expect(retry).resolves.toBe(buffer);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('transfers only the composition input view and frees the queue on abort and timeout', async () => {
+    const pdf = await createTestPdf();
+    const backing = new Uint8Array(pdf.length + 10);
+    backing.set(pdf, 5);
+    const buffer = backing.subarray(5, 5 + pdf.length);
+    const payload = {
+      buffer,
+      sourceId: 'doc',
+      plan: { sourceId: 'doc', regions: [], sheets: [{ kind: 'original' as const, id: 'a', page: 0 }] },
+    };
+    const active = new AbortController();
+    const queued = new AbortController();
+    const first = pdfProcessingService.execute('compose', payload, { signal: active.signal });
+    const second = pdfProcessingService.execute('compose', payload, { signal: queued.signal });
+    const timeout = pdfProcessingService.execute('compose', payload);
+    const worker = createdWorkers[0];
+    const [message, transfer] = worker.postMessage.mock.calls[0];
+    expect(transfer).toEqual([message.payload.buffer.buffer]);
+    const received = structuredClone(message, { transfer });
+    expect(message.payload.buffer.byteLength).toBe(0);
+    expect(received.payload.buffer.byteOffset).toBe(0);
+    expect(received.payload.buffer.buffer.byteLength).toBe(pdf.length);
+    expect(received.payload.buffer).toEqual(pdf);
+    expect(buffer).toEqual(pdf);
+    const late = worker.onmessage!;
+    queued.abort();
+    await expect(second).rejects.toMatchObject({ name: 'AbortError' });
+    active.abort();
+    await expect(first).rejects.toMatchObject({ name: 'AbortError' });
+    late({ data: { id: message.id, ok: true, result: pdf } } as MessageEvent);
+    expect(createdWorkers).toHaveLength(2);
+    vi.advanceTimersByTime(119_999);
+    expect(createdWorkers[1].terminate).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(1);
+    await expect(timeout).rejects.toMatchObject({
+      name: 'TimeoutError', message: 'Operation "compose" timed out after 120000ms.',
+    });
+    for (const w of createdWorkers) {
+      expect(w.terminate).toHaveBeenCalledTimes(1);
+      expect(w.onmessage).toBeNull();
+      expect(w.onerror).toBeNull();
+      expect(w.onmessageerror).toBeNull();
+    }
+    expect(vi.getTimerCount()).toBe(0);
+    expect(buffer).toEqual(pdf);
+  });
+
   it('cancels queued and active editor saves and ignores late results', async () => {
     const buffer = await createTestPdf();
     const scene = { id: 'a'.repeat(32), page: 0, objects: [] };
