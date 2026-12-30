@@ -112,9 +112,9 @@
 | `FEAT-260-2` | **Crop PDF** standalone non-destructive page cropping tool (8-handle overlay, numeric margins, per-page/selected/all, rotation/box/permission handling, redaction disclaimer) | **Core proof only** | Phase 1B demonstrates native tight crops. Interactive tool, preview, batch application and paper controls remain pending. Auto-detection, freeform editing and redaction remain deferred. |
 | `UX-260-1` | Minor usability batch: footer link/guide grouping, Editor protected-region warning specificity, mobile touch-target audit | **Approved for 2.6.0 (planned)** | Preserves existing visual depth, approved layouts, and 1-click SSR crawlability. Not yet implemented. |
 | `SCAN-01` | Scanner algorithm development (`feature/scanner-improvements`, `3bc4cd6`) | **Deferred** | Unmerged branch preserved untouched; suspended until approved post-release. |
-| `FEAT-260-3` | Combine Pages and shared crop geometry | **Phase 1A accepted at `8119b57`, Phase 1B foundation accepted** | Single-source native export supports retained leaves, tight crops, blank sheets and explicitly placed regions. Synthetic six-to-four workflow and repeated cutouts passed. Phase 1C worker integration is complete at `8bee0df`. Linux resource thresholds remain provisional. See Section 6D. |
+| `FEAT-260-3` | Combine Pages and shared crop geometry | **Phase 1A accepted at `8119b57`, Phase 1B foundation accepted** | Single-source native export supports retained leaves, tight crops, blank sheets and explicitly placed regions. Synthetic six-to-four workflow and repeated cutouts passed. Phase 1C worker integration is complete at `8bee0df`. Phase 1D is accepted. Foundation integration is pending. See Sections 6D–E. |
 | `FEAT-260-4` | Structured composition | **Pending** | Edit existing or start empty. Support independent crops, repeated and non-adjacent regions from one page, per-sheet ordering, Grid and order-preserving Compact with explicit scaling and overflow. Include preview, counts, undo, reset and accessible controls. |
-| `FID-260` | Operation-specific preservation | **Hidden-text usability issue open** | See the Phase 1B evidence below. Keep unsupported operations blocked. No automatic flattening or raster fallback. |
+| `FID-260` | Operation-specific preservation | **Hidden text corrected for supported placements** | Section 6E records the accepted Phase 1D limits and reader checks. Keep unsupported operations blocked. No automatic flattening or raster fallback. |
 | `ED-260` | Editor | **Partly implemented** | Reversible image crop and direct permission-aware print have Chromium coverage. #50 and IME fixes shipped in 2.5.1 with Android 15 acceptance on the hotfix source. Blank insertion, page crops and #47 remain pending. Evaluate handoff separately. Reproduce dismissal and overlay reports before edits. |
 | `VIEW-260` | Viewer | **Partly verified** | Compact indicators and fullscreen controls have tests. Auto-hide menu fix shipped with Android 15 acceptance. Check mobile menus, terminology, system bars, focus and labels. Evaluate double-tap and Fit Page separately. |
 | `IMG-260` | Image to PDF and optional image-only compression | **Implemented with existing tests** | Single and multi-image layouts, 2/4/6 grids, ordering, preview, count overrides and overflow exist. Image-only conversion includes 50/100/200 KB targets, manual DPI/quality and loss disclosure. Further compression changes require separate approval. |
@@ -126,7 +126,7 @@ Keep manual free-form placement, secure redaction, Windows installer expansion, 
 
 **Recoverable content — expected limitation.** Disclose that visual cropping hides content and cannot securely redact it. In the standalone fixture, Poppler and PDF.js omitted the excluded marker from ordinary extraction, but inspection of the decoded stream recovered it.
 
-**Hidden text in ordinary use — unresolved defect.** On composed sheets Poppler extracted excluded text, PDF.js indexed it for search, and Chromium selected the invisible marker between visible labels. Copied text can therefore contain excluded material. A passing `e2e/composition-selection.spec.ts` characterizes this defect. Production acceptance remains pending investigation.
+**Hidden text in ordinary use at Phase 1B.** On composed sheets Poppler extracted excluded text, PDF.js indexed it for search, and Chromium selected the invisible marker between visible labels. Copied text can therefore contain excluded material. Phase 1D converts the characterization in `e2e/composition-selection.spec.ts` into a regression for supported placements.
 
 The proof in `src/core/composition/` keeps original page references and uses the source document catalog. A tight crop changes MediaBox and CropBox. Placement uses a clipped Form XObject per region and reuses it on repeated draws. Physical paper dimensions and explicit placements are inputs. Grid and Compact layout generation remain pending.
 
@@ -148,7 +148,7 @@ Permanent synthetic checks live in `src/core/composition/*.test.ts` and `e2e/com
 
 ### D. Phase 1C worker and resource checkpoint
 
-The serialized PDF service runs `compose` in a dedicated worker, transfers a copy of the input and returns the result buffer. The main-thread fallback yields cooperatively. Both paths enforce the same export policy. The existing two-minute merge/split timeout class applies. This watchdog guards against stalled jobs. The worker, retry and fallback produced identical bytes for the mixed-sheet Chromium fixture. The separate hidden-text defect remains open.
+The serialized PDF service runs `compose` in a dedicated worker, transfers a copy of the input and returns the result buffer. The main-thread fallback yields cooperatively. Both paths enforce the same export policy. The existing two-minute merge/split timeout class applies. This watchdog guards against stalled jobs. The worker, retry and fallback produced identical bytes for the mixed-sheet Chromium fixture. This checkpoint predates the Phase 1D text changes.
 
 Previously, manual `terminateWorker()` could leave the active request unsettled and block the queue. The service now rejects that request with `AbortError` and immediately dispatches the queued retry. Focused regressions cover termination, queued and active cancellation, timeouts and reuse of the original input. In the fallback test, cancellation stopped embedding after the first region and retry completed all four.
 
@@ -165,10 +165,31 @@ The benchmark at `49670b0` produced these provisional baselines using the isolat
 
 Investigate repeatable increases above 10% in duration or peak RSS for the same workload, path and environment. These provisional thresholds impose no document limits. Use `--cleanup` after the mode for a 50-cycle mixed replay. Require zero remaining workers and object URLs, unchanged retry input and successful recovery. Inspect sustained post-warm-up growth separately. Worker rejection can precede physical thread disposal. Fallback cancellation waits for the next checkpoint and cannot interrupt a PDF library call. Android memory use and packaged application performance remain unverified.
 
-### E. Remaining implementation and acceptance
+### E. Phase 1D native placement and accepted performance baselines
+
+Accepted on `feature/page-composition-core` from baseline `76c50ea`, with native placement in `069d384` and additional regression coverage in `106f267`. This supersedes the blanket annotation refusal and ordinary hidden-text limitation above for the supported cases.
+
+- Analyze uncompressed or Flate page instructions and share the most recent analysis within one export. Inspect at most 16 MiB of decoded instructions and 65,536 measured runs per page. Keep native vectors, image XObjects, fonts and retained encoded strings. Independent horizontal Tj and positioned TJ shows can be excluded as units. Text mode 3 supports searchable scan layers. Supported fonts include common standard Latin fonts, simple fonts with explicit metrics and horizontal Identity-H CIDFontType2.
+- Use font bounds for exclusion and advance cells for edge checks. Retain intersecting glyphs when the run passes. Decline ambiguous baseline cuts, mixed runs requiring reconstruction, dependent advances, text clipping, skewed or rotated text matrices, inline images, nested forms and unsupported marked content. This is geometric classification, with no pixel-level visibility guarantee for arbitrary source clipping or inaccurate font metrics. Standalone crops remain visual only. **Never use composition for secure redaction.**
+- Copy contained simple HTTP(S) links without credentials and explicit internal links. Preserve retained targets. A replaced target needs a unique XYZ point with unchanged zoom or one intact page for Fit to FitR. Shared actions are cloned when changed. Refuse partial or lost annotations, unsupported actions, appearance-bearing annotations, ambiguous destinations and unresolved references. Existing signature, encryption, permission and structure checks apply.
+- On the first-page upper half of Writer notes, a question paper, a memo, Impress slides, the project sample and a technical manual, qpdf passed and Poppler matched retained pixels at 144 DPI outside a one-pixel edge band. Chromium PDF.js at 2× matched five exactly. Impress differed by at most one channel level. Both readers showed blank excluded areas. Browser search found the marker in each of the four office originals and in none of their outputs. Calc and a structured reference PDF were safely refused. Synthetic tests additionally exercise shared resources, OCR, links, selection and clipboard.
+- Same Section 6D benchmark, warm worker median ms / sampled peak MiB below. The accepted cost of content analysis includes an additional 84.9 ms over Phase 1C for the 250-page worker workload. Repeated placements reuse a form. Smaller jobs still pay isolated worker startup and first font initialization. Use the optimized Phase 1D worker and fallback columns as the provisional baselines for future investigations. Apply the 10% threshold and cleanup criteria in Section 6D to comparable runs. Further optimization requires evidence of a meaningful problem.
+
+| Workload | Recovered 1D | Optimized worker | Optimized fallback |
+| --- | ---: | ---: | ---: |
+| Six pages | 50.7 / 125.23 | 51.5 / 124.07 | 5.1 / 114.11 |
+| Mixed | 68.5 / 129.96 | 70.8 / 129.78 | 25.75 / 120.71 |
+| Text | 349.5 / 148.95 | 304.8 / 154.85 | 228.3 / 143.40 |
+| Scans | 64.3 / 176.71 | 60.6 / 175.23 | 23.9 / 155.96 |
+| Regions | 47.9 / 128.36 | 50.6 / 124.44 | 6.8 / 114.23 |
+| Repeated | 60.5 / 130.63 | 66.3 / 130.01 | 18.8 / 120.73 |
+
+Both paths passed 50-cycle cleanup and retry checks. Worker cancellation rejected within 0.4 ms of dispatch, with up to 137 ms additional close time. Fallback periodically yields to timers to reduce starvation. Its 100 ms abort dispatched around 138 ms. Neither timing is guaranteed. Native link activation, physical printing, storage and packaged/device acceptance remain open.
+
+### F. Remaining implementation and acceptance
 
 - Phase 2 covers standalone Crop PDF and reusable crop controls.
-- Phase 3 covers structured Combine Pages with per-sheet Grid and Compact layouts. Complete both investigations in Section 6C before production acceptance.
+- Phase 3 covers structured Combine Pages with per-sheet Grid and Compact layouts. Verify the Section 6E limits, interaction and printing before production acceptance.
 - Phase 4 covers Keep Pages in Remove Pages (#48) and Editor page management.
 - Phase 5 covers remaining approved Editor, Viewer and application UI improvements.
 - Phase 6 covers integration, documentation, release automation, packaged and platform acceptance, and release verification.
