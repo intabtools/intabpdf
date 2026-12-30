@@ -24,7 +24,7 @@ function buildPaletteItemsFromTools(): SearchablePaletteItem[] {
 }
 
 describe('CommandPalette search and discoverability', () => {
-  it('renders all 13 registered tools when query is empty without 10-item truncation', () => {
+  it('renders all 14 registered tools when query is empty without 10-item truncation', () => {
     vi.spyOn(platformModule, 'getPlatformType').mockReturnValue('electron');
     const html = renderToString(
       <MemoryRouter>

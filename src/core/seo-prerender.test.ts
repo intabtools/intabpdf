@@ -31,7 +31,7 @@ it.each([
   await import('../../scripts/prerender');
   const { publicPages } = await import('../web/pages');
   const paths = [...publicPages().keys()];
-  expect(paths).toHaveLength(23);
+  expect(paths).toHaveLength(24);
   for (const path of paths) {
     const html = files.get('dist' + (path === '/' ? '/index' : path) + '.html')!;
     expect(html).toContain(`rel="canonical" href="${site + path}"`);

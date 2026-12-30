@@ -282,7 +282,7 @@ export const CONTENT_PAGES: Record<string, ContentPageSpec> = {
             ['Android', 'APK (GitHub Releases)', 'All 13 PDF tools, offline PDF viewer, native camera document scanner, local SAF save & recovery', 'Available now via GitHub Releases (Google Play / IzzyOnDroid / F-Droid not yet published)'],
             ['Windows (x64)', 'NSIS installer & portable ZIP', 'All 13 PDF tools, offline PDF viewer, multi-window support', 'Available now via GitHub Releases'],
             ['Linux (x64)', 'AppImage, DEB, RPM, tar.gz', 'All 13 PDF tools, offline PDF viewer, multi-window support', 'Available now via GitHub Releases (Flathub planned/under evaluation)'],
-            ['Web browser', 'No install required', 'All 13 PDF tools processed locally inside your browser tab', 'Live now (PDF opens in browser tab on web)'],
+            ['Web browser', 'No install required', 'All 14 PDF tools processed locally inside your browser tab', 'Live now (PDF opens in browser tab on web)'],
           ],
         },
       },
@@ -315,7 +315,7 @@ export const CONTENT_PAGES: Record<string, ContentPageSpec> = {
       'Compare InTabPDF with iLovePDF, Smallpdf, Adobe Acrobat, PDF24, PDFgear, Sejda, Xodo, PDF Candy, PDF2Go, Stirling-PDF, BentoPDF, and PDFsam.',
     intro:
       'Choosing a PDF tool comes down to one key trade-off: do you want cloud-hosted conversion features (like Word/OCR/AI), or do you want lightweight, zero-upload local processing with no accounts or ads? This comparison covers verified architecture differences as reviewed on 2026-12-24.',
-    cta: { label: 'Browse all 13 local tools', to: '/' },
+    cta: { label: 'Browse all 14 local tools', to: '/' },
     note: 'Free limits, retention windows, and pricing of third-party services change periodically. Always check each provider’s current official privacy and pricing pages. InTabPDF does not offer OCR, Word/Excel conversion, DSC eSign, or cloud AI features.',
     sections: [
       {
@@ -324,7 +324,7 @@ export const CONTENT_PAGES: Record<string, ContentPageSpec> = {
           caption: 'Online vs local/offline processing overview',
           headers: ['Product', 'Processing model', 'Account / cost model', 'Open source', 'Notable difference vs InTabPDF'],
           rows: [
-            ['InTabPDF', 'Local in browser / offline desktop & Android', 'Free, no account, no ads, no task cap', 'Yes (MIT)', '13 core tools + native viewer & Android scanner; no OCR or Office conversion'],
+            ['InTabPDF', 'Local in browser / offline desktop & Android', 'Free, no account, no ads, no task cap', 'Yes (MIT)', '14 core tools + native viewer & Android scanner; no OCR or Office conversion'],
             ['iLovePDF', 'Cloud web (EEA servers cited; short-window auto-delete)', 'Generous free tier with file/quota caps; paid Pro', 'No', 'Much broader format/OCR suite + Hindi UI; web requires server upload'],
             ['Smallpdf', 'Cloud web (Swiss infra cited; short-window auto-delete)', 'Strict free daily task cap; paid Pro', 'No', 'Polished UX & Office conversions; web uploads files and caps free daily tasks'],
             ['Adobe Acrobat', 'Cloud web / Desktop software', 'Basic free; sign-up prompts; paid Pro for full editing', 'No', 'Industry-standard Office/editing/signatures; closed-source & cloud/account oriented'],

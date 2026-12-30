@@ -152,6 +152,23 @@ export const TOOLS: ToolDefinition[] = [
     ],
   },
 
+  {
+    id: 'crop',
+    name: 'Crop PDF',
+    description: 'Trim margins or keep part of a page',
+    category: 'Organize',
+    icon: 'crop',
+    fileType: 'pdf',
+    actionVerb: 'Crop',
+    noun: 'file',
+    outputName: 'cropped.pdf',
+    multipleFiles: false,
+    keywords: ['crop', 'trim', 'margins', 'edges', 'half', 'paper', 'resize', 'pdf'],
+    availability: 'available',
+    component: () => import('./modules/CropTool'),
+    options: [],
+  },
+
   // Shrink and secure
   {
     id: 'compress',

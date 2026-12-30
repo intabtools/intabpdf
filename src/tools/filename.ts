@@ -22,6 +22,9 @@ export function getDefaultOutputBaseName(
       if (stagedFiles.length > 1) return 'rotated-documents';
       return firstFile ? `rotated-${firstFile}` : 'rotated-document';
 
+    case 'crop':
+      return firstFile ? `cropped-${firstFile}` : 'cropped-document';
+
     case 'remove-pages':
       return firstFile ? `edited-${firstFile}` : 'edited-document';
 

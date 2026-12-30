@@ -87,6 +87,13 @@ export const toolCopy: Record<string, PageCopy> = {
     description:
       'Rotate selected pages or entire PDFs clockwise or counterclockwise. Fix sideways or upside-down scans in multiple files locally with zero uploads.',
   },
+  crop: {
+    title: 'Crop PDF pages locally and trim margins without uploading',
+    heading: 'Crop PDF',
+    hint: 'Drag the edges or enter precise margins for one or more pages.',
+    description:
+      'Crop PDF pages in your browser. Trim margins, keep half a page or preserve the paper size. Save a new PDF without uploading your file.',
+  },
   'remove-pages': {
     title: 'Delete and remove pages from a PDF locally',
     heading: 'Remove PDF pages',

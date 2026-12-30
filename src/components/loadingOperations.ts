@@ -53,6 +53,10 @@ const TOOL_LOADING_MAP: Record<string, ToolLoadingEntry> = {
     plural: 'Rotating {count} PDF files…',
     description: 'Updating page orientation privately on your device.',
   },
+  crop: {
+    singular: 'Cropping PDF…',
+    description: 'Applying page margins locally and preserving the original file.',
+  },
   'remove-pages': {
     singular: 'Removing pages…',
     description: 'Creating a clean copy without the removed pages.',

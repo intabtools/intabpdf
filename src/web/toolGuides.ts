@@ -71,6 +71,17 @@ export const toolGuides: Record<string, ToolGuide> = {
       ['Can I rotate the same pages in several PDFs?', 'Yes. The page selection is checked for each file. If the files have different lengths, check that every selected page exists.'],
     ],
   },
+  crop: {
+    steps: [
+      'Choose a PDF and the pages to edit. Use page numbers or ranges such as 2, 4-6.',
+      'Drag the handles, enter margins or choose a half-page preset. Drag inside the selection to move it.',
+      'Choose the paper size, preview the result and select Crop PDF. Save the new file separately.',
+    ],
+    questions: [
+      ['Does cropping remove sensitive information?', 'No. Cropped content may remain recoverable. Use a secure redaction tool for confidential information.'],
+      ['Can I keep the original paper size?', 'Yes. Keep paper size leaves blank space outside the crop. Fit to crop makes the page smaller. Some PDFs can only be cropped safely with Fit to crop.'],
+    ],
+  },
   'remove-pages': {
     steps: [
       'Choose the PDF and count pages from the start of the file.',

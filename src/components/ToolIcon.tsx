@@ -52,6 +52,10 @@ const toolMarks: Record<string, ReactNode> = {
     <path d="M5 3h10l4 4v14H5z" fill="currentColor" fillOpacity=".2" stroke="none" />
     <path d="M5 3h10l4 4v14H5zM15 3v4h4M9 14h6" />
   </>,
+  crop: <>
+    <path d="M6 6h12v12H6z" fill="currentColor" fillOpacity=".2" stroke="none" />
+    <path d="M6 2v14a2 2 0 0 0 2 2h14M2 6h2m5 0h7a2 2 0 0 1 2 2v7m0 5v2" />
+  </>,
   shrink: <>
     <path d="M7 4h10v16H7z" fill="currentColor" fillOpacity=".2" stroke="none" />
     <path d="M7 4h10v5M7 15v5h10v-5M3 12h6m-2-2 2 2-2 2m14-2h-6m2-2-2 2 2 2" />
@@ -78,6 +82,7 @@ const toolTones: Record<string, string> = {
   scissors: 'organize',
   grid: 'organize',
   rotate: 'organize',
+  crop: 'organize',
   x: 'organize',
   shrink: 'compress',
   lock: 'secure',
