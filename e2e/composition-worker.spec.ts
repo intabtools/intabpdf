@@ -6,7 +6,6 @@ import type { CompositionPlan } from '../src/core/composition/plan';
 test('native worker and fallback preserve retry bytes, outputs and protection errors', async ({ page }) => {
   const doc = await PDFDocument.create();
   for (let i = 0; i < 3; i++) doc.addPage([300, 600]).drawText('Page' + i, { x: 20, y: 510 });
-  const source = await doc.save();
   doc.getPage(2).node.addAnnot(
     doc.context.register(
       doc.context.obj({
@@ -14,6 +13,16 @@ test('native worker and fallback preserve retry bytes, outputs and protection er
         Subtype: 'Link',
         Rect: [20, 510, 200, 530],
         Dest: [doc.getPage(0).ref, 'Fit'],
+      }),
+    ),
+  );
+  const source = await doc.save();
+  doc.getPage(2).node.addAnnot(
+    doc.context.register(
+      doc.context.obj({
+        Type: 'Annot',
+        Subtype: 'Stamp',
+        Rect: [20, 410, 130, 445],
       }),
     ),
   );

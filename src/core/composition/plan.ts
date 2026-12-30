@@ -24,7 +24,7 @@ function valid(condition: unknown, reason: string): asserts condition {
   if (!condition) throw new Error('Invalid composition: ' + reason);
 }
 
-type Draw = {
+export type Draw = {
   region: Region;
   // Output bounds in bottom-left PDF points after both rotations.
   x: number;

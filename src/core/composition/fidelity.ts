@@ -24,6 +24,7 @@ const artworkKeys = new Set([
   'Contents',
   'Resources',
   'Annots',
+  'Tabs',
 ]);
 
 function inside(rect: PDFArray, box: PdfBox): boolean {
@@ -59,7 +60,7 @@ export function checkFidelity(doc: PDFDocument, pages: PDFPage[], plan: Resolved
     if (node.has(key('PieceInfo')))
       throw new Error('Cannot transform a page with editable or private page data.');
     const annotations = node.Annots()?.asArray() ?? [];
-    if (annotations.length && (removed || embed)) {
+    if (annotations.length && removed && !embed) {
       throw new Error('Cannot preserve annotations, links or form fields in a composed or omitted page.');
     }
     if (crop) {
@@ -73,6 +74,8 @@ export function checkFidelity(doc: PDFDocument, pages: PDFPage[], plan: Resolved
         if (box && !inside(box, crop)) throw new Error('Crop conflicts with existing print boxes.');
       }
     }
+    if ((removed || embed) && node.has(key('Tabs')) && node.lookup(key('Tabs')) !== key('S'))
+      throw new Error('Unsupported page tab order.');
     if (embed && node.has(key('Group')))
       throw new Error('Cannot preserve a page transparency group when embedding.');
     if (removed && node.keys().some((k) => !artworkKeys.has(k.decodeText()))) {

@@ -2,9 +2,9 @@ import { expect, test } from '@playwright/test';
 import { PDFDocument } from 'pdf-lib';
 import { composePdf } from '../src/core/composition/export';
 
-// Characterize the visual-crop limitation in the actual PDF.js text layer.
-// Revisit the disclosure if a future reader or export strategy changes this.
-test('native visual clipping can expose invisible text in browser selection', async ({ page }) => {
+// The Phase 1B characterization copied VISIBLEHIDDENVISIBLE here.
+// Exercise the exported document through the unchanged Viewer text layer.
+test('native composition excludes hidden text from selection', async ({ page }) => {
   const doc = await PDFDocument.create();
   const source = doc.addPage([300, 600]);
   source.drawText('VISIBLE', { x: 20, y: 480, size: 12 });
@@ -53,5 +53,5 @@ test('native visual clipping can expose invisible text in browser selection', as
     },
     { data: Array.from(bytes), url: '/src/viewer/renderPage.ts' },
   );
-  expect(selected).toBe('VISIBLEHIDDENVISIBLE');
+  expect(selected).toBe('VISIBLEVISIBLE');
 });

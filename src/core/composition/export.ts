@@ -2,7 +2,6 @@ import {
   concatTransformationMatrix as matrix,
   degrees,
   drawObject,
-  PDFArray,
   PDFName,
   PDFPage,
   PDFPageLeaf,
@@ -12,6 +11,8 @@ import {
   type PDFRef,
 } from 'pdf-lib';
 import { loadEditablePdf } from '../editablePdf';
+import { placementMatrix, placeLinks } from './links';
+import { contentReader } from './content';
 import { checkFidelity, checkReferences } from './fidelity';
 import { resolvePlan, type CompositionPlan, type Region, type ResolvedPlan } from './plan';
 
@@ -26,25 +27,39 @@ export function exportComposition(request: CompositionRequest, signal?: AbortSig
 // Match compression's cooperative fallback. A dedicated worker needs no yields.
 // Return to the event loop so cancellation and timeout events can actually run.
 function fallbackCheckpoint(signal: AbortSignal) {
+  let yields = 0;
   let next = performance.now() + 8;
   return async () => {
     signal.throwIfAborted();
     if (performance.now() < next) return;
-    if (globalThis.scheduler?.yield) await globalThis.scheduler.yield();
+    // Prioritized scheduler continuations can starve timeout and abort timers.
+    if (globalThis.scheduler?.yield && ++yields % 4 !== 0) await globalThis.scheduler.yield();
     else await new Promise<void>((resolve) => setTimeout(resolve, 0));
     signal.throwIfAborted();
     next = performance.now() + 8;
   };
 }
 
-// The native form BBox clips visually. The whole content stream remains
-// recoverable and even ordinary text extraction can include hidden text.
-async function embed(doc: PDFDocument, page: PDFPage, region: Region): Promise<PDFRef> {
+// Only the isolated placement stream is filtered. Original data may remain
+// recoverable. Visual cropping is never secure redaction.
+async function embed(
+  doc: PDFDocument,
+  page: PDFPage,
+  region: Region,
+  regionContents: ReturnType<typeof contentReader>,
+): Promise<PDFRef> {
   // pdf-lib normalizes Contents and Resources in place. Isolate the containers
   // while sharing the original fonts, graphics states and image streams.
   const leaf = page.node.clone();
-  const contents = leaf.Contents();
-  if (contents instanceof PDFArray) leaf.set(PDFName.Contents, contents.clone());
+  try {
+    leaf.set(PDFName.Contents, await regionContents(page, region.box));
+  } catch (error) {
+    if (error instanceof Error && (error.name === 'AbortError' || error.name === 'TimeoutError')) throw error;
+    throw new Error(
+      `Cannot compose page ${region.page + 1}. ${error instanceof Error ? error.message : 'Unsupported content.'} Keep it as a standalone page.`,
+      { cause: error },
+    );
+  }
   const resources = leaf.Resources();
   if (resources) leaf.set(PDFName.Resources, resources.clone());
   const form = await doc.embedPage(PDFPage.of(leaf, page.ref, doc), region.box);
@@ -57,6 +72,7 @@ async function buildSheets(
   plan: ResolvedPlan,
   checkpoint?: () => Promise<void>,
 ): Promise<PDFPage[]> {
+  const regionContents = contentReader(checkpoint);
   const forms = new Map<string, PDFRef>();
   const result: PDFPage[] = [];
   for (const sheet of plan.sheets) {
@@ -71,24 +87,17 @@ async function buildSheets(
     page.setRotation(degrees(0));
     for (const item of sheet.items) {
       if (checkpoint) await checkpoint();
-      const { region, x, y, w, h, scale: s, angle } = item;
+      const { region } = item;
       const source = doc.getPage(region.page);
+      const tabs = source.node.lookup(PDFName.of('Tabs'));
+      if (tabs) page.node.set(PDFName.of('Tabs'), tabs);
       if (!source.node.Contents()) continue; // valid blank source
       let ref = forms.get(region.id);
       if (!ref) {
-        ref = await embed(doc, source, region);
+        ref = await embed(doc, source, region, regionContents);
         forms.set(region.id, ref);
       }
-      // The form matrix subtracts the native crop origin. Rotate clockwise
-      // about that origin, then translate its bounding box onto the sheet.
-      const transform =
-        angle === 90
-          ? matrix(0, -s, s, 0, x, y + h)
-          : angle === 180
-            ? matrix(-s, 0, 0, -s, x + w, y + h)
-            : angle === 270
-              ? matrix(0, s, -s, 0, x + w, y)
-              : matrix(s, 0, 0, s, x, y);
+      const transform = matrix(...placementMatrix(item));
       const name = page.node.newXObject('Region', ref);
       page.pushOperators(pushGraphicsState(), transform, drawObject(name), popGraphicsState());
     }
@@ -119,6 +128,7 @@ export async function composePdf(
   const removed = new Set<PDFRef>();
   if (resolved.structural) {
     const result = await buildSheets(doc, resolved, checkpoint);
+    await placeLinks(pages, resolved, result, checkpoint);
     for (const [index, page] of pages.entries()) {
       if (!resolved.retained.has(index)) {
         removed.add(page.ref);

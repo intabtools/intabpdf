@@ -117,7 +117,7 @@ it('keeps page 1, stacks 2+3, crops 4 alone and combines 5+6 in four ordered she
   expect(result.doc.context.lookup(refs[1])).toBeUndefined();
 });
 
-it('reuses non-adjacent regions across sheets and exposes hidden search hits despite visual clipping', async () => {
+it('reuses non-adjacent regions across sheets and excludes hidden text from both readers', async () => {
   const doc = await PDFDocument.create();
   const p = doc.addPage([300, 600]);
   for (const [label, y] of [
@@ -151,8 +151,8 @@ it('reuses non-adjacent regions across sheets and exposes hidden search hits des
   expect(first[515 * 300 + 160]).toBe(0);
   expect(first.subarray(200 * 300, 400 * 300).every((v) => v === 255)).toBe(true);
   expect(result.texts[1]).toBe('');
-  expect(result.poppler[2]).toBe('TOP HIDDEN TOP');
-  expect(result.texts[2]).toContain('hidden');
+  expect(result.poppler).toEqual(['BOTTOM TOP', '', 'TOP TOP']);
+  expect(result.texts.map((t) => t.replace(/\s/g, ''))).toEqual(['bottomtop', '', 'toptop']);
   const repeat = pixels(result.path, 3, 300, 600);
   expect(repeat.subarray(300 * 300, 350 * 300).every((v) => v === 255)).toBe(true);
   expect(repeat[375 * 300 + 160]).toBe(255); // hidden marker would paint here
