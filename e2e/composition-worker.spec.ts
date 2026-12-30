@@ -6,6 +6,7 @@ import type { CompositionPlan } from '../src/core/composition/plan';
 test('native worker and fallback preserve retry bytes, outputs and protection errors', async ({ page }) => {
   const doc = await PDFDocument.create();
   for (let i = 0; i < 3; i++) doc.addPage([300, 600]).drawText('Page' + i, { x: 20, y: 510 });
+  doc.getPage(2).drawText('EXCLUDED', { x: 20, y: 300 });
   doc.getPage(2).node.addAnnot(
     doc.context.register(
       doc.context.obj({
@@ -158,6 +159,7 @@ test('native worker and fallback preserve retry bytes, outputs and protection er
   const bytes = new Uint8Array(result.worker.output);
   const output = await PDFDocument.load(bytes);
   expect(output.getPages().map((p) => p.getHeight())).toEqual([600, 200, 600, 150]);
+  expect(output.getPage(2).node.Annots()?.size()).toBe(2);
   const text = execFileSync('pdftotext', ['-layout', '-', '-'], { input: bytes, encoding: 'utf8' });
   expect(text.trim().split(/\s+/)).toEqual(['Page0', 'Page1', 'Page2', 'Page2']);
   await expect.poll(() => page.workers().length).toBe(0);

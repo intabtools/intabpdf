@@ -89,3 +89,19 @@ it('settles a fallback timeout before the queued retry and propagates actionable
   );
   expect(request).toEqual(original);
 });
+
+it('services cancellation timers even when scheduler continuations always run first', async () => {
+  vi.stubGlobal('Worker', undefined);
+  const request = await fixture();
+  await service.execute('compose', request);
+  const controller = new AbortController();
+  let time = 0;
+  vi.spyOn(performance, 'now').mockImplementation(() => (time += 10));
+  vi.stubGlobal('scheduler', { yield: vi.fn().mockResolvedValue(undefined) });
+  const draws = vi.spyOn(PDFDocument.prototype, 'embedPage');
+  setTimeout(() => controller.abort(), 0);
+  await expect(service.execute('compose', request, { signal: controller.signal })).rejects.toMatchObject({
+    name: 'AbortError',
+  });
+  expect(draws.mock.calls.length).toBeLessThan(4);
+});

@@ -4,7 +4,7 @@ import { composePdf } from '../src/core/composition/export';
 
 // The Phase 1B characterization copied VISIBLEHIDDENVISIBLE here.
 // Exercise the exported document through the unchanged Viewer text layer.
-test('native composition excludes hidden text from selection', async ({ page }) => {
+test('native composition excludes hidden text from search, selection and clipboard', async ({ page }) => {
   const doc = await PDFDocument.create();
   const source = doc.addPage([300, 600]);
   source.drawText('VISIBLE', { x: 20, y: 480, size: 12 });
@@ -29,7 +29,9 @@ test('native composition excludes hidden text from selection', async ({ page }) 
       ],
     },
   );
+  await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
   await page.goto('/');
+  await page.exposeFunction('copySelection', () => page.keyboard.press('Control+c'));
   const selected = await page.evaluate(
     async ({ data, url }) => {
       const viewer: typeof import('../src/viewer/renderPage') = await import(url);
@@ -43,7 +45,14 @@ test('native composition excludes hidden text from selection', async ({ page }) 
         await job.promise;
         const visible = [...layer.querySelectorAll('span')].filter((span) => span.textContent === 'VISIBLE');
         selection.setBaseAndExtent(visible[0], 0, visible[1], visible[1].childNodes.length);
-        return selection.toString().replace(/\s/g, '');
+        const text = selection.toString().replace(/\s/g, '');
+        const search = (await (await pdf.getPage(1)).getTextContent()).items
+          .map((item) => ('str' in item ? item.str : ''))
+          .join('')
+          .replace(/\s/g, '');
+        await (window as unknown as { copySelection(): Promise<void> }).copySelection();
+        const copied = (await navigator.clipboard.readText()).replace(/\s/g, '');
+        return { text, search, copied };
       } finally {
         selection.removeAllRanges();
         job.cancel();
@@ -53,5 +62,5 @@ test('native composition excludes hidden text from selection', async ({ page }) 
     },
     { data: Array.from(bytes), url: '/src/viewer/renderPage.ts' },
   );
-  expect(selected).toBe('VISIBLEVISIBLE');
+  expect(selected).toEqual({ text: 'VISIBLEVISIBLE', search: 'VISIBLEVISIBLE', copied: 'VISIBLEVISIBLE' });
 });
