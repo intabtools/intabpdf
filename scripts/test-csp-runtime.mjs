@@ -243,6 +243,7 @@ async function verifyWorkflows() {
     'split',
     'rotate',
     'remove-pages',
+    'crop',
     'compress',
     'images-to-pdf',
     'pdf-to-images',

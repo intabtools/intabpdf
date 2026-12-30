@@ -57,9 +57,9 @@ test('empty and cleared tools leave freely; Back dismisses a pending confirmatio
   await expect(page).toHaveURL(/\/about$/);
 });
 
-test('shared departure confirmation protects all 13 tools and explicit leave resets work', async ({ page }) => {
+test('shared departure confirmation protects all 14 tools and explicit leave resets work', async ({ page }) => {
   test.setTimeout(90000);
-  const pdfTools = ['merge', 'split', 'reorder', 'rotate', 'remove-pages', 'compress', 'protect',
+  const pdfTools = ['merge', 'split', 'reorder', 'rotate', 'remove-pages', 'crop', 'compress', 'protect',
     'unlock', 'sign', 'pdf-to-images', 'extract-text'];
   for (const id of [...pdfTools, 'images-to-pdf', 'text-to-pdf']) {
     await page.goto('/tool/' + id);

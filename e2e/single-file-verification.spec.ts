@@ -7,7 +7,7 @@ const __dirname = path.dirname(__filename);
 const samplePdf = path.resolve(__dirname, 'fixtures/sample.pdf');
 const samplePng = path.resolve(__dirname, 'fixtures/sample.png');
 
-const SINGLE_FILE_TOOLS = ['protect', 'unlock', 'sign', 'reorder', 'remove-pages', 'split'];
+const SINGLE_FILE_TOOLS = ['protect', 'unlock', 'sign', 'reorder', 'remove-pages', 'crop', 'split'];
 const MULTI_FILE_TOOLS = ['merge', 'compress', 'rotate', 'pdf-to-images', 'extract-text', 'images-to-pdf'];
 
 test.describe('Section 3: Exhaustive Single-File and Multi-File Handling Verification', () => {
