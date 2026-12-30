@@ -1,7 +1,7 @@
-# Master Directive Reconciliation, Evidence Audit & Consolidated Roadmap (Updated Post-v2.5.0)
+# Master Directive Reconciliation, Evidence Audit & Consolidated Roadmap
 
 > [!IMPORTANT]
-> **Active baseline:** `InTabPDF v2.5.0` is published (`main`, `testing`, and remote tag `v2.5.0` at `556e3ec`). Sections 1–5 preserve the historical CP1–CP3 audit trail created at `2.4.0`; **Section 6** is the authoritative post-release status and defect/roadmap register.
+> **Active baseline** — InTabPDF 2.5.1 shipped at `2903b93`. Section 6 tracks current work. Earlier release results remain tied to their original revisions.
 
 ## 1. Master Directive Coverage Matrix
 
@@ -86,7 +86,7 @@
 5. **Social & privacy header choice:** Keep `Referrer-Policy: no-referrer` (recommended for privacy) and confirm whether to keep `summary` or upgrade to `summary_large_image` (`1200×630`).
 6. **PDF Editor release timing:** Keep `/editor` gated until you explicitly approve its production release (Track A4).
 
-## 6. Consolidated Post-Release Register (Updated Post-v2.5.0, `556e3ec`)
+## 6. Consolidated post-release register for 2.6.0
 
 ### A. Completed, Defect & Roadmap Status
 
@@ -96,7 +96,7 @@
 | `SEO-02` | Official central & state Indian application portal links (UPSC, SSC, NTA, IBPS, DigiLocker, NSP, MPSC, BPSC, UPPSC, TNPSC, KPSC, WBPSC, RPSC, **OPSC & OSSSC Odisha**) | **Shipped (re-verify cycle PDFs)** | Shipped in `v2.5.0` on `/guides/compress-pdf-for-indian-forms`. Re-verify primary cycle notification PDFs before publishing requirement updates. |
 | `SEO-03` | Live `testing.intabpdf.pages.dev` Editor & indexing protection | **Completed & verified (v2.5.0)** | Live `/editor` returns `200` with both `X-Robots-Tag: noindex` and `<meta name="robots" content="noindex">`; testing `sitemap.xml` excludes `/editor` (22 URLs). |
 | `SEO-04` | Parent organization website (`intabtools.in`) & `intabtools.pages.dev` live check | **Verified live** | Both `https://intabtools.in/` and `https://intabtools.pages.dev/` return `HTTP 200`. `AboutPage` links to `https://intabtools.in/`; `intabtools.com` remains strictly excluded. |
-| `SEO-05` | Product domain migration (`intabpdf.pages.dev` → `pdf.intabtools.in`) & loop-free Cloudflare **Bulk Redirects** (`Include subdomains` UNCHECKED so `testing` never redirects) | **Defect: duplicate-host state / awaiting owner cutover** | `https://pdf.intabtools.in/` is already bound and serving `200` with legacy `intabpdf.pages.dev` canonicals, `robots.txt`, and `sitemap.xml`, while `intabpdf.pages.dev` also returns `200`. Complete atomic cutover (`VITE_SITE_ORIGIN=https://pdf.intabtools.in` + `seo-audit.test.ts` + Bulk Redirects) once owner approves. |
+| `SEO-05` | Product domain migration | **Cutover observed** | Production home and Editor canonicals, robots and sampled sitemap entries use `pdf.intabtools.in`. Legacy home redirects with 301. Testing home and Editor retain header and meta noindex but legacy canonicals. Verify remaining redirects and preview configuration. |
 | `SEO-06` | Google Search Console & Bing Webmaster Tools property verification, sitemap submission & canonical monitoring | **Awaiting owner action** | No sitemap submission or verification claimed without external account evidence. Keep `public/google26ce2f5d2d180e2e.html`. |
 | `SEO-07` | External distribution & legitimate backlinks (GitHub topics, AlternativeTo, `awesome-privacy`, IzzyOnDroid using `fastlane/`, Flathub post-2.5.0) | **Awaiting owner action** | Materials ready in `distribution-readiness.md`; no automated/paid submissions. |
 | `SEO-08` | Indexing, impressions, CTR, canonical selection & field Core Web Vitals (CrUX) monitoring | **Ongoing post-release maintenance** | Zero client-side tracking; aggregate GSC/Bing/optional Cloudflare counts only. |
@@ -106,12 +106,21 @@
 | `REL-04` | Release packaging (`release.yml`) & artifact verification | **Completed & verified (v2.5.0)** | `4/4` jobs passed (`51627499622`); `11/11` assets uploaded; all 9 digests match `SHA256SUMS.txt`; GPG signature verified (`2C62FA1D98AD0618CA6FF425A669D2436512FFB7`); all 3 Android APKs v2-signed with pinned cert (`c83dafca...64b7`) and no `INTERNET` permission. |
 | `REL-05` | Native Windows `v2.5.0` installer & portable ZIP runtime acceptance | **Awaiting acceptance** | Built & checksummed by CI; wizard, shortcuts, Open With, Default Apps button, and uninstall preservation still require execution on a Windows host. |
 | `REL-06` | Manual Android TalkBack walkthrough & `repeatedScanLaunchesWorkCleanlyAfterCancellation` harness stall | **Awaiting acceptance** | Camera closes cleanly in normal usage; Android 16 Viewer emulator timeout remains deferred per resource policy. |
-| `DEF-01` | **Android startup splash transition overlap & icon contrast** (`MainActivity.java`, `styles.xml`, `colors.xml`) | **Confirmed defect (High — candidate for 2.5.1 or early 2.6.0)** | Reproduced on physical POCO M2 Pro (API 35, `verify250b`). Default Android 15 `SplashScreen` radial reveal overlaps fading splash window + ghost icon across Home UI (~233 ms Light, ~500 ms System-Dark/App-Light) and `Opening PDF…`. White page icon disappears on `#FFFFFF` light splash and glares on `#000000` dark splash. External PDF cold launch also flashes unpopulated Viewer chrome (~100 ms, `f86–f88`). |
+| `DEF-01` | **Android startup splash transition overlap & icon contrast** (`MainActivity.java`, `styles.xml`, `colors.xml`) | **Fixes shipped in 2.5.1 (a9c24dc, 8c9fe9c)** | Original reproduction on physical POCO M2 Pro (API 35, `verify250b`). Default Android 15 `SplashScreen` radial reveal overlaps fading splash window + ghost icon across Home UI (~233 ms Light, ~500 ms System-Dark/App-Light) and `Opening PDF…`. White page icon disappears on `#FFFFFF` light splash and glares on `#000000` dark splash. External PDF cold launch also flashes unpopulated Viewer chrome (~100 ms, `f86–f88`). |
 | `ENG-01` | Lightweight installable web app (`manifest.webmanifest`, no SW/cache) | **Completed & verified (v2.5.0)** | Live CDP verified: `manifestErrors: []`, `installabilityErrors: []`, `swLen: 0`, `cacheLen: 0`, all 6 icons `200`. |
 | `FEAT-260-1` | **Keep Pages** mode inside existing Remove Pages tool (preserve Remove default, deduplicate, preserve order, prevent empty output) | **Approved for 2.6.0 (planned)** | Reuses `remove-pages.ts`, `SegmentedControl`, and existing `remove-pages` worker op. Not yet implemented. |
 | `FEAT-260-2` | **Crop PDF** standalone non-destructive page cropping tool (8-handle overlay, numeric margins, per-page/selected/all, rotation/box/permission handling, redaction disclaimer) | **Approved for 2.6.0 (planned)** | Reuses `pagePlacement.ts`, `editablePdf.ts`, PDF.js preview, and `ImageCropOverlay` interaction model. Auto-detection/freeform/redaction deferred. Not yet implemented. |
 | `UX-260-1` | Minor usability batch: footer link/guide grouping, Editor protected-region warning specificity, mobile touch-target audit | **Approved for 2.6.0 (planned)** | Preserves existing visual depth, approved layouts, and 1-click SSR crawlability. Not yet implemented. |
 | `SCAN-01` | Scanner algorithm development (`feature/scanner-improvements`, `3bc4cd6`) | **Deferred** | Unmerged branch preserved untouched; suspended until approved post-release. |
+| `FEAT-260-3` | Combine Pages and shared crop geometry | **Phase 1A in review** | Geometry tests cover inherited boxes, rotations, physical units and PDF.js comparison. Next prove native export for original, cropped, composed and blank sheets, then worker cancellation, fallback and memory budgets. |
+| `FEAT-260-4` | Structured composition | **Pending** | Edit existing or start empty. Support independent crops, repeated and non-adjacent regions from one page, per-sheet ordering, Grid and order-preserving Compact with explicit scaling and overflow. Include preview, counts, undo, reset and accessible controls. |
+| `FID-260` | Operation-specific preservation | **Pending proof** | Verify hidden text in search, selection and extraction. Visual crops are recoverable. Test forms, annotations, links, destinations, outlines, metadata, permissions, signatures and Editor ownership. Refuse unsafe operations. Assess printable annotation appearances separately without automatic flattening. |
+| `ED-260` | Editor | **Partly implemented** | Reversible image crop and direct permission-aware print have Chromium coverage. #50 and IME fixes shipped in 2.5.1 with Android 15 acceptance on the hotfix source. Blank insertion, page crops and #47 remain pending. Evaluate handoff separately. Reproduce dismissal and overlay reports before edits. |
+| `VIEW-260` | Viewer | **Partly verified** | Compact indicators and fullscreen controls have tests. Auto-hide menu fix shipped with Android 15 acceptance. Check mobile menus, terminology, system bars, focus and labels. Evaluate double-tap and Fit Page separately. |
+| `IMG-260` | Image to PDF and optional image-only compression | **Implemented with existing tests** | Single and multi-image layouts, 2/4/6 grids, ordering, preview, count overrides and overflow exist. Image-only conversion includes 50/100/200 KB targets, manual DPI/quality and loss disclosure. Further compression changes require separate approval. |
+| `REL-260` | Release automation | **Partial** | Packaging, checksums and token uploads exist. Require owner-signed tags, custom notes, supported attestations and approved publication after all builds. Verify versions, packaged variants, assets and deployment. |
+
+Keep manual free-form placement, secure redaction, Windows installer expansion, AppImage startup optimization, advanced fonts, full offline PWA support, broad audits and unrelated native acceptance outside this phase. Preserve the deferrals in Section 5.
 
 ## 5. Historical Deferred Release Blockers (Superseded at `v2.5.0` — `556e3ec`)
 
