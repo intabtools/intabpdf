@@ -1,0 +1,418 @@
+.cp-work .crop-nav {
+  flex-wrap: nowrap;
+}
+.cp-work .crop-nav select {
+  text-overflow: ellipsis;
+  flex: 1 1 200px;
+  max-width: 230px;
+  min-width: 0;
+  padding: 8px 4px;
+  border-radius: var(--radius-sm);
+  color: var(--text);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  font: inherit;
+}
+.cp-stage,
+.cp-empty {
+  height: clamp(320px, 51dvh, 640px);
+  background: var(--surface-2);
+  padding: 18px;
+  box-sizing: border-box;
+}
+.cp-stage {
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.cp-stage > div {
+  display: grid;
+  place-items: center;
+  container-type: size;
+}
+.cp-paper {
+  background: white;
+  box-shadow: 0 3px 15px #11182729;
+  position: relative;
+}
+.cp-paper canvas {
+  width: 100%;
+  height: 100%;
+  position: absolute;
+  inset: 0;
+}
+.cp-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  gap: 12px;
+  color: var(--text-muted);
+}
+.cp-empty strong {
+  color: var(--text);
+  font-size: 17px;
+}
+.cp-empty span {
+  max-width: 300px;
+}
+.cp-options .crop-group label {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  text-transform: none;
+  font-size: 13px;
+  gap: 5px;
+}
+.cp-options .crop-group select {
+  width: 100%;
+  font-size: 13px;
+  padding-inline: 6px;
+}
+.cp-options .crop-group,
+.cp-options .crop-group button:not(.crop-action, .cta) {
+  font-size: 13px;
+}
+.cp-options .crop-group button,
+.cp-work button {
+  touch-action: manipulation;
+}
+.cp-between {
+  justify-content: space-between;
+}
+.cp-confirm {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  border-top: 1px solid var(--border);
+  gap: 4px;
+  padding: 12px;
+  font-size: 13px;
+}
+.cp-link,
+.cp-sources button,
+.cp-selection button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  min-height: 36px;
+  color: var(--accent);
+  background: none;
+  border: 0;
+  cursor: pointer;
+  padding: 4px;
+  border-radius: var(--radius-sm);
+}
+.cp-link:enabled:hover,
+.cp-sources button:hover,
+.cp-selection button:hover {
+  background: var(--accent-soft);
+}
+.cp-sources,
+.cp-range {
+  display: grid;
+  gap: 8px;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+.cp-range {
+  grid-template-columns: minmax(0, 1fr) auto;
+}
+.cp-range button {
+  padding-inline: 10px;
+  white-space: nowrap;
+}
+.cp-sources > div {
+  position: relative;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  overflow: hidden;
+}
+.cp-sources .chosen {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+.cp-sources button {
+  width: 100%;
+  border-radius: 0;
+}
+.cp-sources button:first-child {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  color: var(--text);
+  padding: 12px 4px 6px;
+  gap: 8px;
+  font-weight: 500;
+}
+.cp-sources b {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  min-width: 24px;
+  line-height: 24px;
+  background: var(--accent);
+  color: var(--surface);
+  border-radius: 50%;
+}
+.cp-sources button + button {
+  border-top: 1px solid var(--border);
+}
+.cp-thumb {
+  display: grid;
+  place-items: center;
+  height: clamp(100px, 17dvh, 206px);
+  min-width: 0;
+  grid-template-columns: minmax(0, 1fr);
+}
+.cp-thumb canvas {
+  box-shadow: 0 1px 5px #11182730;
+  max-height: clamp(100px, 17dvh, 206px);
+  max-width: 95%;
+  object-fit: contain;
+}
+.cp-selection {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-wrap: wrap;
+  max-height: 110px;
+  overflow: auto;
+}
+.cp-selection button {
+  background: var(--surface-2);
+  padding-inline: 8px;
+  min-height: 30px;
+}
+.cp-contents {
+  max-height: 340px;
+  overflow: auto;
+}
+@media (pointer: coarse) {
+  .cp-link,
+  .cp-sources button,
+  .cp-selection button,
+  .cp-work .crop-nav select {
+    min-height: 44px;
+  }
+}
+
+@container (max-width:305px) {
+  .cp-contents .cp-between {
+    gap: 0;
+  }
+}
+.cp-work,
+.cp-options,
+.cp-crop {
+  scroll-margin-block-start: 90px;
+}
+.cp-options.card.opts {
+  gap: 8px;
+}
+.cp-title {
+  padding: 14px 16px 0;
+}
+.cp-title span {
+  color: var(--accent);
+  font-weight: 600;
+  font-size: 13px;
+}
+.cp-options .cp-heading {
+  font-size: 16px;
+}
+.cp-options .cp-link,
+.cp-work .cp-link,
+.cp-details summary,
+.cp-options .cp-toggle {
+  font-weight: 500;
+  font-size: 13px;
+}
+.cp-details summary,
+.cp-options .cp-toggle {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  width: 100%;
+  padding: 0;
+  background: transparent;
+  cursor: pointer;
+  color: var(--text);
+  border: 0;
+  list-style: none;
+}
+.cp-details summary::-webkit-details-marker {
+  display: none;
+}
+.cp-details summary svg:last-child {
+  margin-left: auto;
+}
+.cp-details[open] > summary svg:last-child,
+.cp-toggle[aria-expanded='true'] svg:last-child {
+  transform: rotate(180deg);
+}
+.cp-details[open] {
+  padding-bottom: 8px;
+}
+.cp-details summary:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+.cp-options .cp-toggle,
+.cp-options > .cp-details {
+  border-bottom: 1px solid var(--border);
+}
+.cp-contents .cp-details strong {
+  font-size: 13px;
+  font-weight: 500;
+}
+.cp-contents .cp-details span,
+.cp-toggle span {
+  color: var(--text-muted);
+}
+.cp-details summary:hover,
+.cp-options .cp-toggle:hover {
+  color: var(--accent);
+}
+.cp-work .cp-mobile,
+.cp-options .cp-mobile {
+  display: none;
+}
+.cp-sources button:first-child span:last-of-type {
+  overflow-wrap: anywhere;
+  font-size: 13px;
+}
+.cp-contents .crop-action {
+  min-width: 44px;
+}
+
+.cp-details {
+  padding: 0;
+  border-bottom: 0;
+}
+.cp-details summary::after,
+.cp-details[open] summary::after {
+  content: none;
+}
+.cp-work .crop-nav .crop-space {
+  flex: 1 1 0;
+}
+@media (max-width: 719px) {
+  .cp-stage,
+  .cp-empty {
+    height: clamp(260px, 41dvh, 440px);
+  }
+
+  .tp:has(.cp-choosing) > .cp-choosing {
+    grid-row: 2;
+  }
+  .tp:has(.cp-choosing) > .cp-work {
+    grid-row: 3;
+  }
+  .tp:has(.cp-work) {
+    grid-template-rows: auto auto auto;
+  }
+  .cp-work .cp-mobile,
+  .cp-options .cp-mobile {
+    display: flex;
+    min-height: 44px;
+  }
+
+  .cp-title {
+    padding-inline: 10px;
+  }
+  .cp-work,
+  .cp-options,
+  .cp-crop {
+    scroll-margin-block-start: 74px;
+  }
+  .cp-options.card:not(:has(.notice-banner, .sw)) .cp-create {
+    order: -1;
+  }
+}
+
+.cp-result.card.opts {
+  padding: 0;
+  overflow: hidden;
+}
+.cp-result-actions,
+.cp-choosing {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+}
+.cp-result-actions {
+  padding: 4px 14px 10px;
+}
+.cp-result .cp-stage,
+.cp-result .cp-empty {
+  height: clamp(220px, 31dvh, 400px);
+  padding: 12px;
+}
+.cp-result .cp-title {
+  padding: 12px 12px 0;
+}
+.cp-result .cp-title span {
+  font-size: 12px;
+}
+.cp-result .crop-view {
+  padding-block: 0;
+}
+.cp-result .cp-create {
+  margin-top: 0;
+}
+.cp-arrange .segmented-control.segmented-cards .segmented-control-item {
+  padding: 6px 2px;
+  min-height: 62px;
+  border-radius: var(--radius-sm);
+  white-space: normal;
+}
+.cp-arrange .segmented-control.segmented-cards {
+  gap: 5px;
+}
+.cp-arrange .segmented-control-label {
+  font-size: 12px;
+}
+.cp-options .sw {
+  padding: 6px 0;
+  font-size: 13px;
+}
+.cp-count {
+  font-size: 13px;
+  color: var(--accent);
+  margin-left: 6px;
+  font-weight: 600;
+}
+.cp-choosing .cp-sources {
+  gap: 12px;
+}
+.cp-choosing .cp-sources:has(> div:nth-child(4):last-child) {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+@container (max-width:520px) {
+  .cp-choosing .cp-sources {
+    gap: 6px;
+  }
+  .cp-choosing .cp-thumb,
+  .cp-choosing .cp-thumb canvas {
+    height: 92px;
+    max-height: 92px;
+  }
+  .cp-sources button:first-child span:last-of-type {
+    font-size: 12px;
+  }
+  .cp-sources b {
+    right: 3px;
+    top: 4px;
+    min-width: 20px;
+    line-height: 20px;
+  }
+}
+@container (max-width:310px) {
+  .cp-choosing .cp-sources:has(> div:nth-child(4):last-child) {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .cp-arrange .segmented-control.segmented-cards {
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+  }
+}

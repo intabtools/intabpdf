@@ -53,6 +53,10 @@ const TOOL_LOADING_MAP: Record<string, ToolLoadingEntry> = {
     plural: 'Rotating {count} PDF files…',
     description: 'Updating page orientation privately on your device.',
   },
+  'combine-pages': {
+    singular: 'Combining pages…',
+    description: 'Building your sheets locally and preserving the original PDF.',
+  },
   crop: {
     singular: 'Cropping PDF…',
     description: 'Applying page margins locally and preserving the original file.',

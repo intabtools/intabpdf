@@ -216,22 +216,35 @@ export default function AppShell({ children, onSwitchToWeb, showAppLayout = true
   // The loading overlay can close before ViewerPage registers its workspace.
   const isDedicatedWorkspace = activeWorkspace !== 'none' || (isViewerPage && Boolean(viewer?.pdfDoc));
   const showShellChrome = showAppLayout && !isFullScreenOverlay && !isDedicatedWorkspace;
+  // Combine Pages uses the normal tool scroller for batch selection and page settings.
+  const fixedWorkspace = isDedicatedWorkspace && activeWorkspace !== 'combine-pages';
 
   useLayoutEffect(() => {
     const bridge = window.NativeIntent;
     if (!isAndroid || !bridge?.setSystemBarTheme) return;
 
     const syncBars = () => {
-      const header = document.querySelector('.app > .hdr');
+      // The reader stays mounted behind Editor. Only sample a visible surface.
+      const header = Array.from(
+        document.querySelectorAll<HTMLElement>('.app > .hdr, .vtb, .ed-topbar, .cp-desk'),
+      ).find(el => el.offsetHeight > 0);
       const nav = document.querySelector<HTMLElement>('.app > .vt');
       const top = surfaceRgb(header ?? document.body);
       const bottom = surfaceRgb(nav?.offsetHeight ? nav : document.body);
       bridge.setSystemBarTheme?.(isDark, top, bottom);
     };
     syncBars();
+    // Batch selection replaces the desk without leaving the Combine workspace.
+    // Observe only the tool's direct children, never page rendering or scrolling.
+    const tool = activeWorkspace === 'combine-pages' && mainScrollRef.current?.querySelector('.tp');
+    const observer = tool ? new MutationObserver(syncBars) : null;
+    if (tool) observer?.observe(tool, { childList: true });
     window.addEventListener('resize', syncBars);
-    return () => window.removeEventListener('resize', syncBars);
-  }, [isAndroid, isDark, showShellChrome]);
+    return () => {
+      observer?.disconnect();
+      window.removeEventListener('resize', syncBars);
+    };
+  }, [isAndroid, isDark, showShellChrome, activeWorkspace, isFullScreenOverlay, showAppLayout]);
 
   // Derive page title for breadcrumb
   let subTitle: string | undefined;
@@ -254,7 +267,7 @@ export default function AppShell({ children, onSwitchToWeb, showAppLayout = true
     <div
       className={`app ${isSubPage ? 'sub' : ''} ${isDrawerOpen ? 'dr' : ''} ${
         isSidebarCollapsed ? 'sc' : ''
-      } ${!showAppLayout || isFullScreenOverlay || isDedicatedWorkspace ? 'full-bleed' : ''} ${
+      } ${!showAppLayout || isFullScreenOverlay || fixedWorkspace ? 'full-bleed' : ''} ${
         isViewerPage ? 'is-viewer' : ''
       } ${isDedicatedWorkspace ? 'is-workspace' : ''} ${
         isViewerLoading ? 'is-loading-pdf' : ''
@@ -293,13 +306,13 @@ export default function AppShell({ children, onSwitchToWeb, showAppLayout = true
         )}
         <main
           ref={mainScrollRef}
-          className={`main ${isViewerPage || isDedicatedWorkspace ? 'flush' : ''}`}
+          className={`main ${isViewerPage || fixedWorkspace ? 'flush' : ''}`}
           id="main-content"
           style={isFullScreenOverlay ? { display: 'none' } : undefined}
           inert={isProcessingActive || undefined}
           aria-hidden={isFullScreenOverlay ? true : undefined}
         >
-          <div className={`${animateMainWrap ? 'an' : ''} ${isViewerPage || isDedicatedWorkspace ? 'flush-wrap' : ''}`.trim()}>{children}</div>
+          <div className={`${animateMainWrap ? 'an' : ''} ${isViewerPage || fixedWorkspace ? 'flush-wrap' : ''}`.trim()}>{children}</div>
         </main>
       </div>
 

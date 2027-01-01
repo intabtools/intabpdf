@@ -71,6 +71,17 @@ export const toolGuides: Record<string, ToolGuide> = {
       ['Can I rotate the same pages in several PDFs?', 'Yes. The page selection is checked for each file. If the files have different lengths, check that every selected page exists.'],
     ],
   },
+  'combine-pages': {
+    steps: [
+      'Open one PDF. Choose Crop, adjust the edges and apply the crop.',
+      'Choose Crop & add another page. Keep the full original or remove it from the output after checking the crop.',
+      'Arrange the regions if needed. Choose Preview to check the result, then Save PDF.',
+    ],
+    questions: [
+      ['How is this different from Merge?', 'Merge joins files. Combine Pages places content from one PDF on printable sheets.'],
+      ['Can I reuse part of a page?', 'Yes. Find saved crops under each source page, or duplicate a region on a sheet. Hidden content may remain recoverable. Cropping is not secure redaction.'],
+    ],
+  },
   crop: {
     steps: [
       'Choose a PDF and the pages to edit. Use page numbers or ranges such as 2, 4-6.',

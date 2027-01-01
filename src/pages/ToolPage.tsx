@@ -224,6 +224,8 @@ export default function ToolPage(): ReactNode {
       updateMessage?: (message: string) => void,
       updateProgress?: (progress: LoadingProgress | null) => void,
     ) => Promise<Uint8Array>,
+    onFailure?: (error: unknown) => void,
+    destination?: 'save' | ((bytes: Uint8Array) => void),
   ) => {
     if (readFailure || activeOperation.current || activeImportReqRef.current !== null || departing.current) return;
     const initiatingControl = document.activeElement;
@@ -239,8 +241,18 @@ export default function ToolPage(): ReactNode {
     try {
       const result = await runWithProcessing(descriptor, runner, controller);
       if (departing.current) return;
+      if (controller.signal.aborted) {
+        setStatus('idle');
+        return;
+      }
+      if (typeof destination === 'function') {
+        destination(result);
+        setStatus('idle');
+        return;
+      }
       setOutputBytes(result);
       setStatus('done');
+      if (destination === 'save') void handleDownload(result);
     } catch (err) {
       if (departing.current) return;
       // Batch diagnostics include local filenames. Keep them out of logs.
@@ -251,7 +263,9 @@ export default function ToolPage(): ReactNode {
       if (initiatingControl instanceof HTMLElement) {
         returnFocusTarget.current = initiatingControl;
       }
-      if (!isCancelled) {
+      if (!isCancelled && onFailure) {
+        onFailure(err);
+      } else if (!isCancelled) {
         const reason = err instanceof Error ? err.message : 'Processing failed';
         const position = tool.id === 'merge' && /^File (\d+) — /.exec(reason);
         const file = position ? stagedFiles[Number(position[1]) - 1] : undefined;
@@ -263,8 +277,8 @@ export default function ToolPage(): ReactNode {
     }
   };
 
-  const handleDownload = async () => {
-    if (!outputBytes || isSavingRef.current) return;
+  const handleDownload = async (data = outputBytes) => {
+    if (!data || isSavingRef.current) return;
     isSavingRef.current = true;
     try {
       const mimeType = isZipOutput
@@ -278,13 +292,13 @@ export default function ToolPage(): ReactNode {
         : 'application/pdf';
 
       const res = await platform.saveFile?.(
-        outputBytes,
+        data,
         finalFileName,
         mimeType
       );
       if (res && res.saved === false) {
         if (res.outcome === 'failed_recovery_available' && res.recovery) {
-          saveRecovery?.attachRetrySave?.(() => handleDownload());
+          saveRecovery?.attachRetrySave?.(() => handleDownload(data));
         } else if (res.outcome === 'failed_original_intact') {
           showToast(res.message || 'Replacement did not finish; original file remains intact.', 4000, 'warning');
         }
@@ -490,8 +504,9 @@ export default function ToolPage(): ReactNode {
         </Suspense>
       )}
 
+      {/* Combine keeps its preview in place under the shared processing overlay. */}
       <ToolStatusCards
-        status={status}
+        status={tool.id === 'combine-pages' && status === 'busy' ? 'idle' : status}
         errorMessage={errorMessage}
         onClearError={() => setErrorMessage(null)}
       />

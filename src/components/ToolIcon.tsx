@@ -52,6 +52,11 @@ const toolMarks: Record<string, ReactNode> = {
     <path d="M5 3h10l4 4v14H5z" fill="currentColor" fillOpacity=".2" stroke="none" />
     <path d="M5 3h10l4 4v14H5zM15 3v4h4M9 14h6" />
   </>,
+  'combine-pages': <>
+    <rect x="4" y="2.5" width="16" height="19" rx="2" />
+    <path d="M4 12h16M8 7.3h8m-8 9.4h8" />
+    <path d="M5 4h14v7H5z" fill="currentColor" fillOpacity=".2" stroke="none" />
+  </>,
   crop: <>
     <path d="M6 6h12v12H6z" fill="currentColor" fillOpacity=".2" stroke="none" />
     <path d="M6 2v14a2 2 0 0 0 2 2h14M2 6h2m5 0h7a2 2 0 0 1 2 2v7m0 5v2" />
@@ -83,6 +88,7 @@ const toolTones: Record<string, string> = {
   grid: 'organize',
   rotate: 'organize',
   crop: 'organize',
+  'combine-pages': 'organize',
   x: 'organize',
   shrink: 'compress',
   lock: 'secure',

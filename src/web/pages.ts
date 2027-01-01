@@ -87,6 +87,12 @@ export const toolCopy: Record<string, PageCopy> = {
     description:
       'Rotate selected pages or entire PDFs clockwise or counterclockwise. Fix sideways or upside-down scans in multiple files locally with zero uploads.',
   },
+  'combine-pages': {
+    title: 'Combine PDF pages onto fewer printable sheets locally',
+    heading: 'Combine Pages',
+    hint: 'Arrange pages or cropped regions from one PDF on printable sheets.',
+    description: 'Combine full PDF pages and cropped notes on fewer sheets. Preview Compact or Grid layouts and save locally without uploading.',
+  },
   crop: {
     title: 'Crop PDF pages locally and trim margins without uploading',
     heading: 'Crop PDF',

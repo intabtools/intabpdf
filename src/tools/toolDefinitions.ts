@@ -169,6 +169,23 @@ export const TOOLS: ToolDefinition[] = [
     options: [],
   },
 
+  {
+    id: 'combine-pages',
+    name: 'Combine Pages',
+    description: 'Fit pages or cutouts onto fewer sheets',
+    category: 'Organize',
+    icon: 'combine-pages',
+    fileType: 'pdf',
+    actionVerb: 'Combine',
+    noun: 'file',
+    outputName: 'combined.pdf',
+    multipleFiles: false,
+    keywords: ['combine pages', 'sheet', 'print', 'grid', 'compact', 'n-up', 'regions', 'notes'],
+    availability: 'available',
+    component: () => import('./modules/CombinePagesTool'),
+    options: [],
+  },
+
   // Shrink and secure
   {
     id: 'compress',

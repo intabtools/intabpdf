@@ -1,7 +1,7 @@
 import { createContext } from 'react';
 
 export type ShellMode = 'web' | 'app';
-export type ActiveWorkspaceMode = 'none' | 'viewer' | 'editor';
+export type ActiveWorkspaceMode = 'none' | 'viewer' | 'editor' | 'combine-pages';
 
 export interface ShellContextType {
   shell: ShellMode;

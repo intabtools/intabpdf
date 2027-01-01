@@ -46,6 +46,8 @@ export interface ToolComponentProps {
       updateMessage?: (message: string) => void,
       updateProgress?: (progress: LoadingProgress | null) => void,
     ) => Promise<Uint8Array>,
+    onFailure?: (error: unknown) => void,
+    result?: 'save' | ((bytes: Uint8Array) => void),
   ) => Promise<void>;
   onDraftChange?: (hasDraft: boolean) => void;
   isProcessing: boolean;

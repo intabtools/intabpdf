@@ -1,14 +1,11 @@
-import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useMemo, useState } from 'react';
 import { ChevronLeft, ChevronRight, Crop, Redo2, Undo2, RotateCcw, Info } from 'lucide-react';
 import NoticeBanner from '../../components/NoticeBanner';
 import OutputFilenameInput from '../../components/OutputFilenameInput';
 import SegmentedControl from '../../components/SegmentedControl';
-import { loadEditablePdf } from '../../core/editablePdf';
-import { pageGeometry, type PageGeometry } from '../../core/pageGeometry';
 import { pdfProcessingService } from '../../core/worker/service';
-import { loadPdf, destroyPdf, type PdfDocument } from '../../viewer/renderPage';
 import type { ToolComponentProps } from '../types';
-import { useEditablePdfs } from './useEditablePdfs';
+import { CompositionSource, type WorkspaceProps } from './CompositionSource';
 import { parseImagePageSelection } from './pdfToImages/pageSelection';
 import { Action, CropPreview } from './crop/CropPreview';
 import {
@@ -28,89 +25,10 @@ import {
 } from './crop/model';
 import './crop/crop.css';
 
-type DocumentState = { pdf: PdfDocument; pages: PageGeometry[] };
 type Scope = 'current' | 'selected' | 'all';
 
 export default function CropTool(props: ToolComponentProps) {
-  const { ready, controls, files } = useEditablePdfs(props.stagedFiles);
-  const file = files[0];
-  return ready ? (
-    <OpenCrop key={file.id} fileId={file.id} bytes={file.bytes} controls={controls} {...props} />
-  ) : (
-    <div className="card opts">{controls}</div>
-  );
-}
-
-function OpenCrop({
-  fileId,
-  bytes,
-  controls,
-  ...props
-}: ToolComponentProps & { fileId: string; bytes: Uint8Array; controls: ReactNode }) {
-  const [source, setSource] = useState<DocumentState>();
-  const [error, setError] = useState('');
-  const [attempt, setAttempt] = useState(0);
-  useEffect(() => {
-    let active = true;
-    let pdf: PdfDocument | undefined;
-    let stop: (() => void) | undefined;
-    async function open() {
-      const pages = (await loadEditablePdf(bytes)).getPages().map(pageGeometry);
-      if (!active) return;
-      pdf = await loadPdf(bytes, {
-        stopAtErrors: true,
-        onLoadingTask: (task) => {
-          stop = () => void task.destroy().catch(() => undefined);
-        },
-      });
-      if (!active) {
-        await destroyPdf(pdf);
-        return;
-      }
-      if (pdf.numPages !== pages.length) {
-        await destroyPdf(pdf);
-        pdf = undefined;
-        stop = undefined;
-        throw new Error('The page counts disagree. Choose a repaired PDF.');
-      }
-      setSource({ pages, pdf });
-    }
-    void open().catch((err: unknown) => {
-      if (active)
-        setError(err instanceof Error ? err.message : 'Cannot open this PDF. Try a different copy.');
-    });
-    return () => {
-      active = false;
-      if (pdf) void destroyPdf(pdf).catch(() => undefined);
-      else stop?.();
-    };
-  }, [bytes, attempt]);
-  if (error)
-    return (
-      <div className="card opts">
-        <NoticeBanner variant="danger" role="alert">
-          {error}
-        </NoticeBanner>
-        <button
-          type="button"
-          className="btn btn-secondary"
-          onClick={() => {
-            setSource(undefined);
-            setError('');
-            setAttempt((n) => n + 1);
-          }}
-        >
-          Retry preview
-        </button>
-      </div>
-    );
-  if (!source)
-    return (
-      <div className="card opts" role="status">
-        Preparing page preview…
-      </div>
-    );
-  return <Workspace {...props} {...source} controls={controls} fileId={fileId} bytes={bytes} />;
+  return <CompositionSource {...props} workspace={Workspace} />;
 }
 
 function PageNumber({ page, count, go }: { page: number; count: number; go: (page: number) => void }) {
@@ -161,7 +79,7 @@ function Workspace({
   outputBaseName,
   onOutputBaseNameChange,
   defaultBaseName,
-}: ToolComponentProps & DocumentState & { bytes: Uint8Array; fileId: string; controls: ReactNode }) {
+}: WorkspaceProps) {
   // The result card unmounts this workspace. Restore only geometry on
   // Change settings, never a password, plaintext buffer or preview document.
   const previous = extraState?.crop as CropSession | undefined;
