@@ -20,8 +20,8 @@ describe('tools/registry', () => {
     ]);
   });
 
-  it('contains all 14 registered tools', () => {
-    expect(TOOLS.length).toBe(14);
+  it('contains all 15 registered tools', () => {
+    expect(TOOLS.length).toBe(15);
   });
 
   it('has unique IDs for every tool', () => {
@@ -45,7 +45,7 @@ describe('tools/registry', () => {
   });
 
   it('correctly designates single-file vs multi-file tools', () => {
-    const singleFileIds = ['crop', 'protect', 'unlock', 'sign', 'reorder', 'remove-pages', 'split', 'text-to-pdf'];
+    const singleFileIds = ['combine-pages', 'crop', 'protect', 'unlock', 'sign', 'reorder', 'remove-pages', 'split', 'text-to-pdf'];
     const multiFileIds = ['images-to-pdf', 'merge', 'rotate', 'compress', 'pdf-to-images', 'extract-text'];
 
     singleFileIds.forEach((id) => {
@@ -95,6 +95,7 @@ describe('tools/registry', () => {
       'rotate',
       'remove-pages',
       'crop',
+      'combine-pages',
     ]);
 
     const shrinkTools = getToolsByCategory('Shrink and secure');
@@ -107,6 +108,7 @@ describe('tools/registry', () => {
   it('distinguishes available vs coming soon tools', () => {
     const available = getAvailableTools();
     expect(available.map((t) => t.id).sort()).toEqual([
+      'combine-pages',
       'compress',
       'crop',
       'extract-text',

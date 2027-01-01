@@ -309,7 +309,7 @@ describe('Phase 1: Multi-File Batch Integrity & Disconnected Options', () => {
 
 
     it('enforces single-file handling on Protect, Unlock, Sign, Reorder, Remove Pages, and Split', () => {
-      const singleFileToolIds = ['protect', 'unlock', 'sign', 'reorder', 'remove-pages', 'crop', 'split'];
+      const singleFileToolIds = ['protect', 'unlock', 'sign', 'reorder', 'remove-pages', 'crop', 'combine-pages', 'split'];
       singleFileToolIds.forEach((id) => {
         const tool = getToolById(id)!;
         expect(tool).toBeDefined();
