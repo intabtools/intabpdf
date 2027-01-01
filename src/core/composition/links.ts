@@ -139,15 +139,25 @@ function validateLink(link: PDFDict, source: PDFPage) {
   }
 }
 
-// Map only links, never rewrite shared destination arrays, bookmarks or actions.
-// Other references to replaced pages still fail the final graph check.
+// Replace only the owner's destination. Another link, bookmark or document
+// action may still need the old array or action dictionary.
+function setDestination(owner: PDFDict, action: PDFDict | undefined, mapped: PDFArray) {
+  if (action) {
+    const replacement = action.clone();
+    replacement.set(key('D'), mapped);
+    owner.set(key('A'), replacement);
+  } else owner.set(key('Dest'), mapped);
+}
+
 export async function placeLinks(
   pages: PDFPage[],
   plan: ResolvedPlan,
   output: PDFPage[],
   checkpoint?: () => Promise<void>,
 ) {
-  if (!pages.some((p) => p.node.Annots()?.size())) return;
+  const outlines = pages[0].doc.catalog.lookup(key('Outlines'));
+  const first = outlines instanceof PDFDict && outlines.lookup(key('First'));
+  if (!first && !pages.some((p) => p.node.Annots()?.size())) return;
   const targets = new Map<PDFPage, Target[]>();
   const byRef = new Map(pages.map((p) => [p.ref, p]));
   for (const [index, sheet] of plan.sheets.entries()) {
@@ -160,6 +170,34 @@ export async function placeLinks(
     }
   }
   const retained = new Set([...plan.retained].map((i) => pages[i]));
+  // Follow only the outline tree. Named destinations and unsupported actions
+  // stay untouched and must still pass the final reference check.
+  const pending = first instanceof PDFDict ? [first] : [];
+  const visited = new Set<PDFDict>();
+  while (pending.length) {
+    if (checkpoint) await checkpoint();
+    const bookmark = pending.pop()!;
+    if (visited.has(bookmark)) continue;
+    visited.add(bookmark);
+    for (const k of ['First', 'Next']) {
+      const child = bookmark.lookup(key(k));
+      if (child instanceof PDFDict) pending.push(child);
+    }
+    const action = bookmark.lookup(key('A'));
+    if (
+      action &&
+      (!(action instanceof PDFDict) ||
+        action.lookup(key('S')) !== key('GoTo') ||
+        action.has(key('Next')) ||
+        bookmark.has(key('Dest')))
+    )
+      continue;
+    const dest = action ? action.lookup(key('D')) : bookmark.lookup(key('Dest'));
+    if (!(dest instanceof PDFArray)) continue;
+    const target = byRef.get(dest.get(0) as PDFRef);
+    if (target && !retained.has(target))
+      setDestination(bookmark, action, destination(dest, target, targets.get(target) ?? []));
+  }
   let steps = 0;
   for (const source of pages) {
     const placements = targets.get(source) ?? [];
@@ -175,7 +213,12 @@ export async function placeLinks(
       if (!placements.length && !remap && keep) continue;
       const rect = link.lookup(key('Rect'), PDFArray);
       valid(rect.size() === 4, 'Invalid link rectangle.');
-      const [x, y, u, v] = [0, 1, 2, 3].map((i) => coordinate(rect, i));
+      // Either pair of opposite corners can define a PDF rectangle.
+      const [x1, y1, x2, y2] = [0, 1, 2, 3].map((i) => coordinate(rect, i));
+      const x = Math.min(x1, x2),
+        y = Math.min(y1, y2);
+      const u = Math.max(x1, x2),
+        v = Math.max(y1, y2);
       valid(x < u && y < v, 'Invalid link rectangle.');
       const copies: Target[] = [];
       for (const placement of placements) {
@@ -196,14 +239,7 @@ export async function placeLinks(
       validateLink(link, source);
       if (action?.lookup(key('S')) !== key('URI')) {
         valid(dest instanceof PDFArray && target, 'Use an explicit internal page destination.');
-        if (remap) {
-          const mapped = destination(dest, target, targets.get(target) ?? []);
-          if (action) {
-            const replacement = action.clone();
-            replacement.set(key('D'), mapped);
-            link.set(key('A'), replacement);
-          } else link.set(key('Dest'), mapped);
-        }
+        if (remap) setDestination(link, action, destination(dest, target, targets.get(target) ?? []));
       }
       for (const { item, page } of copies) {
         if (checkpoint && ++steps % 256 === 0) await checkpoint();

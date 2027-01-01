@@ -18,7 +18,7 @@ export type Sheet = { id: string } & (
   | ({ kind: 'blank' } & Paper)
   | ({ kind: 'composed'; placements: Placement[] } & Paper)
 );
-export type CompositionPlan = { sourceId: string; regions: Region[]; sheets: Sheet[] };
+export type CompositionPlan = { disjoint?: boolean; sourceId: string; regions: Region[]; sheets: Sheet[] };
 
 function valid(condition: unknown, reason: string): asserts condition {
   if (!condition) throw new Error('Invalid composition: ' + reason);
@@ -118,6 +118,16 @@ export function resolvePlan(pages: PDFPage[], plan: CompositionPlan): ResolvedPl
         angle: (g.rotation + p.rotation) % 360,
       };
     });
+    if (plan.disjoint) {
+      // Combine permits shared edges. Compare transformed bounds in paper points.
+      const sorted = [...items].sort((a, b) => a.y - b.y);
+      for (const [i, a] of sorted.entries()) {
+        for (let j = i + 1; j < sorted.length && sorted[j].y < a.y + a.h - 1e-8; j++) {
+          const b = sorted[j];
+          valid(b.x + b.w <= a.x + 1e-8 || b.x >= a.x + a.w - 1e-8, 'placements overlap.');
+        }
+      }
+    }
     return { width, height, items };
   });
   const structural = sheets.length !== pages.length || sheets.some((s, i) => s.page !== i);

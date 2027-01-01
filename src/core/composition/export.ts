@@ -5,6 +5,7 @@ import {
   PDFName,
   PDFPage,
   PDFPageLeaf,
+  PDFStream,
   popGraphicsState,
   pushGraphicsState,
   type PDFDocument,
@@ -16,12 +17,22 @@ import { contentReader } from './content';
 import { checkFidelity, checkReferences } from './fidelity';
 import { resolvePlan, type CompositionPlan, type Region, type ResolvedPlan } from './plan';
 
-export type CompositionRequest = { buffer: Uint8Array; sourceId: string; plan: CompositionPlan };
+export type CompositionRequest = {
+  buffer: Uint8Array;
+  sourceId: string;
+  plan: CompositionPlan;
+  excludeFilesOnOmittedPages?: number[];
+};
 
 export function exportComposition(request: CompositionRequest, signal?: AbortSignal): Promise<Uint8Array> {
   if (!request.buffer?.byteLength) throw new Error('Choose a non-empty PDF to compose.');
   if (!request.plan?.sheets || !request.plan.regions) throw new Error('Provide a composition plan.');
-  return composePdf({ id: request.sourceId, bytes: request.buffer }, request.plan, signal);
+  return composePdf(
+    { id: request.sourceId, bytes: request.buffer },
+    request.plan,
+    signal,
+    request.excludeFilesOnOmittedPages,
+  );
 }
 
 // Match compression's cooperative fallback. A dedicated worker needs no yields.
@@ -52,7 +63,11 @@ async function embed(
   // while sharing the original fonts, graphics states and image streams.
   const leaf = page.node.clone();
   try {
-    leaf.set(PDFName.Contents, await regionContents(page, region.box));
+    // A blank page can still need an empty form to carry its associated files.
+    leaf.set(
+      PDFName.Contents,
+      page.node.Contents() ? await regionContents(page, region.box) : doc.context.stream(''),
+    );
   } catch (error) {
     if (error instanceof Error && (error.name === 'AbortError' || error.name === 'TimeoutError')) throw error;
     throw new Error(
@@ -64,6 +79,11 @@ async function embed(
   if (resources) leaf.set(PDFName.Resources, resources.clone());
   const form = await doc.embedPage(PDFPage.of(leaf, page.ref, doc), region.box);
   await form.embed();
+  // Associate each file with its own source artwork, not the entire combined
+  // page. Identically named attachments from different scans stay distinct.
+  const af = PDFName.of('AF');
+  const files = page.node.get(af);
+  if (files) doc.context.lookup(form.ref, PDFStream).dict.set(af, files);
   return form.ref;
 }
 
@@ -91,7 +111,7 @@ async function buildSheets(
       const source = doc.getPage(region.page);
       const tabs = source.node.lookup(PDFName.of('Tabs'));
       if (tabs) page.node.set(PDFName.of('Tabs'), tabs);
-      if (!source.node.Contents()) continue; // valid blank source
+      if (!source.node.Contents() && !source.node.has(PDFName.of('AF'))) continue;
       let ref = forms.get(region.id);
       if (!ref) {
         ref = await embed(doc, source, region, regionContents);
@@ -111,6 +131,7 @@ export async function composePdf(
   source: { id: string; bytes: Uint8Array },
   plan: CompositionPlan,
   signal?: AbortSignal,
+  excludeFilesOnOmittedPages?: number[],
 ): Promise<Uint8Array> {
   signal?.throwIfAborted();
   const checkpoint = signal && fallbackCheckpoint(signal);
@@ -121,9 +142,9 @@ export async function composePdf(
   const resolved = resolvePlan(pages, plan);
   if (checkpoint) await checkpoint();
   if (!resolved.structural && !resolved.crops.size) return source.bytes.slice();
-  checkFidelity(doc, pages, resolved);
+  checkFidelity(doc, pages, resolved, new Set(excludeFilesOnOmittedPages));
   const crops = new Map([...resolved.crops].map(([index, box]) => [pages[index].ref, box]));
-  checkReferences(doc, new Set(), crops);
+  const associations = checkReferences(doc, new Set(), crops);
   if (checkpoint) await checkpoint();
   const removed = new Set<PDFRef>();
   if (resolved.structural) {
@@ -158,7 +179,12 @@ export async function composePdf(
       page.node.set(key, doc.context.obj([left, bottom, right, top]));
     }
   }
-  if (removed.size) checkReferences(doc, removed);
+  if (removed.size) {
+    const remaining = checkReferences(doc, removed);
+    for (const owner of associations) {
+      if (!remaining.has(owner)) throw new Error('Cannot discard artwork with associated files.');
+    }
+  }
   if (checkpoint) await checkpoint();
   const output = await doc.save({ updateFieldAppearances: false });
   if (checkpoint) await checkpoint();
