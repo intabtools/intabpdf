@@ -7,19 +7,20 @@ const __dirname = path.dirname(__filename);
 const samplePdf = path.resolve(__dirname, 'fixtures/sample.pdf');
 
 test.describe('Phase 1 & 2: CommandPalette search and Tool UI layout consistency', () => {
-  test('CommandPalette finds all 14 tools, multi-word queries, aliases, and respects web/electron viewer availability', async ({ page }) => {
+  test('CommandPalette finds all 15 tools, multi-word queries, aliases, and respects web/electron viewer availability', async ({ page }) => {
     await page.goto('/?platform=electron');
     await page.locator('.hs, .hsi').first().click();
     const searchInput = page.getByRole('textbox', { name: 'Search tools' });
     await expect(searchInput).toBeVisible();
 
     const emptyOptions = page.locator('#pl button.pi');
-    expect(await emptyOptions.count()).toBe(18);
+    expect(await emptyOptions.count()).toBe(19);
     await expect(page.locator('#pl')).toContainText('PDF Viewer');
     await expect(page.locator('#pl')).toContainText('PDF Editor');
     await expect(page.locator('#pl')).toContainText('Extract text');
 
     for (const [query, expected] of [
+      ['Combine Pages', 'Combine Pages'],
       ['Crop PDF', 'Crop PDF'],
       ['Protect PDF', 'Protect'],
       ['Unlock PDF', 'Unlock'],
@@ -61,7 +62,7 @@ test.describe('Phase 1 & 2: CommandPalette search and Tool UI layout consistency
     await expect(page.getByRole('textbox', { name: 'Search tools' })).toBeVisible();
     await expect(page.locator('#pl')).toContainText('PDF Viewer');
     await expect(page.locator('#pl')).toContainText('PDF Editor');
-    expect(await page.locator('#pl button.pi').count()).toBe(18);
+    expect(await page.locator('#pl button.pi').count()).toBe(19);
   });
 
   test('Two-column tools maintain consistent padding, column placement, dividers, and >=44px mobile CTAs', async ({ page }) => {
