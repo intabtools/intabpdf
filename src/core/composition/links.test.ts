@@ -141,3 +141,44 @@ it('refuses partial links, omitted annotations and additional actions', async ()
   link.lookup(n('A'), PDFDict).set(n('Next'), doc.context.obj({ S: 'Named', N: 'NextPage' }));
   await expect(run(doc, [sheet('s')])).rejects.toThrow(/action chain/);
 });
+
+it('maps a reversed link rectangle but still rejects a crop through it', async () => {
+  const doc = await PDFDocument.create();
+  doc.addPage([300, 600]);
+  const link = fixtureLink(doc, { A: { S: 'URI', URI: PDFString.of(url) } }, [100, 510, 20, 480]);
+  expect((await inspect(await run(doc, [sheet('out')])))[0]).toMatchObject({ url, rect: [70, 250, 85, 290] });
+  link.set(n('Rect'), doc.context.obj([100, 510, 20, 390]));
+  await expect(run(doc, [sheet('out')])).rejects.toThrow(/crosses/);
+});
+
+it('maps explicit bookmark points and whole pages, refusing ambiguous or shared unresolved targets', async () => {
+  const doc = await PDFDocument.create();
+  const target = doc.addPage([300, 600]);
+  target.setCropBox(0, 400, 300, 200);
+  target.drawText('Chapter', { x: 40, y: 490 });
+  const c = doc.context;
+  const outlines = c.obj({ Type: 'Outlines', Count: 2 });
+  const root = c.register(outlines);
+  doc.catalog.set(n('Outlines'), root);
+  const first = c.obj({ Title: PDFString.of('Page'), Parent: root, Dest: [target.ref, 'Fit'], Count: 1 });
+  const ref = c.register(first);
+  outlines.set(n('First'), ref);
+  outlines.set(n('Last'), ref);
+  const action = c.register(c.obj({ S: 'GoTo', D: [target.ref, 'XYZ', 60, 500, null] }));
+  const child = c.register(c.obj({ Title: PDFString.of('Point'), Parent: ref, A: action }));
+  first.set(n('First'), child);
+  first.set(n('Last'), child);
+  const task = getDocument({ data: await run(doc, [sheet('s')]) });
+  try {
+    const pdf = await task.promise;
+    const [bookmark] = (await pdf.getOutline())!;
+    const page = (await pdf.getPage(1)).ref;
+    expect(bookmark.dest).toEqual([page, { name: 'FitR' }, 30, 150, 130, 300]);
+    expect(bookmark.items[0].dest).toEqual([page, { name: 'XYZ' }, 80, 270, null]);
+  } finally {
+    await task.destroy();
+  }
+  await expect(run(doc, [sheet('s'), sheet('copy')])).rejects.toThrow(/one output/);
+  doc.catalog.set(n('OpenAction'), action);
+  await expect(run(doc, [sheet('s')])).rejects.toThrow(/reference/);
+});

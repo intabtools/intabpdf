@@ -272,3 +272,129 @@ it('keeps explicit destinations inside the crop and refuses conflicting page lab
   expect(result.catalog.lookup(n('OpenAction'), PDFArray).get(0)).toBe(doc.getPage(0).ref);
   await expect(run(bytes, [blank, original])).rejects.toThrow(/labels/);
 });
+
+it('keeps scanned page associations on the matching native forms and retained pages', async () => {
+  const doc = await fixture();
+  doc.addPage([300, 600]).drawText('Second', { x: 35, y: 350 });
+  doc.addPage([300, 600]).drawText('Last');
+  const c = doc.context;
+  const files = doc.getPages().map((page, i) => {
+    const stream = c.register(
+      c.stream(JSON.stringify({ page: i }), { Type: 'EmbeddedFile', Subtype: 'application/json' }),
+    );
+    const spec = c.register(
+      c.obj({
+        Type: 'Filespec',
+        F: PDFString.of('scan.json'),
+        UF: PDFString.of('scan.json'),
+        AFRelationship: 'ADBE_Contact_Private',
+        EF: { F: stream },
+      }),
+    );
+    page.node.set(n('AF'), c.obj([spec]));
+    return spec;
+  });
+  const bytes = await doc.save();
+  const first = {
+    ...composed,
+    placements: [placement, { ...placement, region: 'b' }].map((p, i) => ({ ...p, scale: 0.5, y: 300 * i })),
+  };
+  const sheets = [first, { ...original, id: 'last', page: 2 }];
+  const regions = [
+    { id: 'a', page: 0, box },
+    { id: 'b', page: 1, box },
+  ];
+  const result = await PDFDocument.load(await run(bytes, sheets, regions));
+  const objects = result.getPage(0).node.Resources()!.lookup(n('XObject'), PDFDict);
+  const nodes = [...objects.keys().map((k) => objects.lookup(k, PDFStream).dict), result.getPage(1).node];
+  expect(nodes).toHaveLength(3);
+  nodes.forEach((node, i) => {
+    const af = node.lookup(n('AF'), PDFArray);
+    expect(af.get(0)).toBe(files[i]);
+    const spec = af.lookup(0, PDFDict);
+    expect(spec.lookup(n('AFRelationship'))).toBe(n('ADBE_Contact_Private'));
+    const data = spec.lookup(n('EF'), PDFDict).lookup(n('F'), PDFStream);
+    expect(new TextDecoder().decode(data.getContents())).toBe(JSON.stringify({ page: i }));
+  });
+  await expect(run(bytes, [first], regions)).rejects.toThrow(/associated files/);
+  doc.getPage(0).node.set(n('AF'), c.obj([42]));
+  await expect(run(await doc.save(), sheets, regions)).rejects.toThrow(/associated files/);
+});
+
+function attachScan(doc: PDFDocument) {
+  const c = doc.context;
+  const stream = c.register(c.flateStream('scan data', { Type: 'EmbeddedFile' }));
+  const spec = c.register(
+    c.obj({
+      Type: 'Filespec',
+      F: PDFString.of('source.txt'),
+      EF: { F: stream },
+      AFRelationship: 'Source',
+    }),
+  );
+  doc.getPage(0).node.set(n('AF'), c.obj([spec]));
+  return spec;
+}
+
+it('keeps an associated file even when the placed page has no drawing stream', async () => {
+  const doc = await PDFDocument.create();
+  doc.addPage([300, 600]);
+  const spec = attachScan(doc);
+  const output = await run(await doc.save(), [composed]);
+  const objects = (await PDFDocument.load(output)).getPage(0).node.Resources()!.lookup(n('XObject'), PDFDict);
+  const form = objects.lookup(objects.keys()[0], PDFStream);
+  expect(form.dict.lookup(n('AF'), PDFArray).get(0)).toBe(spec);
+  expect(form.dict.lookup(n('BBox'), PDFArray).toString()).toBe('[ 5 10 295 590 ]');
+});
+
+it('refuses to orphan files nested in artwork when a composed PDF is used again', async () => {
+  const doc = await fixture();
+  attachScan(doc);
+  const combined = await run(await doc.save(), [composed, blank]);
+  const last = { ...original, id: 'last', page: 1 };
+  await expect(run(combined, [last])).rejects.toThrow(/associated files/);
+  const reordered = await PDFDocument.load(await run(combined, [last, original]));
+  const objects = reordered.getPage(1).node.Resources()!.lookup(n('XObject'), PDFDict);
+  expect(objects.lookup(objects.keys()[0], PDFStream).dict.lookup(n('AF'), PDFArray).size()).toBe(1);
+});
+
+it('does not carry a stale default print range into a changed page sequence', async () => {
+  const doc = await fixture();
+  doc.addPage([300, 600]);
+  doc.catalog.getOrCreateViewerPreferences().setPrintPageRange({ start: 1, end: 1 });
+  const bytes = await doc.save();
+  await expect(run(bytes, [original])).rejects.toThrow(/print range/);
+  const cropped = await PDFDocument.load(await run(bytes, [crop, { ...original, page: 1 }]));
+  expect(cropped.catalog.getOrCreateViewerPreferences().getPrintPageRange()).toEqual([{ start: 1, end: 1 }]);
+});
+
+it('retains optional content on unchanged pages and refuses unsupported layer instructions', async () => {
+  const doc = await fixture();
+  const c = doc.context;
+  const layer = c.register(c.obj({ Type: 'OCG', Name: PDFString.of('Notes') }));
+  doc.catalog.set(n('OCProperties'), c.obj({ OCGs: [layer], D: { Order: [layer], OFF: [layer] } }));
+  const page = doc.getPage(0);
+  page.node.Resources()!.set(n('Properties'), c.obj({ Notes: layer }));
+  page.node.addContentStream(c.register(c.flateStream('/OC /Notes BDC 10 10 200 100 re f EMC')));
+  const bytes = await doc.save();
+  const kept = await PDFDocument.load(await run(bytes, [blank, original]));
+  const config = kept.catalog.lookup(n('OCProperties'), PDFDict).lookup(n('D'), PDFDict);
+  expect(config.lookup(n('OFF'), PDFArray).get(0)).toBe(layer);
+  expect(kept.getPage(1).node.Resources()!.lookup(n('Properties'), PDFDict).get(n('Notes'))).toBe(layer);
+  await expect(run(bytes, [composed])).rejects.toThrow(/Unsupported page drawing operator/);
+});
+
+it('blocks structural changes with a tag tree and mutations of XFA forms', async () => {
+  const doc = await fixture();
+  doc.catalog.set(
+    n('StructTreeRoot'),
+    doc.context.register(doc.context.obj({ Type: 'StructTreeRoot', K: [] })),
+  );
+  await expect(run(await doc.save(), [composed])).rejects.toThrow(/structure/);
+  doc.catalog.delete(n('StructTreeRoot'));
+  doc.catalog.set(
+    n('AcroForm'),
+    doc.context.obj({ Fields: [], XFA: doc.context.register(doc.context.stream('<xdp/>')) }),
+  );
+  await expect(run(await doc.save(), [crop])).rejects.toThrow(/XFA/);
+});
