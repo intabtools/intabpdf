@@ -94,6 +94,35 @@ test.describe('mobile navigation', () => {
     isMobile: true,
     viewport: { width: 390, height: 810 },
   });
+  test('Android Viewer hands off the workspace to Editor and restores the shell on close', async ({
+    page,
+  }) => {
+    await page.route('**/src/main.tsx*', (route) =>
+      route.fulfill({ contentType: 'text/javascript', body: "import '/e2e/harnesses/mountApp.ts';" }),
+    );
+    await page.goto('/viewer?platform=android');
+    await page
+      .locator('.empty-card input[type=file]')
+      .first()
+      .setInputFiles(await sample());
+    const chrome = page.locator('.app > .hdr, .app > .vt');
+    const reader = page.locator('.pg-item canvas:visible').first();
+    await expect(reader).toBeVisible();
+    for (let visit = 0; visit < 2; visit++) {
+      await button(page, 'More document actions').tap();
+      await page.getByRole('menuitem', { name: /Open in Editor/ }).tap();
+      await expect(page.locator('.ed-viewport canvas').first()).toBeVisible();
+      await expect(chrome).toHaveCount(0);
+      await expect(page.locator('.app')).toHaveClass(/is-workspace/);
+      await button(page, 'Back to viewer').tap();
+      await expect(reader).toBeVisible();
+      await expect(chrome).toHaveCount(0);
+    }
+    await button(page, 'Close PDF').tap();
+    await expect(page.locator('.app > .hdr')).toBeVisible();
+    await expect(page.locator('.app > .vt')).toBeVisible();
+  });
+
   test('pinned Pages, drawer, sheet, landscape panel and Android Back', async ({ page }) => {
     await page.goto('/editor?platform=android');
     await page

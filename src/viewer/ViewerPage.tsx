@@ -5,7 +5,7 @@ import { useDocumentTitle } from '../platform/useDocumentTitle';
 import type { Session } from '../editor/prepare';
 import { editorEligibility } from '../core/editor/limits';
 import { EDITOR_ENABLED } from '../config/features';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { ClipboardEvent as ReactClipboardEvent, ReactNode } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { ShieldAlert } from 'lucide-react';
@@ -109,7 +109,9 @@ export default function ViewerPage({ onPrepared, failure, clearFailure }: {
   const [localViewRotation, setLocalViewRotation] = useState<ViewRotation>(0);
   const viewRotation = updateReadingState ? savedViewRotation : localViewRotation;
 
-  useEffect(() => {
+  // Activity hides the reader during handoff. Release it before Editor's
+  // layout effect takes ownership, not during the later passive cleanup.
+  useLayoutEffect(() => {
     setActiveWorkspace?.(pdfDoc && !error ? 'viewer' : 'none');
     return () => setActiveWorkspace?.('none');
   }, [pdfDoc, error, setActiveWorkspace]);
