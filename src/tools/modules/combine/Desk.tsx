@@ -448,8 +448,10 @@ export function Desk({
           Save PDF
         </button>
       </div>
-      {controls}
-      {notices}
+      <div className="desk-notices">
+        {controls}
+        {notices}
+      </div>
       <div className="desk-body">
         {!generated && !collapsed && (
           <aside className="desk-rail">

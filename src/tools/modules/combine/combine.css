@@ -377,6 +377,16 @@
   padding: 6px 0;
   font-size: 13px;
 }
+.cp-removals .cp-details {
+  flex: 1;
+  min-width: 0;
+}
+.cp-removals summary svg {
+  flex: none;
+}
+.cp-consequences small {
+  margin-top: 6px;
+}
 .cp-count {
   font-size: 13px;
   color: var(--accent);

@@ -8,7 +8,7 @@ import {
   PDFString,
 } from 'pdf-lib';
 import { execFileSync } from 'node:child_process';
-import { readFile } from 'node:fs/promises';
+import { readFile, writeFile } from 'node:fs/promises';
 const button = (p: Page, name: string) => p.getByRole('button', { name, exact: true });
 const count = (p: Page) => p.getByLabel('Output page', { exact: true }).locator('option');
 async function open(p: Page, n = 30, android = false) {
@@ -487,6 +487,96 @@ test.describe('Android document workspace', () => {
     await p.waitForTimeout(400);
     await button(p, 'Undo').tap();
     await expect.poll(async () => (await selected.boundingBox())!.y).toBeCloseTo(before.y, 0);
+  });
+
+  test('unlocked input keeps the security warning and a usable landscape canvas', async ({ page: p }) => {
+    const doc = await PDFDocument.create();
+    for (const i of [1, 2]) doc.addPage([533, 842]).drawText('Page ' + i, { x: 30, y: 780 });
+    doc.catalog.set(PDFName.of('MarkInfo'), doc.context.obj({ Marked: true }));
+    doc.catalog.getOrCreateViewerPreferences().setPrintPageRange({ start: 1, end: 1 });
+    const path = test.info().outputPath('input.pdf');
+    await writeFile(path, await doc.save());
+    const buffer = execFileSync('qpdf', [
+      '--object-streams=disable',
+      '--encrypt',
+      'test',
+      'owner',
+      '256',
+      '--',
+      path,
+      '-',
+    ]);
+    await p.goto('/tool/combine-pages?platform=android');
+    await p
+      .locator('.dz input')
+      .first()
+      .setInputFiles({ name: 'protected.pdf', mimeType: 'application/pdf', buffer });
+    await p.locator('input[type=password]').fill('test');
+    await button(p, 'Unlock for editing').tap();
+    await first(p);
+    await add(p);
+    await p.setViewportSize({ width: 568, height: 320 });
+    await expect(p.getByText('Output will be unencrypted')).toBeInViewport();
+    await expect(p.getByRole('switch', { name: /Allow removing/ })).toBeInViewport();
+    await expect(button(p, 'Save PDF')).toBeDisabled();
+    await expect(button(p, 'Fit page')).toBeInViewport({ ratio: 1 });
+    await expect.poll(() => p.locator('.cp-paper').evaluate((el) => el.clientHeight)).toBeGreaterThan(45);
+  });
+
+  test('multiple removal warnings leave room for paper and details never grant consent', async ({
+    page: p,
+  }) => {
+    const doc = await PDFDocument.create();
+    for (const i of [1, 2]) doc.addPage([533, 842]).drawText('Page ' + i, { x: 30, y: 780 });
+    doc.catalog.set(PDFName.of('MarkInfo'), doc.context.obj({ Marked: true }));
+    doc.catalog.set(PDFName.of('PieceInfo'), doc.context.obj({}));
+    doc.catalog.getOrCreateViewerPreferences().setPrintPageRange({ start: 1, end: 1 });
+    doc.getPage(0).node.set(PDFName.of('Metadata'), doc.context.register(doc.context.stream('page info')));
+    await p.goto('/tool/combine-pages?platform=android');
+    await p
+      .locator('.dz input')
+      .first()
+      .setInputFiles({
+        name: 'structured.pdf',
+        mimeType: 'application/pdf',
+        buffer: Buffer.from(await doc.save()),
+      });
+    await first(p);
+    await add(p);
+    const consent = p.getByRole('switch', { name: 'Allow removing affected document structures' });
+    await expect(consent).toHaveAttribute('aria-checked', 'false');
+    const note = p.locator('#cp-structure-note');
+    for (const label of [
+      /accessibility/i,
+      /page-level metadata/i,
+      /editing metadata/i,
+      /default print range/i,
+    ])
+      await expect(note).toContainText(label);
+    for (const [width, height] of [
+      [392, 835],
+      [835, 364],
+    ]) {
+      await p.setViewportSize({ width, height });
+      await expect
+        .poll(() => p.locator('.desk-stage').evaluate((s) => s.clientHeight))
+        .toBeGreaterThan(height > width ? 460 : 130);
+      await expect(consent).toBeInViewport({ ratio: 1 });
+      await expect(button(p, 'Save PDF')).toBeDisabled();
+      const details = p.locator('.cp-desk details summary');
+      await details.tap();
+      await expect(p.getByText(/Screen-reader navigation/i)).toBeVisible();
+      await expect(button(p, 'Preview')).toBeDisabled();
+      await details.press('Enter');
+      await expect(p.getByText(/Screen-reader navigation/i)).toBeHidden();
+      await expect(consent).toHaveAttribute('aria-checked', 'false');
+    }
+    await consent.tap();
+    await expect(button(p, 'Preview')).toBeEnabled();
+    await button(p, 'Undo').tap();
+    await button(p, 'Redo').tap();
+    await expect(consent).toHaveAttribute('aria-checked', 'false');
+    await expect(button(p, 'Save PDF')).toBeDisabled();
   });
 
   test('position fields and page actions fit short landscape dialogs', async ({ page: p }) => {

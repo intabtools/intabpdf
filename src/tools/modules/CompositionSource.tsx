@@ -12,13 +12,18 @@ export type WorkspaceProps = ToolComponentProps &
   DocumentState & { bytes: Uint8Array; fileId: string; controls: ReactNode };
 type Props = ToolComponentProps & { workspace: ComponentType<WorkspaceProps> };
 export function CompositionSource(props: Props) {
-  const { ready, controls, files } = useEditablePdfs(props.stagedFiles);
+  const { ready, controls, files, protectedFiles } = useEditablePdfs(props.stagedFiles);
   const file = files[0];
-  return ready ? (
-    <OpenDocument key={file.id} fileId={file.id} bytes={file.bytes} controls={controls} {...props} />
-  ) : (
-    <div className="card opts">{controls}</div>
-  );
+  if (!ready) return <div className="card opts">{controls}</div>;
+  const notice =
+    protectedFiles && props.tool.id === 'combine-pages' ? (
+      <NoticeBanner variant="warning" role="status">
+        <strong>Output will be unencrypted</strong> — Anyone can open the copy without a password.
+      </NoticeBanner>
+    ) : (
+      controls
+    );
+  return <OpenDocument key={file.id} fileId={file.id} bytes={file.bytes} controls={notice} {...props} />;
 }
 
 function OpenDocument({

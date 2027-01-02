@@ -414,13 +414,24 @@ function Workspace({
         </NoticeBanner>
       )}
       {!problem && !!removals.length && (
-        <div className="sw">
-          <span>
-            Allow removing {removals.length === 1 ? 'document structure' : `${removals.length} document structures`} for this output
-            <small id="cp-structure-note">
-              {removals.map((r) => `${REMOVAL_DETAILS[r].label}: ${REMOVAL_DETAILS[r].consequence}`).join(' ')}
-            </small>
-          </span>
+        <div className="sw cp-removals">
+          <details className="cp-details" key={removals.join(',')}>
+            <summary>
+              <span>
+                Allow removal from the output
+                <small id="cp-structure-note">
+                  {removals.map((r) => REMOVAL_DETAILS[r].label).join(' · ')}
+                  {removals.includes('tags') && ' — Screen readers may lose reading order.'}
+                </small>
+              </span>
+              <ChevronDown size={16} aria-hidden="true" />
+            </summary>
+            <div className="cp-consequences">
+              {removals.map((r) => (
+                <small key={r}>{REMOVAL_DETAILS[r].consequence}</small>
+              ))}
+            </div>
+          </details>
           <button
             role="switch"
             aria-label="Allow removing affected document structures"

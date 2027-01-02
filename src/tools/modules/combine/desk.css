@@ -430,11 +430,18 @@ html[data-platform='android'] :is(.desk-menu .cp-link, .desk-menu input, .desk-m
   height: 18px;
   margin: 0;
 }
-.cp-desk > .sw {
+.desk-notices {
+  flex: none;
+  max-height: 35dvh;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.desk-notices > .sw {
   padding: 8px 16px;
 }
-.cp-desk > .sw small {
-  display: block;
+.desk-notices .cp-removals:has(details[open]) .tg {
+  align-self: flex-start;
+  margin-top: 9px;
 }
 @media (max-width: 760px) {
   .desk-rail,
@@ -622,6 +629,12 @@ html[data-platform='android'] :is(.desk-menu .cp-link, .desk-menu input, .desk-m
   }
 }
 @media (max-height: 500px) and (orientation: landscape) {
+  .desk-notices > .notice-banner {
+    padding-block: 4px;
+  }
+  .desk-notices > .sw {
+    padding-block: 4px;
+  }
   .cp-desk {
     min-height: 270px;
   }
