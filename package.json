@@ -140,10 +140,13 @@
     }
   },
   "overrides": {
-    "tar@7": "8.1.8",
-    "@electron/asar": "4.3.4",
+    "tar@7": "8.2.5",
+    "@electron/asar": {
+      ".": "4.3.4",
+      "glob": "15.0.21"
+    },
     "app-builder-lib": {
-      "minimatch": "11.0.13",
+      "minimatch": "11.0.33",
       "dir-compare": {
         "minimatch": "^3.0.5"
       },
