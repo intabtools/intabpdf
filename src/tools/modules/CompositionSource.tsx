@@ -4,6 +4,7 @@ import { compositionFeatures, type CompositionFeatures } from '../../core/compos
 import { loadEditablePdf } from '../../core/editablePdf';
 import { pageGeometry, type PageGeometry } from '../../core/pageGeometry';
 import { loadPdf, destroyPdf, type PdfDocument } from '../../viewer/renderPage';
+import { safeUserMessage } from './editPdfMessage';
 import type { ToolComponentProps } from '../types';
 import { useEditablePdfs } from './useEditablePdfs';
 type DocumentState = { pdf: PdfDocument; pages: PageGeometry[]; features?: CompositionFeatures };
@@ -59,7 +60,7 @@ function OpenDocument({
     }
     void open().catch((err: unknown) => {
       if (active)
-        setError(err instanceof Error ? err.message : 'Cannot open this PDF. Try a different copy.');
+        setError(safeUserMessage(err, 'Cannot open this PDF. Its structure may be damaged or unsupported.'));
     });
     return () => {
       active = false;

@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import NoticeBanner from '../../components/NoticeBanner';
 import EditPassword from './EditPassword';
 import { inspectEditSource } from '../../core/editablePdf';
+import { safeUserMessage } from './editPdfMessage';
 import type { StagedFile } from '../types';
 
 type Inspection = { encrypted: boolean; pages: number; workingCopy?: Uint8Array } | { error: string };
@@ -27,7 +28,10 @@ export function useEditablePdfs(staged: StagedFile[]) {
     }
     void inspectEditSource(next.bytes).then(
       info => record(next, info),
-      (err: unknown) => record(next, { error: err instanceof Error ? err.message : 'Failed to inspect PDF.' }),
+      (err: unknown) =>
+        record(next, {
+          error: safeUserMessage(err, 'Cannot inspect this PDF. Its structure may be damaged or unsupported.'),
+        }),
     );
     return () => { active = false; };
   }, [next]);

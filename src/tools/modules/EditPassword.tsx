@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { safeUserMessage } from './editPdfMessage';
 import PasswordInput from '../../components/PasswordInput';
 import { pdfProcessingService } from '../../core/worker/service';
 import type { StagedFile } from '../types';
@@ -27,7 +28,7 @@ export default function EditPassword({ file, label, onUnlock }: {
       }, { signal: controller.signal });
       if (!controller.signal.aborted) onUnlock(bytes);
     } catch (err) {
-      if (!controller.signal.aborted) setError(err instanceof Error ? err.message : 'Failed to unlock this file.');
+      if (!controller.signal.aborted) setError(safeUserMessage(err, 'Cannot unlock this PDF. Check the file or try an unencrypted copy.'));
     } finally {
       request.current = null;
       setBusy(false);
