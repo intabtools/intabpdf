@@ -342,6 +342,14 @@ export function Desk({
     );
     apply(replaceSheet(list, output(pages, list), to, g), to, sheets[to].items.length);
   }
+  // Switching sheets remounts Stage to reset zoom. Keep keyboard navigation
+  // on the page picker without stealing focus from touch or the page buttons.
+  const focusPicker = useRef(false);
+  const picker = useRef<HTMLSelectElement>(null);
+  useLayoutEffect(() => {
+    if (focusPicker.current) picker.current?.focus({ preventScroll: true });
+    focusPicker.current = false;
+  }, [page]);
   const navigation = (
     <>
       <Action
@@ -352,9 +360,15 @@ export function Desk({
         <ChevronLeft size={17} />
       </Action>
       <select
+        ref={picker}
         aria-label="Output page"
         value={page}
-        onChange={(e) => (generated ? view(Number(e.target.value)) : navigate(Number(e.target.value)))}
+        onChange={(e) => {
+          const next = Number(e.target.value);
+          focusPicker.current = next !== page && e.target.matches(':focus-visible:not([data-touch-focus])');
+          if (generated) view(next);
+          else navigate(next);
+        }}
       >
         {sheets.map((sh, i) => (
           <option key={sh.uid ?? i} value={i}>

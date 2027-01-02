@@ -53,6 +53,27 @@ export default function ShellContainer({ children }: { children: ReactNode }): R
     );
   });
 
+  // WebView can keep :focus-visible after its native picker closes. Mark only
+  // completed taps, leaving scroll gestures, keyboard and programmatic focus alone.
+  useEffect(() => {
+    function touch(event: PointerEvent) {
+      if (event.isPrimary && event.pointerType === 'touch' && event.target instanceof HTMLSelectElement) {
+        event.target.dataset.touchFocus = '';
+      }
+    }
+    function clear(event: Event) {
+      if (event.target instanceof HTMLSelectElement) delete event.target.dataset.touchFocus;
+    }
+    document.addEventListener('pointerup', touch, true);
+    document.addEventListener('keydown', clear, true);
+    document.addEventListener('focusout', clear, true);
+    return () => {
+      document.removeEventListener('pointerup', touch, true);
+      document.removeEventListener('keydown', clear, true);
+      document.removeEventListener('focusout', clear, true);
+    };
+  }, []);
+
   const hasMountedThemeRef = useRef(false);
 
   // Publish the CSS theme before AppShell measures system bar surfaces in layout.

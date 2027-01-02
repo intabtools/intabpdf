@@ -120,6 +120,9 @@ html[data-platform='electron'] .app .tp:has(> .cp-desk) {
   opacity: 0.42;
   cursor: default;
 }
+.cp-desk .desk-bar select:focus-visible {
+  outline-offset: -2px;
+}
 .cp-desk button:focus-visible,
 .desk-modal button:focus-visible {
   outline: 2px solid var(--accent);
