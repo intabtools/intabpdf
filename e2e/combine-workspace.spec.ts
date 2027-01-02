@@ -540,3 +540,43 @@ test.describe('Android document workspace', () => {
     await expect(p.locator('.dz')).toBeVisible();
   });
 });
+
+test('a preview page-count mismatch releases its PDF.js task exactly once before retry', async ({ page: p }) => {
+  await p.route('**/src/viewer/renderPage.ts*', async (route) => {
+    if (route.request().url().includes('real-preview')) return route.continue();
+    await route.fulfill({
+      contentType: 'text/javascript',
+      body: `
+        export * from '/src/viewer/renderPage.ts?real-preview';
+        import { loadPdf as load } from '/src/viewer/renderPage.ts?real-preview';
+        export async function loadPdf(bytes, options) {
+          const data = document.documentElement.dataset;
+          if (!data.simulateMismatch) return load(bytes, options);
+          let task;
+          const pdf = await load(bytes, { ...options, onLoadingTask(t) {
+            task = t;
+            options.onLoadingTask(t);
+          }});
+          const destroy = task.destroy.bind(task);
+          task.destroy = () => {
+            data.disposals = String(Number(data.disposals || 0) + 1);
+            return destroy();
+          };
+          Object.defineProperty(pdf, 'numPages', { value: pdf.numPages + 1 });
+          return pdf;
+        }
+      `,
+    });
+  });
+  await open(p, 2);
+  await first(p);
+  await p.evaluate(() => { document.documentElement.dataset.simulateMismatch = 'yes'; });
+  await button(p, 'Preview').click();
+  await expect(button(p, 'Retry preview')).toBeVisible();
+  await expect(p.locator('html')).toHaveAttribute('data-disposals', '1');
+  await p.evaluate(() => { delete document.documentElement.dataset.simulateMismatch; });
+  await button(p, 'Retry preview').click();
+  await expect(p.locator('[aria-label="Generated PDF"] canvas')).toBeVisible();
+  await button(p, 'Back to editing').click();
+  await expect(p.locator('html')).toHaveAttribute('data-disposals', '1');
+});

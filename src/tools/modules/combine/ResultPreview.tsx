@@ -17,13 +17,18 @@ export function ResultPreview({
   index: number;
   children: ReactNode;
 }) {
-  const [doc, set] = useState<PdfDocument>();
-  const [failed, fail] = useState(false);
+  const [state, setState] = useState<{ bytes: Uint8Array; attempt: number; doc?: PdfDocument; failed?: boolean }>();
   const [attempt, retry] = useState(0);
   useEffect(() => {
     let stopped = false;
-    let doc: PdfDocument | undefined;
+    let activeDoc: PdfDocument | undefined;
+    let destroyed = false;
     let cancel: (() => void) | undefined;
+    const dispose = async (target: PdfDocument) => {
+      if (destroyed) return;
+      destroyed = true;
+      await destroyPdf(target).catch(() => undefined);
+    };
     void loadPdf(bytes, {
       stopAtErrors: true,
       onLoadingTask: (t) => {
@@ -31,41 +36,47 @@ export function ResultPreview({
       },
     })
       .then(async (result) => {
+        // destroyPdf owns this same task once loading completes, even on a
+        // page-count mismatch. Retrying must not cancel it a second time.
+        cancel = undefined;
         if (stopped) {
-          await destroyPdf(result);
+          await dispose(result);
           return;
         }
-        doc = result;
-        if (result.numPages !== sheets.length) throw Error('Unexpected page count');
-        set(doc);
+        if (result.numPages !== sheets.length) {
+          await dispose(result);
+          throw new Error('Unexpected page count');
+        }
+        activeDoc = result;
+        setState({ bytes, attempt, doc: result });
       })
       .catch(() => {
-        if (!stopped) fail(true);
+        cancel = undefined;
+        if (!stopped) setState({ bytes, attempt, failed: true });
       });
     return () => {
       stopped = true;
-      if (doc) void destroyPdf(doc).catch(() => undefined);
+      if (activeDoc) void dispose(activeDoc);
       else cancel?.();
     };
   }, [bytes, sheets.length, attempt]);
-  if (failed)
+
+  const current = state && state.bytes === bytes && state.attempt === attempt ? state : undefined;
+  if (current?.failed)
     return (
       <div role="alert">
         Could not open the generated PDF.{' '}
         <button
           className="cp-link"
-          onClick={() => {
-            fail(false);
-            retry(attempt + 1);
-          }}
+          onClick={() => retry((n) => n + 1)}
         >
           Retry preview
         </button>
       </div>
     );
-  if (!doc) return <div role="status">Opening generated PDF…</div>;
+  if (!current?.doc) return <div role="status">Opening generated PDF…</div>;
   return (
-    <Stage key={index} pdf={doc} pages={pages} sheet={sheets[index]} previewPage={index}>
+    <Stage key={index} pdf={current.doc} pages={pages} sheet={sheets[index]} previewPage={index}>
       {children}
     </Stage>
   );
