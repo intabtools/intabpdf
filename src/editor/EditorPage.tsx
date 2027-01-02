@@ -401,9 +401,14 @@ function Workspace({ session, close, onPreviewFailure }: EntryProps & { session:
   const [ready, setReady] = useState(false);
   const [previewAttempt, retryPreview] = useReducer((i: number) => i + 1, 0);
   const [error, setError] = useState('');
+  const [initialPainted, setInitialPainted] = useState(false);
+  const initialOpening = useLoadingStage(!ready && !error && !initialPainted);
   const previewVerified = useRef(false);
   const previewReady = useCallback((value: boolean) => {
-    if (value) previewVerified.current = true;
+    if (value) {
+      previewVerified.current = true;
+      setInitialPainted(true);
+    }
     setReady(value);
   }, []);
   const previewError = useCallback((reason: string) => {
@@ -2406,7 +2411,13 @@ function Workspace({ session, close, onPreviewFailure }: EntryProps & { session:
           </aside>
         )}
 
-        {!ready && !error && <div className="ed-page-loading" role="status">
+        {!ready && !error && !initialPainted && initialOpening === 'full' && (
+          <ProcessingLoadingScreen
+            message="Opening PDF Editor…"
+            description="Rendering page locally."
+          />
+        )}
+        {!ready && !error && initialPainted && <div className="ed-page-loading" role="status">
           <PaperOrbit size={36} /> Preparing page…
         </div>}
         <div className="ed-canvas-wrap" inert={!!busy || !ready}>

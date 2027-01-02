@@ -710,3 +710,49 @@ test('phone tool strip presents whole icons at both ends with reachable touch ta
     }
   }
 });
+
+test('initial Editor open uses the shared full-screen loading screen without duplicate inline loader', async ({ page }) => {
+  await page.addInitScript(() => {
+    new MutationObserver(() => {
+      const loaders = document.querySelectorAll('.processing-full-loading-screen, .ed-page-loading, .pdf-full-loading-screen');
+      if (loaders.length > 1) document.documentElement.dataset.duplicateLoaders = 'true';
+      if (document.querySelector('.ed-page-loading')) document.documentElement.dataset.inlineLoader = 'true';
+      if (document.documentElement?.dataset.changingPage && document.querySelector('.processing-full-loading-screen')) {
+        document.documentElement.dataset.fullOnChange = 'true';
+      }
+    }).observe(document, { childList: true, subtree: true });
+    let delayed = false;
+    const orig = Worker.prototype.postMessage;
+    Worker.prototype.postMessage = function (message: unknown, ...rest: unknown[]) {
+      if (!delayed && document.querySelector('.ed-ws')) {
+        delayed = true;
+        window.setTimeout(() => {
+          (orig as (this: Worker, msg: unknown, ...args: unknown[]) => void).call(this, message, ...rest);
+        }, 400);
+        return;
+      }
+      return (orig as (this: Worker, msg: unknown, ...args: unknown[]) => void).call(this, message, ...rest);
+    };
+  });
+  await page.goto('/editor?platform=web&shell=web');
+  await page
+    .locator('.ed-start input[type=file]')
+    .first()
+    .setInputFiles(await sample());
+  const loader = page.locator('.processing-full-loading-screen');
+  await expect(loader).toBeVisible();
+  await expect(loader).toContainText('Opening PDF Editor');
+  await expect(page.locator('.ed-page-loading')).toHaveCount(0);
+  await expect(loader).toBeHidden();
+  await expect(button(page, 'Add text')).toBeEnabled();
+  const root = page.locator('html');
+  await expect(root).not.toHaveAttribute('data-inline-loader', 'true');
+  await root.evaluate((el) => { el.dataset.changingPage = 'true'; });
+  await button(page, 'Next page').click();
+  await expect(root).toHaveAttribute('data-inline-loader', 'true');
+  await expect(page.locator('canvas[aria-label="Original PDF page 2"]')).toBeVisible();
+  await expect(button(page, 'Add text')).toBeEnabled();
+  await expect(page.locator('.ed-page-loading')).toHaveCount(0);
+  await expect(root).not.toHaveAttribute('data-full-on-change', 'true');
+  await expect(root).not.toHaveAttribute('data-duplicate-loaders', 'true');
+});
