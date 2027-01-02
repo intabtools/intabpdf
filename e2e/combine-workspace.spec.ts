@@ -436,6 +436,59 @@ test.describe('small landscape phone', () => {
 
 test.describe('Android document workspace', () => {
   test.use({ hasTouch: true, viewport: { width: 392, height: 835 } });
+  test('one finger pans over a zoomed selection without moving it or changing history', async ({
+    page: p,
+  }) => {
+    await open(p, 3, true);
+    await first(p);
+    await add(p);
+    const stage = p.locator('.desk-stage');
+    const selected = p.locator('[data-region="1"][aria-pressed="true"]');
+    const style = await selected.getAttribute('style');
+    await button(p, 'Zoom in').tap();
+    await button(p, 'Zoom in').tap();
+    const before = await stage.evaluate((s) => [s.scrollLeft, s.scrollTop]);
+    const box = (await selected.boundingBox())!;
+    const c = await p.context().newCDPSession(p);
+    const point = (i: number) => [{ id: 1, x: box.x + box.width / 2 - i * 5, y: box.y + 135 - i * 9 }];
+    await c.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: point(0) });
+    for (let i = 1; i <= 10; i++)
+      await c.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: point(i) });
+    await c.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    await c.detach();
+    const after = await stage.evaluate((s) => [s.scrollLeft, s.scrollTop]);
+    expect(after[0] - before[0]).toBeGreaterThan(40);
+    expect(after[1] - before[1]).toBeGreaterThan(80);
+    await expect(p.locator('.desk-warning')).toHaveCount(0);
+    await expect(selected).toHaveAttribute('style', style!);
+    await button(p, 'Fit page').tap();
+    await button(p, 'Undo').tap();
+    await expect(count(p)).toHaveCount(3);
+    await button(p, 'Redo').tap();
+    await expect(selected).toHaveAttribute('style', style!);
+  });
+
+  test('a deliberate hold still drags a selected crop when zoomed', async ({ page: p }) => {
+    await open(p, 2, true);
+    await first(p);
+    await button(p, 'Zoom in').tap();
+    const selected = p.locator('[data-region="0"][aria-pressed="true"]');
+    const before = (await selected.boundingBox())!;
+    const c = await p.context().newCDPSession(p);
+    const point = (dy: number) => [{ id: 1, x: 180, y: before.y + before.height / 2 + dy }];
+    await c.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: point(0) });
+    await p.waitForTimeout(420);
+    for (const dy of [12, 24, 36, 48])
+      await c.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: point(dy) });
+    await c.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    await c.detach();
+    expect((await selected.boundingBox())!.y - before.y).toBeCloseTo(48, 0);
+    // Chromium suppresses a new tap immediately after releasing a long press.
+    await p.waitForTimeout(400);
+    await button(p, 'Undo').tap();
+    await expect.poll(async () => (await selected.boundingBox())!.y).toBeCloseTo(before.y, 0);
+  });
+
   test('position fields and page actions fit short landscape dialogs', async ({ page: p }) => {
     await open(p, 3, true);
     await first(p);

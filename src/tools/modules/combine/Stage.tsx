@@ -21,6 +21,7 @@ type Gesture = {
   start: Point;
   scroll: Point;
   zoom: number;
+  dragAfter?: number;
   distance?: number;
   index?: number;
   corner: string;
@@ -162,6 +163,10 @@ export function Stage({
     gesture.current = {
       zoom,
       index,
+      // On magnified paper a swipe pans, even over the selected region.
+      // Hold then drag to move it. Resize handles always respond immediately.
+      dragAfter:
+        e.pointerType === 'touch' && zoom > 1 && !target?.dataset.corner ? e.timeStamp + 350 : undefined,
       scroll: { x: node.scrollLeft, y: node.scrollTop },
       corner: target?.dataset.corner ?? '',
       start: middle(a, b),
@@ -181,6 +186,7 @@ export function Stage({
       return;
     }
     if (!g.moving && Math.hypot(dx, dy) < 4) return;
+    if (!g.moving && g.dragAfter !== undefined && e.timeStamp < g.dragAfter) g.index = undefined;
     g.moving = true;
     if (edit && g.index === active && item) {
       const k = s.width / paper.current!.getBoundingClientRect().width;
@@ -191,7 +197,21 @@ export function Stage({
   function end(e: PointerEvent) {
     const g = gesture.current;
     if (!g || !pointers.current.has(e.pointerId)) return;
-    if (!g.distance && edit) {
+    if (g.distance) {
+      // Continue a pinch with one finger without selecting or moving artwork.
+      pointers.current.delete(e.pointerId);
+      const [start] = pointers.current.values();
+      const node = stage.current!;
+      gesture.current = {
+        zoom,
+        start,
+        moving: true,
+        corner: '',
+        scroll: { x: node.scrollLeft, y: node.scrollTop },
+      };
+      return;
+    }
+    if (edit) {
       if (g.next && g.index !== undefined) {
         if (fits(s, g.next, g.index)) edit.change(g.index, g.next);
         else warn('No room here. Try Swap or resize the region.');
