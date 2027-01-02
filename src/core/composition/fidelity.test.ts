@@ -96,7 +96,7 @@ it('refuses to strand a destination or silently drop page metadata', async () =>
   await expect(run(await doc.save(), [composed])).rejects.toThrow(/destination/);
   doc.catalog.delete(n('OpenAction'));
   doc.getPage(0).node.set(n('Metadata'), doc.context.register(doc.context.stream('source metadata')));
-  await expect(run(await doc.save(), [composed])).rejects.toThrow(/page information/);
+  await expect(run(await doc.save(), [composed])).rejects.toThrow(/page-level metadata/);
 });
 
 it('preserves editable ownership on an untouched page and refuses to transform that scene', async () => {
@@ -115,14 +115,20 @@ it('preserves editable ownership on an untouched page and refuses to transform t
   for (const s of [crop, composed]) await expect(run(editable, [s])).rejects.toThrow(/editable/);
 });
 
-it('keeps group transparency for direct cropping but blocks unsupported embedding and print box conflicts', async () => {
+it('keeps group transparency for direct cropping and embedding, while blocking unsupported groups and print box conflicts', async () => {
   const doc = await fixture();
   const page = doc.getPage(0);
   page.node.set(n('Group'), doc.context.obj({ S: 'Transparency', CS: 'DeviceRGB' }));
   const bytes = await doc.save();
   const direct = await PDFDocument.load(await run(bytes, [crop]));
   expect(direct.getPage(0).node.has(n('Group'))).toBe(true);
-  await expect(run(bytes, [composed])).rejects.toThrow(/transparency/);
+  const embedded = await PDFDocument.load(await run(bytes, [composed]));
+  const xobjs = embedded.getPage(0).node.Resources()!.lookup(n('XObject'), PDFDict);
+  const grp = xobjs.lookup(xobjs.keys()[0], PDFStream).dict.lookup(n('Group'), PDFDict);
+  expect(grp.lookup(n('S'))).toBe(n('Transparency'));
+  page.node.set(n('Group'), doc.context.obj({ S: 'Luminosity' }));
+  await expect(run(await doc.save(), [composed])).rejects.toThrow(/transparency/);
+  page.node.set(n('Group'), doc.context.obj({ S: 'Transparency', CS: 'DeviceRGB' }));
   page.setTrimBox(0, 0, 300, 600);
   await expect(run(await doc.save(), [crop])).rejects.toThrow(/print boxes/);
 });
@@ -263,14 +269,18 @@ it('preserves a visible stamp on a standalone crop and blocks embedding its appe
   await expect(run(bytes, [composed])).rejects.toThrow(/annotations/);
 });
 
-it('keeps explicit destinations inside the crop and refuses conflicting page labels only for structural edits', async () => {
+it('keeps explicit destinations inside the crop and remaps page labels for structural edits', async () => {
   const doc = await fixture();
   doc.catalog.set(n('OpenAction'), doc.context.obj([doc.getPage(0).ref, 'XYZ', 40, 450, 1]));
   doc.catalog.set(n('PageLabels'), doc.context.obj({ Nums: [0, { S: 'D' }] }));
   const bytes = await doc.save();
   const result = await PDFDocument.load(await run(bytes, [crop]));
   expect(result.catalog.lookup(n('OpenAction'), PDFArray).get(0)).toBe(doc.getPage(0).ref);
-  await expect(run(bytes, [blank, original])).rejects.toThrow(/labels/);
+  const reordered = await PDFDocument.load(await run(bytes, [blank, original]));
+  const nums = reordered.catalog.lookup(n('PageLabels'), PDFDict).lookup(n('Nums'), PDFArray);
+  expect(nums.size()).toBe(4);
+  expect(nums.lookup(2)?.toString()).toBe('1');
+  expect(nums.lookup(3, PDFDict).lookup(n('S'))).toBe(n('D'));
 });
 
 it('keeps scanned page associations on the matching native forms and retained pages', async () => {
@@ -358,14 +368,18 @@ it('refuses to orphan files nested in artwork when a composed PDF is used again'
   expect(objects.lookup(objects.keys()[0], PDFStream).dict.lookup(n('AF'), PDFArray).size()).toBe(1);
 });
 
-it('does not carry a stale default print range into a changed page sequence', async () => {
+it('remaps unambiguous print ranges and requires consent when ambiguous', async () => {
   const doc = await fixture();
   doc.addPage([300, 600]);
   doc.catalog.getOrCreateViewerPreferences().setPrintPageRange({ start: 1, end: 1 });
   const bytes = await doc.save();
-  await expect(run(bytes, [original])).rejects.toThrow(/print range/);
+  const keptFirst = await PDFDocument.load(await run(bytes, [original]));
+  expect(keptFirst.catalog.getOrCreateViewerPreferences().getPrintPageRange()).toEqual([{ start: 1, end: 1 }]);
+  const swapped = await PDFDocument.load(await run(bytes, [{ ...original, id: 'p2', page: 1 }, original]));
+  expect(swapped.catalog.getOrCreateViewerPreferences().getPrintPageRange()).toEqual([{ start: 2, end: 2 }]);
   const cropped = await PDFDocument.load(await run(bytes, [crop, { ...original, page: 1 }]));
   expect(cropped.catalog.getOrCreateViewerPreferences().getPrintPageRange()).toEqual([{ start: 1, end: 1 }]);
+  await expect(run(bytes, [{ ...original, id: 'only2', page: 1 }])).rejects.toThrow(/default print range/);
 });
 
 it('retains optional content on unchanged pages and refuses unsupported layer instructions', async () => {
@@ -381,16 +395,16 @@ it('retains optional content on unchanged pages and refuses unsupported layer in
   const config = kept.catalog.lookup(n('OCProperties'), PDFDict).lookup(n('D'), PDFDict);
   expect(config.lookup(n('OFF'), PDFArray).get(0)).toBe(layer);
   expect(kept.getPage(1).node.Resources()!.lookup(n('Properties'), PDFDict).get(n('Notes'))).toBe(layer);
-  await expect(run(bytes, [composed])).rejects.toThrow(/Unsupported page drawing operator/);
+  await expect(run(bytes, [composed])).rejects.toThrow(/optional content layer/);
 });
 
-it('blocks structural changes with a tag tree and mutations of XFA forms', async () => {
+it('requires explicit consent before removing a tag tree on composed changes and always blocks XFA forms', async () => {
   const doc = await fixture();
   doc.catalog.set(
     n('StructTreeRoot'),
     doc.context.register(doc.context.obj({ Type: 'StructTreeRoot', K: [] })),
   );
-  await expect(run(await doc.save(), [composed])).rejects.toThrow(/structure/);
+  await expect(run(await doc.save(), [composed])).rejects.toThrow(/consent required.*accessibility tags/i);
   doc.catalog.delete(n('StructTreeRoot'));
   doc.catalog.set(
     n('AcroForm'),

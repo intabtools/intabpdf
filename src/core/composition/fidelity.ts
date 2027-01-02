@@ -12,7 +12,18 @@ import {
   type PDFPage,
 } from 'pdf-lib';
 import type { PdfBox } from '../pageGeometry';
-import type { ResolvedPlan } from './plan';
+import type { CompositionPlan, ResolvedPlan } from './plan';
+import {
+  evaluateCompositionPolicy,
+  missingConsent,
+  REMOVAL_DETAILS,
+} from './policy';
+import {
+  summarizeStructures,
+  type StructuralRemoval,
+  type StructureSummary,
+} from './structures';
+import { classifyTransparencyGroup } from './transparency';
 
 const key = PDFName.of;
 const artworkKeys = new Set([
@@ -26,6 +37,13 @@ const artworkKeys = new Set([
   'Resources',
   'Annots',
   'Tabs',
+  // Recognized and handled explicitly by pageFeatures / policy rather than generic unknown data.
+  'Group',
+  'StructParents',
+  'Metadata',
+  'BleedBox',
+  'TrimBox',
+  'ArtBox',
 ]);
 
 // Associated files are not part of the drawing stream. Keep the original
@@ -51,29 +69,38 @@ function associatedFiles(page: PDFPage) {
 
 function pageFeatures(page: PDFPage) {
   const { node } = page;
+  const group = classifyTransparencyGroup(page);
   return {
     files: associatedFiles(page),
     other: node.keys().some((k) => k !== key('AF') && !artworkKeys.has(k.decodeText())),
     privateData: node.has(key('PieceInfo')),
-    transparency: node.has(key('Group')),
+    transparency: group.status === 'unsupported',
+    transparencyReason: group.status === 'unsupported' ? group.reason : undefined,
     annotations: !!node.Annots()?.size(),
     tabOrder: node.has(key('Tabs')) && node.lookup(key('Tabs')) !== key('S'),
-  };
-}
-function documentFeatures(doc: PDFDocument) {
-  const { catalog } = doc;
-  return {
-    certified: catalog.has(key('Perms')),
-    printRange: catalog.lookupMaybe(key('ViewerPreferences'), PDFDict)?.has(key('PrintPageRange')),
-    form: catalog.lookupMaybe(key('AcroForm'), PDFDict)?.has(key('XFA')),
-    structured: ['PageLabels', 'StructTreeRoot', 'Threads', 'PieceInfo'].some((k) => catalog.has(key(k))),
+    structParents: node.has(key('StructParents')),
+    pageMetadata: node.has(key('Metadata')),
+    printBoxes: ['BleedBox', 'TrimBox', 'ArtBox'].some((k) => node.has(key(k))),
   };
 }
 
-// Store flags only for the interactive preview. The exporter independently
+function documentFeatures(doc: PDFDocument, pages: PDFPage[]): StructureSummary & {
+  certified: boolean;
+  form: boolean;
+} {
+  const { catalog } = doc;
+  return {
+    certified: catalog.has(key('Perms')),
+    form: Boolean(catalog.lookupMaybe(key('AcroForm'), PDFDict)?.has(key('XFA'))),
+    ...summarizeStructures(doc, pages),
+  };
+}
+
+// Store flags for the interactive preview. The exporter independently
 // rechecks the original objects, links, destinations and content streams.
 export function compositionFeatures(doc: PDFDocument) {
-  return { ...documentFeatures(doc), pages: doc.getPages().map(pageFeatures) };
+  const pages = doc.getPages();
+  return { ...documentFeatures(doc, pages), pages: pages.map(pageFeatures) };
 }
 export type CompositionFeatures = ReturnType<typeof compositionFeatures>;
 
@@ -90,29 +117,71 @@ function inside(rect: PDFArray, box: PdfBox): boolean {
 
 // Retained leaves keep their annotations and object identity. A Form XObject
 // contains artwork only, so it cannot substitute for a live page annotation.
+// Enforces the exact same shared policy evaluated by UI preflight.
 export function checkFidelity(
   doc: PDFDocument,
   pages: PDFPage[],
   plan: ResolvedPlan,
+  rawPlan: CompositionPlan,
   excludeFiles: ReadonlySet<number> = new Set(),
-): void {
-  const flags = documentFeatures(doc);
-  if (flags.certified) throw new Error('Cannot change a certified PDF.');
-  if (flags.form) throw new Error('Cannot safely compose XFA forms.');
-  // A stored print range addresses page numbers, not page references. A
-  // combined sheet can contain both included and excluded source pages.
-  if (plan.structural && flags.printRange)
-    throw new Error('Cannot preserve the default print range after changing the page sequence.');
-  if (plan.structural && flags.structured)
-    throw new Error('Cannot remap page labels, structure, threads or document editing data.');
+  grantedRemovals: ReadonlySet<StructuralRemoval> = new Set(),
+  expectedConsentKey?: string,
+): { removals: Set<StructuralRemoval> } {
+  const features = { ...documentFeatures(doc, pages), pages: pages.map(pageFeatures) };
+  const policy = evaluateCompositionPolicy(features, rawPlan);
+  if (policy.issue) {
+    switch (policy.code) {
+      case 'certified':
+        throw new Error('Cannot change a certified PDF.');
+      case 'xfa':
+        throw new Error('Cannot safely compose XFA forms.');
+      case 'privateData':
+        throw new Error('Cannot transform a page with editable or private page data.');
+      case 'transparency': {
+        const detail =
+          policy.page !== undefined ? features.pages[policy.page]?.transparencyReason : undefined;
+        throw new Error(
+          detail
+            ? `Cannot preserve a page transparency group when embedding. ${detail}`
+            : 'Cannot preserve a page transparency group when embedding.',
+        );
+      }
+      case 'tabOrder':
+        throw new Error('Unsupported page tab order.');
+      case 'annotations':
+        throw new Error('Cannot preserve annotations, links or form fields in a composed or omitted page.');
+      case 'unsupportedFiles':
+        throw new Error(`Cannot preserve associated files on page ${(policy.page ?? 0) + 1}.`);
+      case 'other':
+        throw new Error('Cannot safely discard additional page information.');
+      default:
+        throw new Error(policy.issue);
+    }
+  }
+  const missing = missingConsent(policy.removals, [...grantedRemovals]);
+  if (missing.length) {
+    const names = missing.map((item) => REMOVAL_DETAILS[item].label.toLowerCase()).join(', ');
+    throw new Error(`Explicit consent required to remove ${names}.`);
+  }
+  for (const idx of policy.omitted) {
+    if (!excludeFiles.has(idx)) {
+      throw new Error(`Cannot preserve associated files on page ${idx + 1}.`);
+    }
+  }
+  // A list of removals alone cannot establish consent for this arrangement.
+  const requiresConsent = policy.removals.length > 0 || policy.omitted.length > 0;
+  if ((requiresConsent || expectedConsentKey !== undefined) && expectedConsentKey !== policy.consentKey) {
+    throw new Error('Document consent does not match the current arrangement.');
+  }
+
   for (const [index, page] of pages.entries()) {
     const node = page.node;
     const crop = plan.crops.get(index);
     const removed = !plan.retained.has(index);
     const embed = plan.embedded.has(index);
     if (!removed && !embed && !crop) continue;
-    const features = pageFeatures(page);
-    if (features.privateData) throw new Error('Cannot transform a page with editable or private page data.');
+    const pf = features.pages[index];
+    if (pf.privateData) throw new Error('Cannot transform a page with editable or private page data.');
     const annotations = node.Annots()?.asArray() ?? [];
     if (annotations.length && removed && !embed) {
       throw new Error('Cannot preserve annotations, links or form fields in a composed or omitted page.');
@@ -128,19 +197,21 @@ export function checkFidelity(
         if (box && !inside(box, crop)) throw new Error('Crop conflicts with existing print boxes.');
       }
     }
-    if ((removed || embed) && features.tabOrder) throw new Error('Unsupported page tab order.');
-    if (embed && features.transparency)
+    if ((removed || embed) && pf.tabOrder) throw new Error('Unsupported page tab order.');
+    if (embed && pf.transparency)
       throw new Error('Cannot preserve a page transparency group when embedding.');
     if (
       removed &&
-      features.files !== 'none' &&
-      (features.files === 'unsupported' || (!embed && !excludeFiles.has(index)))
+      pf.files !== 'none' &&
+      (pf.files === 'unsupported' || (!embed && !excludeFiles.has(index)))
     )
       throw new Error(`Cannot preserve associated files on page ${index + 1}.`);
-    if (removed && features.other) {
+    if (removed && pf.other) {
       throw new Error('Cannot safely discard additional page information.');
     }
   }
+
+  return { removals: new Set(policy.removals) };
 }
 
 // Coordinates in an explicit destination stay in native user space. A Fit
@@ -189,8 +260,10 @@ export function checkReferences(
   doc: PDFDocument,
   removed: Set<PDFRef>,
   crops = new Map<PDFRef, PdfBox>(),
-): Set<PDFDict> {
+  droppingTags = false,
+): { associations: Set<PDFDict>; tagFiles: Set<PDFObject> } {
   const associations = new Set<PDFDict>();
+  const tagFiles = new Set<PDFObject>();
   const seen = new Set<PDFObject>();
   const pending: PDFObject[] = Object.values(doc.context.trailerInfo);
   while (pending.length) {
@@ -208,9 +281,21 @@ export function checkReferences(
       if (crops.size) checkDestination(obj, crops);
       for (const item of obj.asArray()) pending.push(item);
     } else if (obj instanceof PDFDict) {
-      // Page associations are handled by checkFidelity and embed. Other
-      // owners (including earlier compositions) must stay reachable intact.
-      if (!(obj instanceof PDFPageLeaf) && obj.has(key('AF'))) associations.add(obj);
+      // Page associations are handled by checkFidelity and embed. When tags are
+      // explicitly removed, StructElem /AF wrappers disappear, so verify their
+      // actual Filespec/EmbeddedFile targets remain reachable elsewhere (e.g. Names.EmbeddedFiles).
+      if (!(obj instanceof PDFPageLeaf) && obj.has(key('AF'))) {
+        if (droppingTags && obj.lookup(key('Type')) === key('StructElem')) {
+          const af = obj.lookup(key('AF'));
+          if (af instanceof PDFArray) {
+            for (const item of af.asArray()) tagFiles.add(item);
+          } else if (af) {
+            tagFiles.add(af);
+          }
+        } else {
+          associations.add(obj);
+        }
+      }
       if (
         obj.has(key('ByteRange')) ||
         obj.lookup(key('Type')) === key('Sig') ||
@@ -224,5 +309,26 @@ export function checkReferences(
   if (removed.size) {
     for (const [ref] of doc.context.enumerateIndirectObjects()) if (!seen.has(ref)) doc.context.delete(ref);
   }
-  return associations;
+  return { associations, tagFiles };
+}
+
+export function isReachable(doc: PDFDocument, target: PDFObject): boolean {
+  const seen = new Set<PDFObject>();
+  const pending: PDFObject[] = Object.values(doc.context.trailerInfo);
+  while (pending.length) {
+    const obj = pending.pop()!;
+    if (obj === target) return true;
+    if (seen.has(obj)) continue;
+    seen.add(obj);
+    if (obj instanceof PDFRef) {
+      const value = doc.context.lookup(obj);
+      if (value) pending.push(value);
+    } else if (obj instanceof PDFStream) pending.push(obj.dict);
+    else if (obj instanceof PDFArray) {
+      for (const item of obj.asArray()) pending.push(item);
+    } else if (obj instanceof PDFDict) {
+      for (const [, value] of obj.entries()) pending.push(value);
+    }
+  }
+  return false;
 }

@@ -268,7 +268,7 @@ test('protected, certified and unsafe sources refuse changes and recover', async
   doc
     .getPage(0)
     .node.addContentStream(
-      doc.context.register(doc.context.flateStream('BT 7 Tr ET /Artifact << /ActualText (other) >> BDC EMC')),
+      doc.context.register(doc.context.flateStream('BI /W 1 /H 1 /BPC 8 /CS /G /F /AHx ID 80> EI')),
     );
   await stage(p, doc);
   await btn(p, 'Select all').click();
@@ -723,7 +723,7 @@ test('scanned lecture attachments follow both crops and require consent only for
 
 test('known page restrictions show a single inline recovery before export', async ({ page: p }) => {
   const doc = await notes(2);
-  doc.getPage(0).node.set(PDFName.of('Metadata'), doc.context.register(doc.context.stream('page info')));
+  doc.getPage(0).node.set(PDFName.of('UnknownPageData'), PDFString.of('keep'));
   await stage(p, doc);
   await btn(p, 'Select all').click();
   await expect(action(p)).toBeDisabled();
@@ -731,6 +731,30 @@ test('known page restrictions show a single inline recovery before export', asyn
   await expect(p.getByRole('alert')).toContainText('Page 1');
   await btn(p, 'Keep originals').click();
   await expect(p.getByRole('alert')).toHaveCount(0);
+  const { doc: output } = await save(p);
+  expect(output.getPageCount()).toBe(3);
+  expect(output.getPage(0).node.lookup(PDFName.of('UnknownPageData'), PDFString).decodeText()).toBe('keep');
+});
+
+test('page metadata consent resets after leaving and returning to the same plan', async ({ page: p }) => {
+  const doc = await notes(2);
+  doc.getPage(0).node.set(PDFName.of('Metadata'), doc.context.register(doc.context.stream('page info')));
+  await stage(p, doc);
+  await btn(p, 'Select all').click();
+  await expect(action(p)).toBeDisabled();
+  const consent = p.getByRole('switch', { name: 'Allow removing affected document structures' });
+  await expect(consent).toHaveAttribute('aria-checked', 'false');
+  await expect(p.locator('#cp-structure-note')).toContainText(/page-level metadata/i);
+  await expand(p, 'Layout and position');
+  await consent.click();
+  await expect(action(p)).toBeEnabled();
+  await menu(p, 'Destination').selectOption('insert');
+  await expect(consent).toHaveCount(0);
+  await menu(p, 'Destination').selectOption('replace');
+  await expect(consent).toHaveAttribute('aria-checked', 'false');
+  await expect(action(p)).toBeDisabled();
+  await menu(p, 'Destination').selectOption('Keep pages and insert copies');
+  await expect(consent).toHaveCount(0);
   const { doc: result } = await save(p);
   expect(result.getPageCount()).toBe(3);
   expect(result.getPage(0).node.has(PDFName.of('Metadata'))).toBe(true);
@@ -742,7 +766,7 @@ test('export failure preserves scroll, layout, choices and crops for a safe chan
   doc
     .getPage(0)
     .node.addContentStream(
-      doc.context.register(doc.context.flateStream('BT 7 Tr ET /Artifact << /ActualText (other) >> BDC EMC')),
+      doc.context.register(doc.context.flateStream('BI /W 1 /H 1 /BPC 8 /CS /G /F /AHx ID 80> EI')),
     );
   await stage(p, doc);
   await crop(p, 1);
@@ -809,6 +833,13 @@ test('omitting an association warns about shared files and preserves the documen
   const consent = p.getByRole('switch', { name: 'Exclude attached files' });
   await expect(action(p)).toBeDisabled();
   await consent.click();
+  await expect(action(p)).toBeEnabled();
+  await p.getByRole('switch', { name: 'Keep other pages' }).click();
+  await expect(consent).toHaveCount(0);
+  await p.getByRole('switch', { name: 'Keep other pages' }).click();
+  await expect(consent).toHaveAttribute('aria-checked', 'false');
+  await expect(action(p)).toBeDisabled();
+  await consent.click();
   const { path } = await save(p);
   const attachment = test.info().outputPath('shared.txt');
   execFileSync('pdfdetach', ['-save', '1', '-o', attachment, path]);
@@ -818,7 +849,7 @@ test('omitting an association warns about shared files and preserves the documen
   await expect(action(p)).toBeDisabled();
 });
 
-test('saved print ranges block rearrangement before export and allow an in-place crop', async ({
+test('saved print ranges require consent when ambiguous and stay intact on Separate or in-place crop', async ({
   page: p,
 }) => {
   const doc = await notes(2);
@@ -827,13 +858,29 @@ test('saved print ranges block rearrangement before export and allow an in-place
   await crop(p, 1);
   await btn(p, 'Select Page 2').click();
   await expect(action(p)).toBeDisabled();
-  await expect(p.getByRole('alert')).toContainText('saved print range');
+  const consent = p.getByRole('switch', { name: 'Allow removing affected document structures' });
+  await expect(consent).toHaveAttribute('aria-checked', 'false');
+  await expect(p.locator('#cp-structure-note')).toContainText(/default print range/i);
   await expand(p, 'Layout and position');
   await choose(p, 'Separate');
-  await expect(p.getByRole('alert')).toHaveCount(0);
+  await expect(consent).toHaveCount(0);
   const { doc: output } = await save(p);
   expect(output.getPages().map((page) => page.getHeight())).toEqual([300, 600]);
   expect(output.catalog.getOrCreateViewerPreferences().getPrintPageRange()).toEqual([{ start: 1, end: 1 }]);
+  // Now verify explicit consent path on ambiguous 2-up composition
+  await stage(p, doc);
+  await crop(p, 1);
+  await btn(p, 'Select Page 2').click();
+  await expect(action(p)).toBeDisabled();
+  await consent.click();
+  await expect(consent).toHaveAttribute('aria-checked', 'true');
+  await expect(action(p)).toBeEnabled();
+  await consent.click();
+  await expect(action(p)).toBeDisabled();
+  await consent.click();
+  const { doc: combined } = await save(p);
+  expect(combined.getPageCount()).toBe(1);
+  expect(combined.catalog.getOrCreateViewerPreferences().dict.has(PDFName.of('PrintPageRange'))).toBe(false);
 });
 
 test('reopening a combined sheet protects nested files and recovers by keeping other pages', async ({

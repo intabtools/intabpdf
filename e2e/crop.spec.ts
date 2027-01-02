@@ -4,16 +4,13 @@ import { PDFDocument, PDFName, degrees, rgb, rectangle, clip, endPath } from 'pd
 import { execFileSync } from 'node:child_process';
 import { readFile, writeFile } from 'node:fs/promises';
 
-async function fixture(unsafe = false) {
+async function fixture(markedContent?: string) {
   const doc = await PDFDocument.create();
   const p = doc.addPage([300, 600]);
   p.drawText('NOTES', { x: 25, y: 500, size: 18 });
   p.drawText('ANSWERS', { x: 25, y: 100, size: 18 });
   p.drawRectangle({ x: 220, y: 120, width: 40, height: 40, color: rgb(0, 0, 0) });
-  if (unsafe)
-    p.node.addContentStream(
-      doc.context.register(doc.context.flateStream('BT 7 Tr ET /Artifact << /ActualText (other) >> BDC EMC')),
-    );
+  if (markedContent) p.node.addContentStream(doc.context.register(doc.context.flateStream(markedContent)));
   const rotated = doc.addPage([400, 300]);
   rotated.setRotation(degrees(90));
   rotated.drawText('MEMO', { x: 24, y: 250, size: 12 });
@@ -131,12 +128,24 @@ test('paper size, output preview, cancellation and retry keep the crop and sourc
   expect(image.subarray(90000).every((x) => x === 255)).toBe(true);
 });
 
+test('empty marked content allows Keep size without adding replacement text', async ({ page }) => {
+  await stage(page, await fixture('BT 7 Tr ET /Artifact << /ActualText (other) >> BDC EMC'));
+  await ready(page);
+  await button(page, 'Top').click();
+  await choose(page, 'Keep size');
+  const { pdf, path } = await save(page);
+  expect(pdf.getPage(0).getSize()).toEqual({ width: 300, height: 600 });
+  const text = execFileSync('pdftotext', ['-f', '1', '-l', '1', path, '-'], { encoding: 'utf8' });
+  expect(text.trim()).toBe('NOTES');
+});
+
 test('unsafe placement refuses, then a native tight crop succeeds', async ({ page }) => {
-  await stage(page, await fixture(true));
+  await stage(page, await fixture('/Span << /ActualText (other) >> BDC 20 20 40 40 re f EMC'));
   await ready(page);
   await button(page, 'Top').click();
   await choose(page, 'Keep size');
   await button(page, 'Crop PDF').click();
+  await expect(page.getByRole('alert')).toContainText('replacement text');
   await expect(page.getByRole('alert')).toContainText('Try Fit to crop');
   await button(page, 'Try again').click();
   await choose(page, 'Fit to crop');

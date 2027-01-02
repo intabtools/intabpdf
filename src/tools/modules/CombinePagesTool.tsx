@@ -21,7 +21,7 @@ import { useShell } from '../../hooks/useShell';
 import { useToast } from '../../hooks/useToast';
 import { getPlatformType } from '../../platform';
 import type { CompositionPlan } from '../../core/composition/plan';
-import { preflight, exportIssue } from './combine/compatibility';
+import { preflight, exportIssue, REMOVAL_DETAILS } from './combine/compatibility';
 import { Desk } from './combine/Desk';
 import { identify, placeOne } from './combine/placement';
 import { Arrangement } from './combine/Arrangement';
@@ -98,7 +98,8 @@ function Workspace({
   }, [shell, setActiveWorkspace]);
   const [range, enter] = useState('');
   const [failure, report] = useState<{ output: CompositionPlan; message: string }>();
-  const [consent, confirmOmission] = useState<CompositionPlan>();
+  const [consent, confirmOmission] = useState<string>();
+  const [structureConsent, confirmStructure] = useState<string>();
   const previous = extraState?.combine as Restore | undefined;
   const saved = previous?.fileId === fileId ? previous : undefined;
   const [history, record] = useState<History>(saved?.history ?? { past: [], future: [] });
@@ -134,8 +135,18 @@ function Workspace({
   );
   const visible = proposal?.sheets ?? sheets;
   const composition = useMemo(() => plan(fileId, pages, visible), [fileId, pages, visible]);
-  const { omitted, issue, keep } = useMemo(() => preflight(features, composition), [features, composition]);
+  const { omitted, removals, issue, keep, consentKey } = useMemo(
+    () => preflight(features, composition),
+    [features, composition],
+  );
+  // Permanently clear prior consent whenever the effective plan or required removals change,
+  // so toggling away and back never silently re-activates stale consent.
+  if (consent !== undefined && consent !== consentKey) confirmOmission(undefined);
+  if (structureConsent !== undefined && structureConsent !== consentKey) confirmStructure(undefined);
   const problem = issue ?? (failure?.output === composition ? failure.message : undefined);
+  const needsFileConsent = omitted.length > 0 && consent !== consentKey;
+  const needsStructureConsent = removals.length > 0 && structureConsent !== consentKey;
+  const exportBlocked = !!problem || needsFileConsent || needsStructureConsent;
   const displayed = proposal ? Math.min(looking ?? proposal.position, visible.length - 1) : current;
   const preview = visible[displayed];
   const names = visible.map(({ items }, i) => {
@@ -306,7 +317,7 @@ function Workspace({
     focusPreview(item === undefined);
   }
   function run(destination?: 'save' | 'preview') {
-    if (problem || (omitted.length && consent !== composition)) return;
+    if (exportBlocked) return;
     const result = proposal ? { groups: proposal.groups, saved: book.saved } : book;
     if (destination !== 'preview')
       onExtraStateChange?.('combine', {
@@ -324,7 +335,14 @@ function Workspace({
           ? Promise.resolve(generated.bytes)
           : pdfProcessingService.execute(
               'compose',
-              { sourceId: fileId, buffer: bytes, plan: composition, excludeFilesOnOmittedPages: omitted },
+              {
+                sourceId: fileId,
+                buffer: bytes,
+                plan: composition,
+                excludeFilesOnOmittedPages: omitted,
+                removeStructures: removals,
+                consentKey,
+              },
               { signal },
             ),
       (error) => {
@@ -395,6 +413,24 @@ function Workspace({
           )}
         </NoticeBanner>
       )}
+      {!problem && !!removals.length && (
+        <div className="sw">
+          <span>
+            Allow removing {removals.length === 1 ? 'document structure' : `${removals.length} document structures`} for this output
+            <small id="cp-structure-note">
+              {removals.map((r) => `${REMOVAL_DETAILS[r].label}: ${REMOVAL_DETAILS[r].consequence}`).join(' ')}
+            </small>
+          </span>
+          <button
+            role="switch"
+            aria-label="Allow removing affected document structures"
+            aria-describedby="cp-structure-note"
+            aria-checked={structureConsent === consentKey}
+            className={structureConsent === consentKey ? 'tg on' : 'tg'}
+            onClick={() => confirmStructure(structureConsent === consentKey ? undefined : consentKey)}
+          />
+        </div>
+      )}
       {!problem && !!omitted.length && (
         <div className="sw">
           <span>
@@ -405,9 +441,9 @@ function Workspace({
             role="switch"
             aria-label="Exclude attached files"
             aria-describedby="cp-attachment-note"
-            aria-checked={consent === composition}
-            className={consent === composition ? 'tg on' : 'tg'}
-            onClick={() => confirmOmission(consent === composition ? undefined : composition)}
+            aria-checked={consent === consentKey}
+            className={consent === consentKey ? 'tg on' : 'tg'}
+            onClick={() => confirmOmission(consent === consentKey ? undefined : consentKey)}
           />
         </div>
       )}
@@ -425,15 +461,7 @@ function Workspace({
       {fullPageOnly && <small>Choose another page to combine.</small>}
       <button
         className="cta cp-create"
-        disabled={
-          isProcessing ||
-          !!draft ||
-          !!reset ||
-          !!range ||
-          !!problem ||
-          fullPageOnly ||
-          (!!omitted.length && consent !== composition)
-        }
+        disabled={isProcessing || !!draft || !!reset || !!range || fullPageOnly || exportBlocked}
         onClick={() => run()}
       >
         <FileOutput size={17} />
@@ -473,7 +501,7 @@ function Workspace({
         run={(preview) => run(preview ? 'preview' : 'save')}
         generated={previewing && generated?.plan === composition ? generated.bytes : undefined}
         back={() => previewPdf(false)}
-        disabled={isProcessing || !!problem || (!!omitted.length && consent !== composition)}
+        disabled={isProcessing || exportBlocked}
       />
     );
   const previewPane = (

@@ -8,7 +8,7 @@ const key = PDFName.of;
 
 // Flatten the surviving pairs in sorted order. This also removes stale /Limits
 // and empty branches when a destination or structure parent disappears.
-function filterTree(root: PDFDict, pairs: 'Names' | 'Nums', keep: (k: PDFObject, v: PDFObject) => boolean) {
+export function filterTree(root: PDFDict, pairs: 'Names' | 'Nums', keep: (k: PDFObject, v: PDFObject) => boolean) {
   const result = root.context.obj([]);
   const visited = new Set<PDFDict>();
   function visit(node: PDFDict) {

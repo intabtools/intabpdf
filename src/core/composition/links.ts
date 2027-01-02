@@ -90,13 +90,18 @@ const linkKeys = new Set([
   'Dest',
   'H',
   'Border',
+  'BS',
   'C',
   'Contents',
   'M',
 ]);
-function validateLink(link: PDFDict, source: PDFPage) {
+function validateLink(link: PDFDict, source: PDFPage, allowStructParent: boolean) {
   valid(
-    link.lookup(key('Subtype')) === key('Link') && link.keys().every((k) => linkKeys.has(k.decodeText())),
+    link.lookup(key('Subtype')) === key('Link') &&
+      link.keys().every((k) => {
+        const name = k.decodeText();
+        return linkKeys.has(name) || (allowStructParent && name === 'StructParent');
+      }),
     'Only simple links can move. Keep pages with fields, appearances or other annotations.',
   );
   valid(!link.has(key('P')) || link.get(key('P')) === source.ref, 'Inconsistent source page.');
@@ -107,6 +112,14 @@ function validateLink(link: PDFDict, source: PDFPage) {
     !border || (border.size() === 3 && [0, 1, 2].every((i) => coordinate(border, i) === 0)),
     'Unsupported link border.',
   );
+  const bs = link.lookupMaybe(key('BS'), PDFDict);
+  if (bs) {
+    const width = bs.lookupMaybe(key('W'), PDFNumber)?.asNumber();
+    valid(
+      width === 0 && bs.keys().every((k) => ['Type', 'W', 'S'].includes(k.decodeText())),
+      'Unsupported link border style.',
+    );
+  }
   const action = link.lookupMaybe(key('A'), PDFDict);
   valid(!!action !== link.has(key('Dest')), 'Expected one link action.');
   if (!action) return;
@@ -121,6 +134,13 @@ function validateLink(link: PDFDict, source: PDFPage) {
     const value = action.lookup(key('URI'));
     valid(value instanceof PDFString || value instanceof PDFHexString, 'Invalid URI.');
     const url = value.decodeText();
+    if (/^mailto:/i.test(url)) {
+      valid(
+        /^mailto:[A-Za-z0-9._+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$/i.test(url),
+        'Invalid mailto address.',
+      );
+      return;
+    }
     let parsed: URL;
     try {
       parsed = new URL(url);
@@ -154,6 +174,7 @@ export async function placeLinks(
   plan: ResolvedPlan,
   output: PDFPage[],
   checkpoint?: () => Promise<void>,
+  allowStructParent = false,
 ) {
   const outlines = pages[0].doc.catalog.lookup(key('Outlines'));
   const first = outlines instanceof PDFDict && outlines.lookup(key('First'));
@@ -236,7 +257,7 @@ export async function placeLinks(
         'An annotation would be omitted. Keep the source page or include the entire annotation.',
       );
       if (!copies.length && !remap) continue;
-      validateLink(link, source);
+      validateLink(link, source, allowStructParent);
       if (action?.lookup(key('S')) !== key('URI')) {
         valid(dest instanceof PDFArray && target, 'Use an explicit internal page destination.');
         if (remap) setDestination(link, action, destination(dest, target, targets.get(target) ?? []));
@@ -246,6 +267,7 @@ export async function placeLinks(
         const [a, b] = point(item, x, y),
           [c, d] = point(item, u, v);
         const copy = link.clone();
+        if (allowStructParent) copy.delete(key('StructParent'));
         copy.set(key('P'), page.ref);
         copy.set(
           key('Rect'),

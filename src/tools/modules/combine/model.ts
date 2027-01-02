@@ -209,7 +209,7 @@ export function plan(sourceId: string, pages: PageGeometry[], sheets: Output[]):
   sheets.forEach(({ items, width, height, layout }, i) => {
     const id = sheets[i].uid ?? String(i),
       p = items[0]?.piece;
-    if (!layout && leaves.get(p.page) === p) {
+    if (!layout && p && leaves.get(p.page) === p) {
       leaves.delete(p.page);
       result.sheets.push(
         same(p.margins, full)

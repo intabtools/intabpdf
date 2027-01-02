@@ -14,14 +14,25 @@ import {
 import { loadEditablePdf } from '../editablePdf';
 import { placementMatrix, placeLinks } from './links';
 import { contentReader } from './content';
-import { checkFidelity, checkReferences } from './fidelity';
+import { checkFidelity, checkReferences, isReachable } from './fidelity';
 import { resolvePlan, type CompositionPlan, type Region, type ResolvedPlan } from './plan';
+import {
+  applyPrintRangeRemap,
+  applyStructuralRemovals,
+  remapPageLabels,
+  stripFormStructParents,
+  sweepUnreachableObjects,
+  type StructuralRemoval,
+} from './structures';
+import { applyPageTransparencyGroup } from './transparency';
 
 export type CompositionRequest = {
   buffer: Uint8Array;
   sourceId: string;
   plan: CompositionPlan;
   excludeFilesOnOmittedPages?: number[];
+  removeStructures?: StructuralRemoval[];
+  consentKey?: string;
 };
 
 export function exportComposition(request: CompositionRequest, signal?: AbortSignal): Promise<Uint8Array> {
@@ -32,6 +43,8 @@ export function exportComposition(request: CompositionRequest, signal?: AbortSig
     request.plan,
     signal,
     request.excludeFilesOnOmittedPages,
+    request.removeStructures,
+    request.consentKey,
   );
 }
 
@@ -79,11 +92,14 @@ async function embed(
   if (resources) leaf.set(PDFName.Resources, resources.clone());
   const form = await doc.embedPage(PDFPage.of(leaf, page.ref, doc), region.box);
   await form.embed();
+  const formStream = doc.context.lookup(form.ref, PDFStream);
+  // Preserve page-level transparency group semantics on the Form XObject (isolated /I true).
+  applyPageTransparencyGroup(formStream, page);
   // Associate each file with its own source artwork, not the entire combined
   // page. Identically named attachments from different scans stay distinct.
   const af = PDFName.of('AF');
   const files = page.node.get(af);
-  if (files) doc.context.lookup(form.ref, PDFStream).dict.set(af, files);
+  if (files) formStream.dict.set(af, files);
   return form.ref;
 }
 
@@ -91,7 +107,7 @@ async function buildSheets(
   doc: PDFDocument,
   plan: ResolvedPlan,
   checkpoint?: () => Promise<void>,
-): Promise<PDFPage[]> {
+): Promise<{ pages: PDFPage[]; formRefs: PDFRef[] }> {
   const regionContents = contentReader(checkpoint);
   const forms = new Map<string, PDFRef>();
   const result: PDFPage[] = [];
@@ -102,6 +118,10 @@ async function buildSheets(
       continue;
     }
     const page = PDFPage.create(doc);
+    // Composed sheets define fresh MediaBox/CropBox bounds [0, 0, w, h].
+    // Source-page BleedBox, TrimBox and ArtBox are intentionally not copied onto
+    // multi-up or replaced sheets because their coordinates no longer match the
+    // combined sheet geometry; retained/in-place cropped original pages keep theirs.
     page.setMediaBox(0, 0, sheet.width, sheet.height);
     page.setCropBox(0, 0, sheet.width, sheet.height);
     page.setRotation(degrees(0));
@@ -123,7 +143,7 @@ async function buildSheets(
     }
     result.push(page);
   }
-  return result;
+  return { pages: result, formRefs: [...forms.values()] };
 }
 
 /** Native visual composition proof. This does not redact clipped content. */
@@ -132,6 +152,8 @@ export async function composePdf(
   plan: CompositionPlan,
   signal?: AbortSignal,
   excludeFilesOnOmittedPages?: number[],
+  removeStructures?: StructuralRemoval[],
+  consentKey?: string,
 ): Promise<Uint8Array> {
   signal?.throwIfAborted();
   const checkpoint = signal && fallbackCheckpoint(signal);
@@ -142,14 +164,25 @@ export async function composePdf(
   const resolved = resolvePlan(pages, plan);
   if (checkpoint) await checkpoint();
   if (!resolved.structural && !resolved.crops.size) return source.bytes.slice();
-  checkFidelity(doc, pages, resolved, new Set(excludeFilesOnOmittedPages));
+  const { removals } = checkFidelity(
+    doc,
+    pages,
+    resolved,
+    plan,
+    new Set(excludeFilesOnOmittedPages),
+    new Set(removeStructures),
+    consentKey,
+  );
   const crops = new Map([...resolved.crops].map(([index, box]) => [pages[index].ref, box]));
-  const associations = checkReferences(doc, new Set(), crops);
+  const { associations, tagFiles } = checkReferences(doc, new Set(), crops, removals.has('tags'));
   if (checkpoint) await checkpoint();
   const removed = new Set<PDFRef>();
+  let formRefs: PDFRef[] = [];
   if (resolved.structural) {
-    const result = await buildSheets(doc, resolved, checkpoint);
-    await placeLinks(pages, resolved, result, checkpoint);
+    const built = await buildSheets(doc, resolved, checkpoint);
+    const result = built.pages;
+    formRefs = built.formRefs;
+    await placeLinks(pages, resolved, result, checkpoint, removals.has('tags'));
     for (const [index, page] of pages.entries()) {
       if (!resolved.retained.has(index)) {
         removed.add(page.ref);
@@ -170,6 +203,12 @@ export async function composePdf(
       if (checkpoint) await checkpoint();
       doc.addPage(page);
     }
+    remapPageLabels(doc, pages.length, resolved);
+    applyPrintRangeRemap(doc, pages.length, resolved, removals.has('printRange'));
+  }
+  if (removals.size) {
+    applyStructuralRemovals(doc, pages, removals);
+    if (removals.has('tags') && formRefs.length) stripFormStructParents(doc, formRefs);
   }
   for (const [index, { left, bottom, right, top }] of resolved.crops) {
     if (checkpoint) await checkpoint();
@@ -179,11 +218,17 @@ export async function composePdf(
       page.node.set(key, doc.context.obj([left, bottom, right, top]));
     }
   }
-  if (removed.size) {
+  if (removed.size || removals.size) {
     const remaining = checkReferences(doc, removed);
     for (const owner of associations) {
-      if (!remaining.has(owner)) throw new Error('Cannot discard artwork with associated files.');
+      if (!remaining.associations.has(owner))
+        throw new Error('Cannot discard artwork with associated files.');
     }
+    for (const file of tagFiles) {
+      if (!isReachable(doc, file))
+        throw new Error('Cannot discard artwork with associated files.');
+    }
+    sweepUnreachableObjects(doc);
   }
   if (checkpoint) await checkpoint();
   const output = await doc.save({ updateFieldAppearances: false });

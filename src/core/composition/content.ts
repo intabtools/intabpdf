@@ -7,7 +7,7 @@ import {
   PDFString,
   type PDFPage,
 } from 'pdf-lib';
-import type { PdfBox } from '../pageGeometry';
+import { pageGeometry, type PdfBox } from '../pageGeometry';
 import { requireContent as check, textMetrics } from './textMetrics';
 
 const key = PDFName.of;
@@ -63,10 +63,105 @@ async function instructions(page: PDFPage, checkpoint?: Checkpoint) {
 
 const space = /[\0\t\n\f\r ]/;
 const boundary = /[\0\t\n\f\r ()<>[\]{}/%]/;
-type Operand = number | string | Uint8Array;
+// PDF names can use #xx escapes even in marked-content tags and keys.
+function contentName(token: string) {
+  check(!/#(?![0-9a-f]{2})/i.test(token), 'Invalid PDF name escape.');
+  return token.replace(/#([0-9a-f]{2})/gi, (_, hex) => String.fromCharCode(parseInt(hex, 16)));
+}
+
+type DictOperand = { kind: 'dict'; hasOC: boolean; hasActualText: boolean };
+type Operand = number | string | Uint8Array | DictOperand;
 const paint = new Set(
   'w J j M d ri i m l c v y h re S s f F f* B B* b b* n W W* CS cs SC SCN sc scn G g RG rg K k sh'.split(' '),
 );
+
+// Parse a balanced inline PDF dictionary (e.g. for BDC/DP marked-content properties).
+// Returns the index immediately after the closing ">>" and flags /OC or /ActualText keys.
+function skipInlineDict(s: string, start: number): { end: number; operand: DictOperand } {
+  let i = start + 2;
+  let depth = 1;
+  let hasOC = false;
+  let hasActualText = false;
+  let expectKey = true;
+  let arrayDepth = 0;
+  while (i < s.length && depth > 0) {
+    check(depth <= 16 && i - start <= 65536, 'Marked content dictionary exceeds inspection budget.');
+    const c = s[i];
+    if (space.test(c)) {
+      i++;
+      continue;
+    }
+    if (c === '%') {
+      while (i < s.length && !/[\r\n]/.test(s[i])) i++;
+      continue;
+    }
+    if (c === '(') {
+      i++;
+      let parens = 1;
+      while (i < s.length && parens) {
+        const a = s[i++];
+        if (a === '\\') i++;
+        else if (a === '(') parens++;
+        else if (a === ')') parens--;
+      }
+      check(!parens, 'Unterminated string in marked content dictionary.');
+      if (arrayDepth === 0) expectKey = true;
+      continue;
+    }
+    if (c === '<' && s[i + 1] === '<') {
+      depth++;
+      i += 2;
+      expectKey = true;
+      continue;
+    }
+    if (c === '>' && s[i + 1] === '>') {
+      depth--;
+      i += 2;
+      if (depth > 0 && arrayDepth === 0) expectKey = true;
+      continue;
+    }
+    if (c === '<') {
+      const end = s.indexOf('>', i + 1);
+      check(end >= 0, 'Unterminated hex string in marked content dictionary.');
+      i = end + 1;
+      if (arrayDepth === 0) expectKey = true;
+      continue;
+    }
+    if (c === '[') {
+      arrayDepth++;
+      i++;
+      continue;
+    }
+    if (c === ']') {
+      check(arrayDepth > 0, 'Unbalanced array in marked content dictionary.');
+      arrayDepth--;
+      i++;
+      if (arrayDepth === 0) expectKey = true;
+      continue;
+    }
+    if (c === '/') {
+      const nameStart = i + 1;
+      i++;
+      while (i < s.length && !boundary.test(s[i])) i++;
+      const name = contentName(s.slice(nameStart, i));
+      if (expectKey && arrayDepth === 0) {
+        if (name === 'OC') hasOC = true;
+        if (name === 'ActualText') hasActualText = true;
+        expectKey = false;
+      } else {
+        if (name === 'OCG' || name === 'OCMD') hasOC = true;
+        if (arrayDepth === 0) expectKey = true;
+      }
+      continue;
+    }
+    // Reject unmatched delimiters rather than spinning at the same byte.
+    check(!boundary.test(c), 'Unexpected delimiter in marked content dictionary.');
+    while (i < s.length && !boundary.test(s[i])) i++;
+    if (arrayDepth === 0) expectKey = true;
+  }
+  check(depth === 0 && arrayDepth === 0, 'Unterminated marked content dictionary.');
+  return { end: i, operand: { kind: 'dict', hasOC, hasActualText } };
+}
 
 // Decode without allocating a substring and calling parseInt for each byte.
 const digits = new Int8Array(256).fill(-1);
@@ -146,7 +241,13 @@ function* operations(bytes: Uint8Array) {
       continue;
     }
     if (c === '<') {
-      check(s[i] !== '<', 'Marked content dictionaries require separate review.');
+      if (s[i] === '<') {
+        check(!array && !closed, 'Unsupported dictionary in array.');
+        const { end, operand } = skipInlineDict(s, start);
+        args.push(operand);
+        i = end;
+        continue;
+      }
       const end = s.indexOf('>', i);
       check(end >= 0, 'Unterminated hex string.');
       check(end - i <= 131072, 'Hex text exceeds the inspection budget.');
@@ -157,7 +258,7 @@ function* operations(bytes: Uint8Array) {
     while (i < s.length && !boundary.test(s[i])) i++;
     const token = s.slice(start, i);
     if (c === '/') {
-      args.push(token.slice(1));
+      args.push(contentName(token.slice(1)));
       continue;
     }
     if (/^[+-]?(?:\d+\.?\d*|\.\d+)$/.test(token)) {
@@ -236,13 +337,19 @@ function measure(state: State, line: Matrix, args: Operand[], begin: number, end
     right: last + right * dx,
     bottom: baseline + Math.min(bottom * dy, top * dy),
     top: baseline + Math.max(bottom * dy, top * dy),
+    actualText: false,
   };
 }
 
 type Run = NonNullable<ReturnType<typeof measure>>;
 function excluded(run: Run, box: PdfBox) {
-  if (run.top < box.bottom || run.bottom > box.top || run.right < box.left || run.left > box.right)
+  if (run.top < box.bottom || run.bottom > box.top || run.right < box.left || run.left > box.right) {
+    check(
+      !run.actualText,
+      'Crop would exclude replacement text (ActualText). Keep the full sequence or move the crop edge.',
+    );
     return true;
+  }
   const { baseline } = run;
   // If a baseline is outside but the global font envelope overlaps, we
   // cannot tell whether a descender or accent paints inside. Do not guess.
@@ -257,6 +364,26 @@ function excluded(run: Run, box: PdfBox) {
   return false;
 }
 
+function inspectMarkedProperties(
+  resources: PDFDict | undefined,
+  operand: Operand,
+): { hasActualText: boolean } {
+  if (typeof operand === 'object' && operand !== null && 'kind' in operand) {
+    check(!operand.hasOC, 'Unsupported optional content layer.');
+    return { hasActualText: operand.hasActualText };
+  }
+  check(typeof operand === 'string', 'Invalid marked content properties.');
+  const props = resources?.lookupMaybe(key('Properties'), PDFDict)?.lookup(key(operand));
+  check(props instanceof PDFDict, 'Missing Properties resource.');
+  const type = props.lookup(key('Type'));
+  check(type !== key('OCG') && type !== key('OCMD'), 'Unsupported optional content layer.');
+  return { hasActualText: props.has(key('ActualText')) };
+}
+
+const nonTextPaint = new Set(
+  'S s f F f* B B* b b* sh Do'.split(' '),
+);
+
 async function analyze(
   page: PDFPage,
   tables: WeakMap<PDFDict, ReturnType<typeof textMetrics>>,
@@ -267,14 +394,19 @@ async function analyze(
   const resources = page.node.Resources();
   const fonts = new Map<string, ReturnType<typeof textMetrics>>();
   const stack: State[] = [];
+  const markStack: { tag: string; actualText: boolean }[] = [];
+  let actualTextDepth = 0;
+  let actualTextHasNonText = false;
   let state: State = { ctm: identity, size: 0, rise: 0, leading: 0, spacing: 0, word: 0, scale: 1, mode: 0 };
   let line: Matrix = identity,
     text = false,
     shown = false,
-    marks = 0,
     steps = 0;
   for (const { op, args, begin, end, closed } of operations(bytes)) {
     if (checkpoint && ++steps % 256 === 0) await checkpoint();
+    if (actualTextDepth > 0 && nonTextPaint.has(op)) {
+      actualTextHasNonText = true;
+    }
     if (paint.has(op)) continue;
     const numbers = (n: number) => {
       check(args.length === n && args.every((x) => typeof x === 'number'), 'Invalid drawing operands.');
@@ -318,12 +450,39 @@ async function analyze(
         );
         break;
       }
-      case 'BMC':
-        marks++;
+      case 'BMC': {
+        check(args.length === 1 && typeof args[0] === 'string', 'Invalid marked content tag.');
+        check(args[0] !== 'OC', 'Unsupported optional content layer.');
+        check(markStack.length < 256, 'Unsupported marked content nesting.');
+        markStack.push({ tag: args[0], actualText: false });
         break;
-      case 'EMC':
-        check(--marks >= 0, 'Unbalanced marked content.');
+      }
+      case 'BDC': {
+        check(args.length === 2 && typeof args[0] === 'string', 'Invalid marked content operands.');
+        check(args[0] !== 'OC', 'Unsupported optional content layer.');
+        check(markStack.length < 256, 'Unsupported marked content nesting.');
+        const { hasActualText } = inspectMarkedProperties(resources, args[1]);
+        if (hasActualText) actualTextDepth++;
+        markStack.push({ tag: args[0], actualText: hasActualText });
         break;
+      }
+      case 'MP': {
+        check(args.length === 1 && typeof args[0] === 'string', 'Invalid marked content point.');
+        check(args[0] !== 'OC', 'Unsupported optional content layer.');
+        break;
+      }
+      case 'DP': {
+        check(args.length === 2 && typeof args[0] === 'string', 'Invalid marked content point operands.');
+        check(args[0] !== 'OC', 'Unsupported optional content layer.');
+        inspectMarkedProperties(resources, args[1]);
+        break;
+      }
+      case 'EMC': {
+        const entry = markStack.pop();
+        check(entry, 'Unbalanced marked content.');
+        if (entry.actualText) actualTextDepth--;
+        break;
+      }
       case 'BT':
         check(!text, 'Nested text object.');
         text = true;
@@ -394,6 +553,7 @@ async function analyze(
         // independently of that advance. Leave all graphics and text state intact.
         const run = measure(state, line, args, begin, end);
         if (run) {
+          run.actualText = actualTextDepth > 0;
           check(runs.length < 65536, 'Page exceeds the text run inspection budget.');
           runs.push(run);
         }
@@ -406,8 +566,19 @@ async function analyze(
         );
     }
   }
-  check(!stack.length && !text && !marks, 'Unbalanced page content.');
-  return { page, bytes, runs };
+  check(!stack.length && !text && !markStack.length, 'Unbalanced page content.');
+  return { page, bytes, runs, actualTextHasNonText };
+}
+
+function isStrictCrop(page: PDFPage, box: PdfBox): boolean {
+  const { visible } = pageGeometry(page);
+  const eps = 1e-4;
+  return (
+    box.left > visible.left + eps ||
+    box.bottom > visible.bottom + eps ||
+    box.right < visible.right - eps ||
+    box.top < visible.top - eps
+  );
 }
 
 // One export, one recent page. Never edit shared instructions or key font
@@ -420,7 +591,12 @@ export function contentReader(checkpoint?: Checkpoint) {
       recent = undefined;
       recent = await analyze(page, tables, checkpoint);
     }
-    const { bytes, runs } = recent;
+    const { bytes, runs, actualTextHasNonText } = recent;
+    if (actualTextHasNonText && isStrictCrop(page, box)) {
+      throw new Error(
+        'Crop may affect replacement text (ActualText) attached to non-text artwork. Keep the full page or move the crop edge.',
+      );
+    }
     let filtered: Uint8Array | undefined;
     for (const [index, run] of runs.entries()) {
       if (checkpoint && index % 256 === 0) await checkpoint();
