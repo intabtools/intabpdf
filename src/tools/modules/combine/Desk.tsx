@@ -454,17 +454,14 @@ export function Desk({
     <section className="cp-desk" aria-label="Combine Pages" ref={root}>
       <div className="desk-bar desk-head">
         {generated ? (
-          <button className="cp-link" onClick={back}>
+          <button className="cp-link" aria-label="Back to editing" title="Back to editing" onClick={back}>
             <ArrowLeft size={16} />
-            Back to editing
+            <span className="desk-wide">Back to editing</span>
           </button>
         ) : (
-          <>
-            <CloseDocument name={name} close={close} />
-            <strong>Combine Pages</strong>
-            <span className="desk-file desk-wide">{name}</span>
-          </>
+          <CloseDocument name={name} close={close} />
         )}
+        <strong>Combine Pages</strong>
         <span className="crop-space" />
         {!generated && (
           <>
@@ -784,6 +781,7 @@ export function Desk({
               {dedicated && <Settings2 size={16} />}
               Page settings
             </button>
+            <div className="desk-file">Source PDF · <bdi>{name}</bdi></div>
             <OutputFilenameInput
               label="Output file name"
               value={outputBaseName ?? ''}

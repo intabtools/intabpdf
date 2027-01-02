@@ -823,8 +823,11 @@ test.describe('Android document workspace', () => {
       });
     await button(p, 'Crop').waitFor();
     await composing();
-    await expect(p.locator('.desk-file')).toHaveText('Notes.pdf');
+    await expect(p.locator('.desk-head strong')).toHaveText('Combine Pages');
+    await button(p, 'More actions').tap();
+    await expect(p.locator('.desk-file bdi')).toHaveText('Notes.pdf');
     await expect(p.locator('.desk-file')).toBeVisible();
+    await p.keyboard.press('Escape');
     await expect
       .poll(() => p.locator('.cp-desk').evaluate((el) => Math.abs(innerHeight - el.clientHeight)))
       .toBeLessThan(2);

@@ -79,18 +79,15 @@ html[data-platform='electron'] .app .tp:has(> .cp-desk) {
   min-height: 54px;
 }
 .desk-head strong {
+  white-space: nowrap;
   font-size: 16px;
 }
 .desk-file {
-  margin-left: 14px;
-  max-width: 35%;
-  overflow: hidden;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
   color: var(--text-muted);
-  text-overflow: ellipsis;
-  display: block;
+  margin-block: 4px;
 }
-.desk-wide:not(.desk-file) {
+.desk-wide {
   display: inline-flex;
   align-items: center;
 }
@@ -596,23 +593,6 @@ html[data-platform='android'] :is(.desk-menu .cp-link, .desk-menu input, .desk-m
     max-width: 76px;
   }
 }
-.app:not(.web) .desk-head strong {
-  display: none;
-}
-.app:not(.web) .desk-head .desk-file {
-  display: block;
-  margin-left: 0;
-  min-width: 0;
-  max-width: 35%;
-  font-weight: 500;
-}
-@media (min-width: 560px) {
-  .app.is-workspace .desk-head strong {
-    display: block;
-    white-space: nowrap;
-    margin-right: 10px;
-  }
-}
 .desk-tools .cp-link,
 .desk-head button {
   white-space: nowrap;
@@ -628,8 +608,11 @@ html[data-platform='android'] :is(.desk-menu .cp-link, .desk-menu input, .desk-m
   .desk-tools .cp-link:not(.desk-delete) svg {
     display: none;
   }
-  .desk-head .cp-link svg {
+  .desk-head .cp-link:not([aria-label]) svg {
     display: none;
+  }
+  .desk-head .cp-link[aria-label] svg {
+    display: block;
   }
 }
 @media (max-height: 500px) and (orientation: landscape) {
