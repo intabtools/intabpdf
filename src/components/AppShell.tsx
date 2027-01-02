@@ -27,6 +27,17 @@ function surfaceRgb(element: Element): number {
   return (Number(rgb[0]) << 16) | (Number(rgb[1]) << 8) | Number(rgb[2]);
 }
 
+// Capacitor insets the WebView below the transparent system bar. Composite
+// the same CSS scrim over its decor backing, including intermediate fade frames.
+function overlayRgb(base: number, style: CSSStyleDeclaration): number {
+  const rgba = style.backgroundColor.match(/[\d.]+/g)?.map(Number);
+  if (!rgba || rgba.length < 3) return base;
+  const alpha = (rgba[3] ?? 1) * Number(style.opacity);
+  const channel = (shift: number, i: number) =>
+    Math.round(((base >> shift) & 255) * (1 - alpha) + rgba[i] * alpha);
+  return (channel(16, 0) << 16) | (channel(8, 1) << 8) | channel(0, 2);
+}
+
 interface AppShellProps {
   children: ReactNode;
   onSwitchToWeb?: () => void;
@@ -223,28 +234,44 @@ export default function AppShell({ children, onSwitchToWeb, showAppLayout = true
     const bridge = window.NativeIntent;
     if (!isAndroid || !bridge?.setSystemBarTheme) return;
 
+    let frame = 0;
     const syncBars = () => {
-      // The reader stays mounted behind Editor. Only sample a visible surface.
+      cancelAnimationFrame(frame);
+      // The reader stays mounted behind Editor. Only sample visible surfaces.
       const header = Array.from(
         document.querySelectorAll<HTMLElement>('.app > .hdr, .vtb, .ed-topbar, .cp-desk'),
       ).find(el => el.offsetHeight > 0);
       const nav = document.querySelector<HTMLElement>('.app > .vt');
-      const top = surfaceRgb(header ?? document.body);
+      let top = surfaceRgb(header ?? document.body);
       const bottom = surfaceRgb(nav?.offsetHeight ? nav : document.body);
+      const layers = document.querySelectorAll<HTMLElement>(
+        '.scr, .mobile-thm-backdrop, .ed-drawer-backdrop, .mo, .lightbox-scrim, .pdf-full-loading-screen, .processing-full-loading-screen',
+      );
+      let fading = false;
+      for (const layer of layers) {
+        if (!layer.offsetHeight) continue;
+        top = overlayRgb(top, getComputedStyle(layer));
+        fading ||= layer.getAnimations?.().some(animation =>
+          animation.playState === 'running' && animation.effect?.getTiming().iterations === 1,
+        );
+      }
       bridge.setSystemBarTheme?.(isDark, top, bottom);
+      if (fading) frame = requestAnimationFrame(syncBars);
     };
     syncBars();
-    // Batch selection replaces the desk without leaving the Combine workspace.
-    // Observe only the tool's direct children, never page rendering or scrolling.
-    const tool = activeWorkspace === 'combine-pages' && mainScrollRef.current?.querySelector('.tp');
-    const observer = tool ? new MutationObserver(syncBars) : null;
-    if (tool) observer?.observe(tool, { childList: true });
+    // Only observe direct overlay hosts, never PDF rendering or scrolling.
+    const observer = new MutationObserver(syncBars);
+    observer.observe(document.body, { childList: true });
+    for (const host of document.querySelectorAll('.viewer-shell, .vwr, .ed-ws, .tp')) {
+      observer.observe(host, { childList: true });
+    }
     window.addEventListener('resize', syncBars);
     return () => {
-      observer?.disconnect();
+      cancelAnimationFrame(frame);
+      observer.disconnect();
       window.removeEventListener('resize', syncBars);
     };
-  }, [isAndroid, isDark, showShellChrome, activeWorkspace, isFullScreenOverlay, showAppLayout]);
+  }, [isAndroid, isDark, showShellChrome, activeWorkspace, isFullScreenOverlay, showAppLayout, isDrawerOpen]);
 
   // Derive page title for breadcrumb
   let subTitle: string | undefined;

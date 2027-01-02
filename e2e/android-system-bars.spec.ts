@@ -123,3 +123,47 @@ test('Android Combine workspace keeps square outer corners in dark theme', async
   await expectWorkspaceCorners(page, '.main', '0px 0px');
   await expectWorkspaceCorners(page, '.body', '0px 0px', 'var(--background)');
 });
+
+for (const theme of ['light', 'dark'] as const) {
+  test(`status bar follows dialog dimming and dismissal in ${theme} mode`, async ({ page }) => {
+    await page.addInitScript((t) => localStorage.setItem('intab.theme', t), theme);
+    await page.goto('/#/tool/combine-pages');
+    await page.locator('.tool-file-picker input').setInputFiles('e2e/fixtures/sample.pdf');
+    await expectBar(page, '.cp-desk');
+    await page.getByRole('button', { name: 'Remove sample.pdf' }).tap();
+    const color = await page.locator('.modal-backdrop').evaluate((el) => {
+      const rgb = (e: Element) =>
+        getComputedStyle(e)
+          .backgroundColor.match(/[\d.]+/g)!
+          .map(Number);
+      const base = rgb(document.querySelector('.cp-desk')!);
+      const overlay = rgb(el);
+      const alpha = overlay[3];
+      return base.reduce((n, v, i) => n * 256 + Math.round(v * (1 - alpha) + overlay[i] * alpha), 0);
+    });
+    await expect(page.locator('html')).toHaveAttribute(
+      'data-status-bar',
+      [theme === 'dark', color].join(','),
+    );
+    await page.getByRole('button', { name: 'Cancel', exact: true }).tap();
+    await expectBar(page, '.cp-desk');
+  });
+  test(`touch release leaves no hover after dialog dismissal in ${theme} mode`, async ({ page }) => {
+    await page.addInitScript((t) => localStorage.setItem('intab.theme', t), theme);
+    await page.goto('/#/tool/combine-pages');
+    await page.locator('.tool-file-picker input').setInputFiles('e2e/fixtures/sample.pdf');
+    const back = page.getByRole('button', { name: 'Remove sample.pdf' });
+    await expect(back).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+    // Recreate WebView's retained compatibility hover even if this Chromium clears it.
+    const point = await back.boundingBox();
+    await page.mouse.move(point!.x + 10, point!.y + 10);
+    await page.waitForFunction(() => document.querySelector('.desk-head button')?.matches(':hover'));
+    await page.waitForTimeout(250);
+    expect(await back.evaluate((el) => getComputedStyle(el).backgroundColor)).toBe('rgba(0, 0, 0, 0)');
+    await back.tap();
+    await expect(page.getByRole('dialog')).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(page.getByRole('dialog')).toBeHidden();
+    await expect(back).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+  });
+}

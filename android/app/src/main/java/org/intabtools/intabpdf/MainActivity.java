@@ -21,6 +21,7 @@ import androidx.core.content.ContextCompat;
 import androidx.core.splashscreen.SplashScreen;
 import androidx.core.view.ViewCompat;
 import androidx.core.view.WindowCompat;
+import androidx.core.graphics.ColorUtils;
 import androidx.core.view.WindowInsetsCompat;
 import androidx.core.view.WindowInsetsControllerCompat;
 import com.getcapacitor.BridgeActivity;
@@ -202,7 +203,8 @@ public class MainActivity extends BridgeActivity {
             getWindow(), getWindow().getDecorView()
         );
         if (controller != null) {
-            controller.setAppearanceLightStatusBars(lightBars);
+            // A modal can darken the header independently of the navigation bar.
+            controller.setAppearanceLightStatusBars(ColorUtils.calculateLuminance(top) > 0.179);
             controller.setAppearanceLightNavigationBars(lightBars);
         }
     }
