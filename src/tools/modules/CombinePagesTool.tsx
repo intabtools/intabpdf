@@ -75,6 +75,7 @@ function Workspace({
   stagedFiles,
   onFilesChange,
   onPreparationChange,
+  onDraftChange,
   pages,
   features,
   pdf,
@@ -161,6 +162,10 @@ function Workspace({
   const unchanged =
     sheets.length === pages.length &&
     sheets.every((s, i) => !s.layout && s.items[0].piece.page === i && same(s.items[0].piece.margins, full));
+  const modified = !unchanged || !!proposal;
+  useLayoutEffect(() => {
+    onDraftChange?.(modified);
+  }, [modified, onDraftChange]);
   const snapshot = { active, book, index: current, selected, options };
   const choosing = tab === 'Sources' || !sheet;
   function focusPreview(controls = false) {
@@ -365,6 +370,7 @@ function Workspace({
     );
   }
   function closeDocument() {
+    onDraftChange?.(false);
     onExtraStateChange?.('combine', undefined);
     onFilesChange?.([]);
   }

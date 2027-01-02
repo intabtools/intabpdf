@@ -212,8 +212,37 @@ function isAllowedRequest(rawUrl) {
   }
   return isAllowedNavigation(rawUrl);
 }
+function validDocumentName(name) {
+  return typeof name === 'string' && name.length > 0 && name.length <= 512 && name.trim() === name &&
+    name !== '.' && name !== '..' && !/[\\/\p{Cc}\p{Bidi_Control}]/u.test(name);
+}
+
+function documentTitle(workspace, name, dirty) {
+  // Isolate RTL basenames so punctuation and the dirty marker keep their order.
+  const label = /[\u0590-\u08ff\ufb1d-\ufeff]/u.test(name) ? `\u2068${name}\u2069` : name;
+  const suffix = workspace === 'combine-pages' ? 'Combine Pages — InTabPDF'
+    : workspace === 'editor' ? 'InTabPDF Editor' : 'InTabPDF';
+  return name ? `${dirty ? '* ' : ''}${label} — ${suffix}` : suffix;
+}
+
+// The renderer starts a download. Only Electron knows whether it completed
+// and which basename the owner chose in the native save dialog.
+function trackResultDownload(_event, item, contents) {
+  if (!contents || !item.getURL().startsWith('blob:')) return;
+  const owner = BrowserWindow.fromWebContents(contents);
+  const record = windows.get(owner);
+  const result = record?.combineResult;
+  if (!result || owner.webContents !== contents || item.getFilename() !== result.name) return;
+  item.once('done', (_done, state) => {
+    if (state !== 'completed' || owner.isDestroyed() || record.combineResult !== result) return;
+    const name = path.basename(item.getSavePath());
+    if (validDocumentName(name)) owner.setTitle(documentTitle('combine-pages', name, false));
+  });
+}
+
 function configureSessionSecurity() {
   const ses = session.defaultSession;
+  ses.on('will-download', trackResultDownload);
   ses.webRequest.onBeforeRequest((details, callback) => {
     callback({ cancel: !isAllowedRequest(details.url) });
   });
@@ -318,6 +347,7 @@ function createWindow({ cascade = false } = {}) {
     drainingQueue: false,
     viewerCopyAllowed: true,
     hasDocument: false,
+    combineResult: null,
     pendingFiles: [],
     openPdfExternalUrl: createOpenPdfExternalUrlHandler({
       getWindow: () => owner,
@@ -339,6 +369,7 @@ function createWindow({ cascade = false } = {}) {
   // Do NOT listen to 'did-start-loading' because it fires for sub-resources and lazy chunks.
   wc.on('did-start-navigation', (_event, _url, isInPlace, isMainFrame) => {
     if (isMainFrame && !isInPlace) {
+      record.combineResult = null;
       if (!owner.isDestroyed()) owner.setTitle('InTabPDF');
       record.rendererReady = false;
       record.viewerCopyAllowed = true;
@@ -368,6 +399,7 @@ function createWindow({ cascade = false } = {}) {
   // If the renderer crashes, reset readiness and reload so queued files
   // can be delivered again.
   wc.on('render-process-gone', (_event, details) => {
+    record.combineResult = null;
     if (!owner.isDestroyed()) owner.setTitle('InTabPDF');
     console.error('Renderer process gone:', details.reason);
     record.rendererReady = false;
@@ -473,19 +505,22 @@ if (!gotLock) {
     if (!state || typeof state !== 'object' || Array.isArray(state)) return;
     const keys = Object.keys(state).sort().join(',');
     const { workspace, name, dirty } = state;
-    if (workspace === 'none' && keys === 'workspace') {
+    const combine = workspace === 'combine-pages';
+    if ((workspace === 'none' || combine) && keys === 'workspace') {
       record.hasDocument = false;
-      record.window.setTitle('InTabPDF');
+      record.combineResult = null;
+      record.window.setTitle(documentTitle(workspace, '', false));
       return;
     }
-    if (workspace === 'viewer' ? keys !== 'name,workspace' :
+    if (!validDocumentName(name)) return;
+    if (combine) {
+      if (keys !== 'dirty,name,result,workspace' || typeof dirty !== 'boolean' ||
+          typeof state.result !== 'boolean') return;
+    } else if (workspace === 'viewer' ? keys !== 'name,workspace' :
         workspace !== 'editor' || keys !== 'dirty,name,workspace' || typeof dirty !== 'boolean') return;
-    if (typeof name !== 'string' || !name || name.length > 512 || name.trim() !== name ||
-        name === '.' || name === '..' || /[\\/\p{Cc}\p{Bidi_Control}]/u.test(name)) return;
     record.hasDocument = true;
-    // Isolate RTL basenames so punctuation and the dirty marker keep their order.
-    const label = /[\u0590-\u08ff\ufb1d-\ufeff]/u.test(name) ? `\u2068${name}\u2069` : name;
-    record.window.setTitle(`${dirty ? '* ' : ''}${label} — InTabPDF${workspace === 'editor' ? ' Editor' : ''}`);
+    record.combineResult = combine && state.result ? { name } : null;
+    record.window.setTitle(documentTitle(workspace, name, dirty));
   });
 
   ipcMain.on('has-pending-file', (event) => {

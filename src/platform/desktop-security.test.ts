@@ -20,6 +20,7 @@ async function start(isPackaged: boolean, dev: boolean) {
   const owners = new Map<unknown, unknown>();
   const setTitle = vi.fn();
   const onBeforeRequest = vi.fn();
+  const onSession = vi.fn();
   const electron = {
     app: { isPackaged, requestSingleInstanceLock: () => true, whenReady: () => Promise.resolve(), on: vi.fn() },
     ipcMain: { on: ipc.set.bind(ipc), handle: handlers.set.bind(handlers) },
@@ -29,7 +30,7 @@ async function start(isPackaged: boolean, dev: boolean) {
     },
     nativeTheme: { shouldUseDarkColors: false },
     session: { defaultSession: {
-      webRequest: { onBeforeRequest }, setPermissionRequestHandler: vi.fn(), setPermissionCheckHandler: vi.fn(),
+      on: onSession, webRequest: { onBeforeRequest }, setPermissionRequestHandler: vi.fn(), setPermissionCheckHandler: vi.fn(),
     } },
     BrowserWindow: class {
       constructor() { owners.set(webContents, this); }
@@ -55,7 +56,7 @@ async function start(isPackaged: boolean, dev: boolean) {
   });
   await Promise.resolve();
   const event = { sender: webContents, senderFrame: mainFrame, returnValue: false };
-  return { loadFile, loadURL, event, ipc, handlers, log, onBeforeRequest, setTitle };
+  return { loadFile, loadURL, event, onSession, ipc, handlers, log, onBeforeRequest, setTitle };
 }
 
 it('uses the bundled frontend and rejects dev requests in packaged builds even with --dev', async () => {
@@ -143,4 +144,41 @@ it('opens Windows default apps settings only on win32 from trusted main frames',
   const openDefaults = handlers.get('open-default-apps-settings')!;
   expect(await openDefaults(event, undefined)).toBe(false);
   expect(await openDefaults({ ...event, senderFrame: { ...event.senderFrame } }, undefined)).toBe(false);
+});
+
+it('tracks Combine source and saved basenames only for the current trusted window and result', async () => {
+  const { ipc, event, setTitle, onSession } = await start(true, false);
+  const update = ipc.get('document-state')!;
+  const source = { workspace: 'combine-pages', name: 'Notes.pdf', dirty: false, result: false };
+  update(event, { workspace: 'combine-pages' });
+  expect(setTitle).toHaveBeenLastCalledWith('Combine Pages — InTabPDF');
+  update(event, source);
+  expect(setTitle).toHaveBeenLastCalledWith('Notes.pdf — Combine Pages — InTabPDF');
+  update(event, { ...source, dirty: true });
+  expect(setTitle).toHaveBeenLastCalledWith('* Notes.pdf — Combine Pages — InTabPDF');
+  setTitle.mockClear();
+  update({ ...event, senderFrame: { ...event.senderFrame } }, source);
+  for (const bad of [{ ...source, name: 'C:\\private\\a.pdf' }, { ...source, name: '/a.pdf' },
+    { ...source, name: 'a\u202eb' }, { ...source, dirty: 1 }, { ...source, result: 1 }, { ...source, id: 3 }]) {
+    update(event, bad);
+  }
+  expect(setTitle).not.toHaveBeenCalled();
+
+  const result = { ...source, result: true, name: 'combined.pdf', dirty: true };
+  const download = onSession.mock.calls.find(([key]) => key === 'will-download')![1];
+  const begin = () => {
+    const once = vi.fn();
+    download({}, { getFilename: () => result.name, getURL: () => 'blob:null/fixture',
+      getSavePath: () => '/private/renamed.pdf', once }, event.sender);
+    return once.mock.calls[0][1];
+  };
+  update(event, result);
+  begin()({}, 'cancelled');
+  expect(setTitle).toHaveBeenLastCalledWith('* combined.pdf — Combine Pages — InTabPDF');
+  begin()({}, 'completed');
+  expect(setTitle).toHaveBeenLastCalledWith('renamed.pdf — Combine Pages — InTabPDF');
+  const finish = begin();
+  update(event, { workspace: 'none' });
+  finish({}, 'completed');
+  expect(setTitle).toHaveBeenLastCalledWith('InTabPDF');
 });

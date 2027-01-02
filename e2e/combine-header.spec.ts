@@ -84,3 +84,42 @@ test('touch picker retains the chosen page and keyboard navigation restores focu
   await expect(picker).toBeFocused();
   await expect(picker).toHaveCSS('outline-style', 'solid');
 });
+
+test('desktop publishes the result title before starting even an immediate download', async ({ page }) => {
+  await page.addInitScript(() => {
+    Object.assign(window, {
+      intab: {
+        setDocumentState(state: unknown) {
+          document.documentElement.dataset.titleState = JSON.stringify(state);
+        },
+      },
+    });
+    document.addEventListener(
+      'click',
+      (event) => {
+        if (event.target instanceof HTMLAnchorElement && event.target.download) {
+          document.documentElement.dataset.atDownload = document.documentElement.dataset.titleState;
+          event.preventDefault();
+        }
+      },
+      true,
+    );
+  });
+  await page.goto('/tool/combine-pages?platform=electron');
+  const state = (attribute = 'titleState') =>
+    page.evaluate((key) => JSON.parse(document.documentElement.dataset[key] ?? 'null'), attribute);
+  const workspace = 'combine-pages';
+  await expect.poll(() => state()).toEqual({ workspace });
+  await importPdf(page);
+  await expect.poll(() => state()).toEqual({ workspace, name, dirty: false, result: false });
+  for (const action of ['Crop', 'Top', 'Apply crop']) await button(page, action).click();
+  await expect.poll(() => state()).toEqual({ workspace, name, dirty: true, result: false });
+  await button(page, 'More actions').click();
+  await page.getByLabel('Output file name').fill('Notes');
+  await page.keyboard.press('Escape');
+  await button(page, 'Save PDF').click();
+  await button(page, 'Change settings').waitFor();
+  expect(await state('atDownload')).toEqual({ workspace, name: 'Notes.pdf', dirty: true, result: true });
+  await button(page, 'Choose another PDF').click();
+  await expect.poll(() => state()).toEqual({ workspace });
+});

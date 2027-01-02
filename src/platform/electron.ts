@@ -8,7 +8,8 @@ declare global {
             openDefaultAppsSettings?(): Promise<boolean>;
             previewPrintPdf?(bytes: Uint8Array): Promise<boolean>;
             setDocumentState?(state: { workspace: 'none' } | { workspace: 'viewer'; name: string } |
-                { workspace: 'editor'; name: string; dirty: boolean }): void;
+                { workspace: 'editor'; name: string; dirty: boolean } | { workspace: 'combine-pages' } |
+                { workspace: 'combine-pages'; name: string; dirty: boolean; result: boolean }): void;
             hasPendingPdf?(): boolean;
             clearPendingPdf?(): void;
             onOpenPdf(callback: (file: OpenedFile) => void): () => void;

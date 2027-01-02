@@ -9,14 +9,21 @@ export function documentBasename(name: string) {
   return chars.slice(0, 211).join('') + '…' + chars.slice(-44).join('');
 }
 
-export function useDocumentTitle(workspace: 'viewer' | 'editor', name: string, dirty = false) {
-  const update = typeof window !== 'undefined' && window.intab?.setDocumentState;
+export function useDocumentTitle(
+  workspace: 'viewer' | 'editor' | 'combine-pages' | undefined,
+  name: string,
+  dirty = false,
+  result = false,
+) {
+  const update = workspace && typeof window !== 'undefined' && window.intab?.setDocumentState;
   useLayoutEffect(() => {
-    if (!update) return;
-    if (!name) update({ workspace: 'none' });
+    if (!update || !workspace) return;
+    if (workspace === 'combine-pages') {
+      update(name ? { workspace, name: documentBasename(name), dirty, result } : { workspace });
+    } else if (!name) update({ workspace: 'none' });
     else if (workspace === 'editor') update({ workspace, name: documentBasename(name), dirty });
     else update({ workspace, name: documentBasename(name) });
-  }, [update, workspace, name, dirty]);
+  }, [update, workspace, name, dirty, result]);
   useLayoutEffect(() => () => {
     if (update) update({ workspace: 'none' });
   }, [update]);

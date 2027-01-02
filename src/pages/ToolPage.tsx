@@ -1,6 +1,7 @@
 // Screen component for staging files, executing operations, and downloading results for PDF tools.
 import { Suspense, createElement, lazy, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { MouseEvent as ReactMouseEvent, ReactNode } from 'react';
+import { flushSync } from 'react-dom';
 import { useBlocker, useNavigate, useParams } from 'react-router-dom';
 import DropZone, { type ReadFailure } from '../components/DropZone';
 import ToolIcon from '../components/ToolIcon';
@@ -13,6 +14,7 @@ import { useToast } from '../hooks/useToast';
 import { useViewer } from '../hooks/useViewer';
 import { useProcessing } from '../hooks/useProcessing';
 import { getPlatformType, openPdfInNewTab, platform } from '../platform';
+import { useDocumentTitle } from '../platform/useDocumentTitle';
 import { sharePdfDocument } from '../platform/share';
 import {
   getImportLoadingDescriptor,
@@ -159,6 +161,15 @@ export default function ToolPage(): ReactNode {
   const resolvedBaseName = customFileName.trim() ? customFileName : defaultBaseName;
   const finalFileName = sanitizeOutputFileName(resolvedBaseName, defaultBaseName, outputExtension);
 
+  const combine = tool?.id === 'combine-pages';
+  const sourceName = stagedFiles.length > 1 ? 'Untitled composition' : stagedFiles[0]?.name;
+  useDocumentTitle(
+    combine ? 'combine-pages' : undefined,
+    outputBytes ? finalFileName : sourceName ?? '',
+    outputBytes ? unsavedResult : hasDraft,
+    !!outputBytes,
+  );
+
   // Keep the same import request through Combine inspection and PDF.js preparation.
   // Unlocking, retrying and reopening a result can also start preparation without a file read.
   const handlePreparationChange = useCallback((preparing: boolean) => {
@@ -267,8 +278,14 @@ export default function ToolPage(): ReactNode {
         setStatus('idle');
         return;
       }
-      setOutputBytes(result);
-      setStatus('done');
+      const showResult = () => {
+        setOutputBytes(result);
+        setStatus('done');
+      };
+      // Electron can finish a local download before the next React commit.
+      // Publish the result's native title first so the save belongs to it.
+      if (combine && destination === 'save' && window.intab?.setDocumentState) flushSync(showResult);
+      else showResult();
       if (destination === 'save') void handleDownload(result);
     } catch (err) {
       if (departing.current) return;
@@ -449,7 +466,6 @@ export default function ToolPage(): ReactNode {
     handleExtraStateChange('imageEdits', updated);
   };
 
-  const combine = tool.id === 'combine-pages';
   const showPicker = !stagedFiles.length || (combine && importStage === 'selection');
   const mainToolContent = (
     <>
