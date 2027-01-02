@@ -1,7 +1,7 @@
 # Master Directive Reconciliation, Evidence Audit & Consolidated Roadmap
 
 > [!IMPORTANT]
-> **Active baseline** — InTabPDF 2.5.1 shipped at `2903b93`. Section 6 tracks current work. Earlier release results remain tied to their original revisions.
+> **Active baseline** — InTabPDF 2.5.1 shipped at `2903b93`. Section 6 tracks 2.6.0 development on `testing`. Sections 1–4 record the original SEO plan and decisions. Use Section 6 for current approvals and release status.
 
 ## 1. Master Directive Coverage Matrix
 
@@ -77,7 +77,7 @@
 - Optional Cloudflare aggregate HTTP counts (no JS beacons).
 - Re-verify Indian exam portal limits & competitor pricing annually before each exam season.
 
-## 4. Decisions Requiring Owner Approval
+## 4. Historical owner decisions requested for the SEO rollout
 
 1. **Primary brand spelling:** Standardize visible UI & `<title>`/`og:site_name` on **`InTabPDF`** vs. **`InTab PDF`** (with the other + spaced/hyphenated forms in `alternateName`).
 2. **Track A1 start approval:** Approve local edits to `src/web/pages.ts`, `src/web/toolGuides.ts`, `public/` PNG favicons + `1200×630` social image, `index.html`, and `src/core/seo-audit.test.ts`.
@@ -106,23 +106,23 @@
 | `REL-04` | Release packaging (`release.yml`) & artifact verification | **Completed & verified (v2.5.0)** | `4/4` jobs passed (`51627499622`); `11/11` assets uploaded; all 9 digests match `SHA256SUMS.txt`; GPG signature verified (`2C62FA1D98AD0618CA6FF425A669D2436512FFB7`); all 3 Android APKs v2-signed with pinned cert (`c83dafca...64b7`) and no `INTERNET` permission. |
 | `REL-05` | Native Windows `v2.5.0` installer & portable ZIP runtime acceptance | **Awaiting acceptance** | Built & checksummed by CI; wizard, shortcuts, Open With, Default Apps button, and uninstall preservation still require execution on a Windows host. |
 | `REL-06` | Manual Android TalkBack walkthrough & `repeatedScanLaunchesWorkCleanlyAfterCancellation` harness stall | **Awaiting acceptance** | Camera closes cleanly in normal usage; Android 16 Viewer emulator timeout remains deferred per resource policy. |
-| `DEF-01` | **Android startup splash transition overlap & icon contrast** (`MainActivity.java`, `styles.xml`, `colors.xml`) | **Fixes shipped in 2.5.1 (a9c24dc, 8c9fe9c)** | Original reproduction on physical POCO M2 Pro (API 35, `verify250b`). Default Android 15 `SplashScreen` radial reveal overlaps fading splash window + ghost icon across Home UI (~233 ms Light, ~500 ms System-Dark/App-Light) and `Opening PDF…`. White page icon disappears on `#FFFFFF` light splash and glares on `#000000` dark splash. External PDF cold launch also flashes unpopulated Viewer chrome (~100 ms, `f86–f88`). |
+| `DEF-01` | **Android startup splash transition overlap & icon contrast** (`MainActivity.java`, `styles.xml`, `colors.xml`) | **Fixes shipped in 2.5.1 (a9c24dc, 8c9fe9c)** | Historical Android 15 checks covered splash overlap, icon contrast across themes and premature Viewer chrome on external PDF launch. |
 | `ENG-01` | Lightweight installable web app (`manifest.webmanifest`, no SW/cache) | **Completed & verified (v2.5.0)** | Live CDP verified: `manifestErrors: []`, `installabilityErrors: []`, `swLen: 0`, `cacheLen: 0`, all 6 icons `200`. |
 | `FEAT-260-1` | **Keep Pages** mode inside existing Remove Pages tool (preserve Remove default, deduplicate, preserve order, prevent empty output) | **Approved for 2.6.0 (planned)** | Reuses `remove-pages.ts`, `SegmentedControl`, and existing `remove-pages` worker op. Not yet implemented. |
 | `FEAT-260-2` | **Crop PDF** standalone visual cropping tool | **Engineering and web UI accepted** | Native Fit to crop and Keep size exports, interactive preview, numeric controls and independent page edits. See Section 6F. Auto-detection, freeform editing and secure redaction remain deferred. |
 | `UX-260-1` | Minor usability batch: footer link/guide grouping, Editor protected-region warning specificity, mobile touch-target audit | **Approved for 2.6.0 (planned)** | Preserves existing visual depth, approved layouts, and 1-click SSR crawlability. Not yet implemented. |
 | `SCAN-01` | Scanner algorithm development (`feature/scanner-improvements`, `3bc4cd6`) | **Deferred** | Unmerged branch preserved untouched; suspended until approved post-release. |
-| `FEAT-260-3` | Combine Pages and shared crop geometry | **Foundation integrated into testing at `972b936`** | Single-source native export supports retained leaves, tight crops, blank sheets and explicitly placed regions. Synthetic six-to-four workflow and repeated cutouts passed. Phase 1C worker integration and Phase 1D fidelity protections are accepted. See Sections 6D–E for the foundation and Section 6G for Combine Pages. |
-| `FEAT-260-4` | Structured composition | **Combine Pages candidate awaiting review** | Edit existing or start empty. Support independent crops, repeated and non-adjacent regions from one page, per-sheet ordering, Grid and order-preserving Compact with explicit scaling and overflow. Include preview, counts, undo, reset and accessible controls. |
+| `FEAT-260-3` | Combine Pages and shared crop geometry | **Integrated into testing** | Foundation at `972b936`, workspace at `75457cf`, compatibility and platform refinements through `71b1ef8`. Single-source export supports original pages, tight crops, blanks and placed regions. See Sections 6D–G. |
+| `FEAT-260-4` | Structured composition | **Implemented in Combine Pages** | Edit existing sheets or start empty. Independent crops, repeated and non-adjacent regions, ordering, Grid, Compact, scale, overflow, preview, counts, undo and reset are available. Accessibility and platform checks remain in Sections 6G–H. |
 | `FID-260` | Operation-specific preservation | **Hidden text corrected for supported placements** | Section 6E records the accepted Phase 1D limits and reader checks. Keep unsupported operations blocked. No automatic flattening or raster fallback. |
 | `AUD-260` | PDF compatibility, fidelity and printing | **Required before 2.6.0** | Complete the cross-tool audit in Section 6H. The focused Combine Pages checks in Section 6G cover one composition path. |
-| `ED-260` | Editor | **Partly implemented** | Reversible image crop and direct permission-aware print have Chromium coverage. #50 and IME fixes shipped in 2.5.1 with Android 15 acceptance on the hotfix source. Blank insertion, page crops and #47 remain pending. Evaluate handoff separately. Reproduce dismissal and overlay reports before edits. |
+| `ED-260` | Editor | **Partly implemented** | Shared initial loading is committed at `6b1f416` (Section 6I). Reversible image crop and direct permission-aware print have Chromium coverage. #50 and IME fixes shipped in 2.5.1 with Android 15 acceptance on the hotfix source. Blank insertion, page crops and #47 remain pending. Evaluate handoff separately. Reproduce dismissal and overlay reports before edits. |
 | `VIEW-260` | Viewer | **Partly verified** | Compact indicators and fullscreen controls have tests. Auto-hide menu fix shipped with Android 15 acceptance. Check mobile menus, terminology, system bars, focus and labels. Evaluate double-tap and Fit Page separately. |
 | `DEF-260-2` | Temporary PDF preview on tool result screens | **Planned 2.6.0 enhancement** | Installed Windows, Linux and Android applications only. Existing web and PWA behavior must remain unchanged. Open in Viewer remains an intentional document handoff. Separate from the Combine Pages acceptance and integration checkpoint. |
 | `IMG-260` | Image to PDF and optional image-only compression | **Implemented with existing tests** | Single and multi-image layouts, 2/4/6 grids, ordering, preview, count overrides and overflow exist. Image-only conversion includes 50/100/200 KB targets, manual DPI/quality and loss disclosure. Further compression changes require separate approval. |
 | `REL-260` | Release automation | **Partial** | Packaging, checksums and token uploads exist. Require owner-signed tags, custom notes, supported attestations and approved publication after all builds. Verify versions, packaged variants, assets and deployment. |
 
-Keep manual free-form placement, secure redaction, Windows installer expansion, AppImage startup optimization, advanced fonts, full offline PWA support, broad audits and unrelated native acceptance outside this phase. Preserve the deferrals in Section 5.
+Keep manual free-form placement, secure redaction, Windows installer expansion, AppImage startup optimization, advanced fonts, full offline PWA support, other audits and unrelated native acceptance outside the feature phases. The document audit in Section 6H remains mandatory. Preserve the deferrals in Section 5.
 
 **DEF-260-2 owner decision.** On Android 15 QA, we opened a Crop PDF result in Viewer and confirmed Leave tool. Android Back returned to an empty Crop PDF picker. The owner chose a temporary **Preview** action and retired the proposal to persist tool results across full Viewer navigation.
 
@@ -140,7 +140,7 @@ Keep manual free-form placement, secure redaction, Windows installer expansion, 
 
 **Hidden text in ordinary use at Phase 1B.** On composed sheets Poppler extracted excluded text, PDF.js indexed it for search, and Chromium selected the invisible marker between visible labels. Copied text can therefore contain excluded material. Phase 1D converts the characterization in `e2e/composition-selection.spec.ts` into a regression for supported placements.
 
-The proof in `src/core/composition/` keeps original page references and uses the source document catalog. A tight crop changes MediaBox and CropBox. Placement uses a clipped Form XObject per region and reuses it on repeated draws. Physical paper dimensions and explicit placements are inputs. Grid and Compact layout generation remain pending.
+The proof in `src/core/composition/` keeps original page references and uses the source document catalog. A tight crop changes MediaBox and CropBox. Placement uses a clipped Form XObject per region and reuses it on repeated draws. Physical paper dimensions and explicit placements are inputs. Phase 3 added Grid and Compact. The table records Phase 1B limits. Sections 6E and 6G supersede the earlier restrictions on links, replaced targets, transparency groups, labels and document structure for supported cases.
 
 | Operation | Tested scope and limits |
 | --- | --- |
@@ -153,7 +153,7 @@ A stamp rendered with annotations enabled and disappeared when Poppler hid annot
 
 Permanent synthetic checks live in `src/core/composition/*.test.ts` and `e2e/composition-selection.spec.ts`. These prove the listed fixtures only. Large-document limits beyond the measured workloads, physical printing and platform acceptance remain pending.
 
-### C. Fidelity checkpoint before production Combine Pages UI acceptance
+### C. Original fidelity criteria for Combine Pages
 
 1. **Excluded text.** Evaluate existing library capabilities and bounded content-aware approaches against the native export baseline. Compare search, selection, copying and extraction across PDF.js, Chromium and Poppler. Include nested Form XObjects, text matrices, glyph positioning, font encodings, partially intersecting text, clipping paths and graphics-state dependencies. Verify retained selectable text, vectors, embedded fonts, original image resources, rendering and document structure. Measure peak memory on comparable inputs. Report tradeoffs and remaining failures before choosing an approach. Preserve the native implementation and Chromium characterization. Automatic rasterization and speculative rewriting are out of scope. A general content-stream rewriting engine requires separate approval.
 2. **Hyperlinks and visible annotations.** Separately assess remapping ordinary links, destinations and annotation appearances under cropping, scaling, rotation and repeated placement. Verify interaction, printing and permissions. Retain controlled refusal wherever preservation is uncertain. Do not silently drop or flatten content.
@@ -208,7 +208,9 @@ The Organize catalog opens `/tool/crop` for one PDF. Navigate by page number or 
 
 The owner accepted the engineering results and web interface. The verified implementation at `93ff056` and browser coverage at `583dae5` match the tested candidate. All 1,183 Vitest tests, 253 Chromium tests without retries and 122 Android JVM tests passed. TypeScript, lint, web and desktop builds, Android sync and debug assembly, and production CSP checks passed.
 
-### G. Combine Pages workspace awaiting owner acceptance
+### G. Phase 3 Combine Pages integrated into testing
+
+The workspace (`75457cf`) and its layout and workflow tests (`b23dbce`, `3c37f3e`) are integrated. Later changes cover PDF compatibility, consent, touch and keyboard interaction, loading, system bars and desktop titles. See [platform behavior](../platforms.md#combine-pages) for preview, naming and saving.
 
 Open one PDF in Organize → Combine Pages. On the first sheet choose **Crop**, apply the useful area, then **Crop & add another page**. Adding a region keeps the other original by default. Check **Remove original Page … from output** to replace it, review the new count and confirm the insertion. Only the chosen area stays on the sheet. **Sources** keeps the original and independent saved crops available for reuse and restoration.
 
@@ -219,8 +221,20 @@ Open one PDF in Organize → Combine Pages. On the first sheet choose **Crop**, 
 - Expand an item to change its order, crop, duplicate, move or remove it. **Manage pages** reorders, duplicates or removes sheets. Review the result before **Create PDF** and **Save PDF**. Removing the last placement leaves a blank sheet. Undo and redo cover arrangement edits.
 - Supported embedded files follow each placed region through its Form XObject’s `/AF` entry, including on blank pages. Retained pages keep their associations. Omitting a page with associated files needs explicit consent for the current plan. Files also attached elsewhere remain there. Reject unsupported associations, unknown page information on replaced pages and removal of artwork that would orphan nested associations. **Cropping is not secure redaction.**
 - Simple links accept either rectangle corner order. Explicit bookmarks and local GoTo actions use the same unique XYZ point or intact Fit-to-FitR mapping as links. Preserve retained targets. Block ambiguous or unresolved references, unsafe annotations and unknown catalog structures. Section 6E limits still apply.
-- A local mixed-width scan went from 30 pages to 29 by stacking two top halves at original scale. The first sheet measured 533 × 842 pt. All 30 associated files stayed with the correct artwork, with identical file and image bytes. Poppler matched both halves at 72 DPI. At 144 DPI the full sheet matched an independent rectangle clip, including one antialiased edge column. Hard edges and the other 28 pages matched the source pixels. Only synthetic fixtures belong in Git.
-- `src/core/composition/*.test.ts`, `src/tools/modules/combine/*.test.ts`, `e2e/combine-pages.spec.ts` and `e2e/combine-workspace.spec.ts` cover native content, order, independent edits, touch simulation, cancellation, protection, save recovery and downloaded bytes. A four-rotation vector grid with offset crop boxes matched the expected pixels through every edge before and after a Poppler print-to-PDF replay. The browser PDF tab received the exact saved bytes. An isolated Android 15 debug build on a POCO M2 Pro passed automated touch, folder-picker cancellation, save and reopen. The synthetic 29-page output matched an independent 144 DPI reference on every page. Manual gesture comfort, process interruption during native save, packaged release variants and physical printing still require acceptance. Section 6H remains a release gate.
+
+#### Preservation and consent
+
+- Preflight and export share the compatibility policy in `src/core/composition/policy.ts`. Export checks the actual PDF and requires a matching plan key for destructive changes (`23b8135`, `43aa91e`). Changing the plan invalidates consent. Omitting associated files and removing document structure require separate decisions.
+- Remap supported page labels and unambiguous default print ranges. Preserve valid reading structure when relative reading order survives, including compatible in-place crops. Keep article threads where possible. Retained pages keep their metadata and compatible print boxes. New sheets get their own MediaBox and CropBox without copying source bleed, trim or art coordinates.
+- Explain any required loss of accessibility tags, document editing metadata, article threads, default print ranges or page metadata before export. Removing tags also requires clearing the PDF/UA conformance declaration while preserving unrelated XMP. Block export if cleanup cannot be verified. Signature, permission, XFA, layer and unsupported structure restrictions still apply.
+- Supported page transparency groups survive placement, including supported inherited color resources. Reject unsafe cuts through replacement text (`ActualText`) and unsupported marked content. The link checks also allow simple `mailto:` addresses without headers or queries. Other text and annotation limits in Section 6E still apply.
+- Inspection and unlock failures use user-facing guidance (`9c64dd3`). A failed preview releases its PDF.js document before retry (`add9c7d`). Keep the arrangement available for correction or retry after recoverable failures.
+
+#### Evidence and remaining acceptance
+
+- Run `./node_modules/.bin/vitest run src/core/composition/ src/tools/modules/combine/` for synthetic structure, transparency, links, metadata, attachment handling and layout checks. The regression coverage at `0d17b85` includes structure remapping and transparency.
+- Run `npm run test:e2e -- e2e/combine-pages.spec.ts e2e/combine-workspace.spec.ts e2e/combine-header.spec.ts --retries=0` for Chromium workflows, including preview recovery, consent, navigation and downloaded output. The browser PDF tab received the exact saved bytes. Every page of the synthetic scan output matched an independent 144 DPI reference. A separate mixed-width scan check verified attachment associations and identical file and image bytes. A four-rotation vector grid with offset boxes matched the reference through each edge before and after Poppler print-to-PDF replay.
+- Historical Android 15 QA on isolated debug builds covered workspace corners, system bars, touch, folder-picker cancellation, saving, reopening and preview navigation across several builds. Fresh physical acceptance on LineageOS 22.2 (Android 15) is pending. Repeat the applicable workflows there, including fresh folder selection and cancellation. Manual gesture comfort, TalkBack, interrupted native saves, alternative readers, packaged variants and physical printing remain open.
 
 ### H. Required PDF compatibility and fidelity audit before 2.6.0
 
@@ -229,13 +243,16 @@ For each applicable operation in Merge, Split, Reorder, Rotate, Remove Pages, Cr
 - Use reproducible synthetic and redistributable inputs alongside local real-world scans with OCR, office exports, slides, technical documents, accessible PDFs and forms. Include page, object and catalog attachments, annotations and appearances, links, outlines, named and shared destinations, AcroForm and XFA, signatures, encryption and permissions, subset fonts and Unicode, layers, transparency, nested forms, tags, page labels, metadata, mixed boxes, rotations and UserUnit. Check attachment discovery in independent readers. Treat untested combinations as open questions.
 - Apply [document acceptance criteria](../code-quality.md#document-acceptance-evidence). Hash originals, reopen saved bytes independently, check structure, interaction, rendering, text search and copying, and exercise cancellation, interrupted saves and retry. Record exact builds, commands, fixtures, measured differences, limitations and permanent regressions. Require explicit disclosure for intentional losses. Never silently flatten or rasterize.
 - **Printing is mandatory. InTabPDF must introduce no unintended clipping.** Check page ranges, paper dimensions, box origins, orientation, transforms, edge marks and mixed sizes from export through print handoff. Compare independent renders and print-to-PDF output, then verify actual print previews and physical output on intended platforms. Isolate OS and printer-driver limitations separately. Those limitations are outside application responsibility.
+- Build on the synthetic composition cases. The proposed reusable corpus also includes worker crashes, cancellation, oversized streams and appropriately licensed redistributable documents. Keep private inputs and document-specific diagnostics local.
 
-### I. Remaining implementation and acceptance
+### I. Development checkpoint and remaining implementation
 
-- Phase 2 is in `testing` at `3b356b7`. Phase 3 awaits owner review and integration.
-- Phase 4 covers Keep Pages in Remove Pages (#48) and Editor page management.
-- Phase 5 covers remaining approved Editor, Viewer and application UI improvements.
-- Phase 6 covers integration, documentation, release automation, packaged and platform acceptance, and release verification.
+- Phases 1–3 are integrated into `testing`. Crop PDF reached `3b356b7` and Combine Pages reached `71b1ef8`. The development dependency security update followed at `781ef00`.
+- The Editor change at `6b1f416` uses the shared full-screen loader after a 160 ms delay while the first preview renders. Validation remains cancellable. Later page changes keep inline feedback. The regression in `e2e/editor-integration.spec.ts` verifies that the initial and inline loaders never overlap during opening and navigation to page two. A cancel or Back action during initial rendering remains a separate proposal.
+- Phase 4 covers Keep Pages in Remove Pages (#48) and Editor page management, including blank insertion and page crops. Keep Remove as the default and preserve original page order.
+- Phase 5 covers the remaining approved Editor, Viewer and application improvements in Section 6A, including protected-region messages, footer grouping and mobile touch targets. Editor #47 remains open.
+- Keep the installed-app result preview (`DEF-260-2`) on the 2.6.0 roadmap under its own acceptance criteria. Review technical encryption errors from `editablePdf.ts` and user-facing error handling across tools.
+- Phase 6 covers integration, documentation, release automation, packaged and platform acceptance and release verification. Complete Section 6H before release. The historical deferrals in Section 5 remain separate.
 
 ## 5. Historical Deferred Release Blockers (Superseded at `v2.5.0` — `556e3ec`)
 
