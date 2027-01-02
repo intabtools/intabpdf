@@ -138,10 +138,12 @@
   outline-offset: -2px;
 }
 
-.wnav a:hover,
-.wnav button:hover {
-  background: var(--surface-2);
-  color: var(--text);
+@media (hover: hover) {
+  .wnav a:hover,
+  .wnav button:hover {
+    background: var(--surface-2);
+    color: var(--text);
+  }
 }
 
 .wnav a.on,
@@ -171,8 +173,10 @@
   cursor: pointer;
 }
 
-.wsb:hover {
-  border-color: var(--accent);
+@media (hover: hover) {
+  .wsb:hover {
+    border-color: var(--accent);
+  }
 }
 
 .wsb span {
@@ -680,9 +684,11 @@
   transition: border-color 0.15s, color 0.15s;
 }
 
-.chip:hover {
-  border-color: var(--accent);
-  color: var(--accent);
+@media (hover: hover) {
+  .chip:hover {
+    border-color: var(--accent);
+    color: var(--accent);
+  }
 }
 
 .chip svg {
@@ -754,10 +760,12 @@
   text-decoration: none;
 }
 
-.wfl a:hover,
-.wfl button:hover {
-  background: var(--surface-2);
-  color: var(--text);
+@media (hover: hover) {
+  .wfl a:hover,
+  .wfl button:hover {
+    background: var(--surface-2);
+    color: var(--text);
+  }
 }
 
 .wfc {

@@ -130,9 +130,11 @@
   transition: background 0.15s ease, border-color 0.15s ease, opacity 0.15s ease;
 }
 
-.processing-cancel-btn:hover:not(:disabled) {
-  background: var(--surface-hover);
-  border-color: var(--text-muted);
+@media (hover: hover) {
+  .processing-cancel-btn:hover:not(:disabled) {
+    background: var(--surface-hover);
+    border-color: var(--text-muted);
+  }
 }
 
 .processing-cancel-btn:disabled {

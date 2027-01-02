@@ -95,12 +95,14 @@
   cursor: default;
 }
 
-.ed-btn:not(:disabled):not([aria-pressed='true']):hover,
-.ed-secondary-btn:not(:disabled):hover,
-.ed-apply-btn:not(:disabled):hover {
-  background: var(--surface-2);
-  color: var(--text);
-  border-color: var(--border);
+@media (hover: hover) {
+  .ed-btn:not(:disabled):not([aria-pressed='true']):hover,
+  .ed-secondary-btn:not(:disabled):hover,
+  .ed-apply-btn:not(:disabled):hover {
+    background: var(--surface-2);
+    color: var(--text);
+    border-color: var(--border);
+  }
 }
 
 .ed-btn[aria-pressed='true'],
@@ -122,11 +124,13 @@
   color: #fff;
   white-space: nowrap;
 }
-.ed-btn.ed-primary:not(:disabled):hover {
-  filter: brightness(1.08);
-  background: var(--button);
-  border-color: var(--button);
-  color: #fff;
+@media (hover: hover) {
+  .ed-btn.ed-primary:not(:disabled):hover {
+    filter: brightness(1.08);
+    background: var(--button);
+    border-color: var(--button);
+    color: #fff;
+  }
 }
 
 .ed-danger-btn {
@@ -134,9 +138,11 @@
   color: var(--danger);
   border-color: var(--border);
 }
-.ed-danger-btn:not(:disabled):hover {
-  background: var(--danger-soft);
-  border-color: var(--danger);
+@media (hover: hover) {
+  .ed-danger-btn:not(:disabled):hover {
+    background: var(--danger-soft);
+    border-color: var(--danger);
+  }
 }
 
 /* Top document bar (aligned with dedicated workspace header) */
@@ -182,8 +188,10 @@
   text-align: left;
   cursor: pointer;
 }
-.ed-doc-title:hover {
-  background: var(--surface-hover);
+@media (hover: hover) {
+  .ed-doc-title:hover {
+    background: var(--surface-hover);
+  }
 }
 
 .ed-filename-popover {
@@ -314,8 +322,10 @@
   text-underline-offset: 2px;
 }
 
-.ed-status-link:hover {
-  opacity: 0.85;
+@media (hover: hover) {
+  .ed-status-link:hover {
+    opacity: 0.85;
+  }
 }
 
 /* Main 3-column desktop area */
@@ -369,9 +379,11 @@
   color: var(--text-muted);
   cursor: pointer;
 }
-.ed-panel-close:hover {
-  background: var(--surface-hover);
-  color: var(--text);
+@media (hover: hover) {
+  .ed-panel-close:hover {
+    background: var(--surface-hover);
+    color: var(--text);
+  }
 }
 
 /* Thumbnails */
@@ -398,8 +410,10 @@
   color: var(--text-muted);
   cursor: pointer;
 }
-.ed-thumb:hover:not(:disabled) {
-  background: var(--surface-hover);
+@media (hover: hover) {
+  .ed-thumb:hover:not(:disabled) {
+    background: var(--surface-hover);
+  }
 }
 .ed-thumb.is-active {
   border-color: var(--accent);
@@ -812,8 +826,10 @@
 .ed-layer-item {
   cursor: pointer;
 }
-.ed-layer-item:hover {
-  background: var(--surface-hover);
+@media (hover: hover) {
+  .ed-layer-item:hover {
+    background: var(--surface-hover);
+  }
 }
 .ed-layer-item.is-selected {
   background: var(--accent-soft);
@@ -883,8 +899,10 @@
   font: 600 13px var(--font);
   cursor: pointer;
 }
-.ed-more-menu button:not(:disabled):hover {
-  background: var(--surface-hover);
+@media (hover: hover) {
+  .ed-more-menu button:not(:disabled):hover {
+    background: var(--surface-hover);
+  }
 }
 .ed-more-menu button:disabled {
   opacity: 0.48;
@@ -1255,6 +1273,9 @@
 /* Contextual inspector and anchored document actions */
 .ed-section-head h2 { font-size: 14px; }
 .ed-section .ed-btn:not(:hover, [aria-pressed="true"]) { border-color: transparent; }
+@media (hover: none) {
+  .ed-section .ed-btn:not([aria-pressed="true"]) { border-color: transparent; }
+}
 .ed-section .ed-btn.ed-img-action:not([aria-pressed="true"]) {
   border-color: var(--border);
   background: var(--surface-2);
@@ -1274,6 +1295,9 @@
 .ed-btn.ed-color-input { gap: 4px; }
 .ed-color-input span { width: 20px; height: 20px; border-radius: var(--radius-xs); border: 1px solid var(--border); }
 .ed-btn.ed-color-input:not(:hover) { border-color: var(--border); }
+@media (hover: none) {
+  .ed-btn.ed-color-input { border-color: var(--border); }
+}
 .ed-dialog-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 16px; justify-content: flex-end; }
 .ed-discard-warning { color: var(--text); font-size: 14px; margin: 8px 0; }
 .dlg.modal-dialog.ed-picker {
@@ -1367,12 +1391,24 @@
     background-image: var(--material-shine);
     box-shadow: var(--material-action);
   }
+  @media (hover: none) {
+    .ed-ws .ed-btn.ed-primary:not(:disabled, :active) {
+      background-image: var(--material-shine);
+      box-shadow: var(--material-action);
+    }
+  }
   .ed-ws .ed-btn.ed-primary:active:not(:disabled) {
     box-shadow: inset 0 2px 4px rgb(0 0 0 / 0.2);
   }
   .ed-ws :is(.ed-secondary-btn, .ed-apply-btn, .ed-danger-btn):not(:disabled, :hover, :focus-visible, :active) {
     background-image: linear-gradient(var(--material-light), var(--material-shade));
     box-shadow: var(--material-lip);
+  }
+  @media (hover: none) {
+    .ed-ws :is(.ed-secondary-btn, .ed-apply-btn, .ed-danger-btn):not(:disabled, :focus-visible, :active) {
+      background-image: linear-gradient(var(--material-light), var(--material-shade));
+      box-shadow: var(--material-lip);
+    }
   }
   .ed-ws :is(.ed-field input, .ed-inline-num input, .ed-textarea):not(:disabled, [aria-invalid='true']) {
     background-color: var(--material-well-color);

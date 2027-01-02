@@ -78,10 +78,12 @@
   border-radius: var(--radius-sm);
   cursor: pointer;
 }
-.crop-action:enabled:hover,
-.crop-resets button:enabled:hover,
-.crop-presets button:enabled:hover {
-  background: var(--surface-2);
+@media (hover: hover) {
+  .crop-action:enabled:hover,
+  .crop-resets button:enabled:hover,
+  .crop-presets button:enabled:hover {
+    background: var(--surface-2);
+  }
 }
 .crop-work button:disabled,
 .crop-settings button:not(.cta):disabled {

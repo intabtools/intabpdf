@@ -93,6 +93,12 @@
     box-shadow: var(--material-shelf);
     background-image: var(--material-skin);
   }
+  @media (hover: none) {
+    :root .app .dz:not(.drag, .add) {
+      box-shadow: var(--material-shelf);
+      background-image: var(--material-skin);
+    }
+  }
   :root .app .dz.tool-file-picker:not(.drag) .di {
     box-shadow:
       var(--material-lip),
@@ -102,6 +108,13 @@
     background-image:
       radial-gradient(ellipse at 50% 25%, color-mix(in srgb, var(--tool-ink) 8%, transparent), transparent 66%),
       linear-gradient(165deg, var(--material-light), transparent 70%);
+  }
+  @media (hover: none) {
+    :root .app .dz.tool-file-picker:not(.drag) {
+      background-image:
+        radial-gradient(ellipse at 50% 25%, color-mix(in srgb, var(--tool-ink) 8%, transparent), transparent 66%),
+        linear-gradient(165deg, var(--material-light), transparent 70%);
+    }
   }
   /* Staged file additions sit just below the selected file. Keep the lighting
      fixed while the tint responds to pointer input. */
@@ -228,6 +241,18 @@
     background-image: linear-gradient(var(--material-light), var(--material-shade));
     box-shadow: var(--material-lip);
   }
+  @media (hover: none) {
+    :root
+      .app
+      :is(.select-field-trigger:not(.open), .btn-secondary:not(.active), .cta.o, .chip):not(
+        :focus-visible,
+        :disabled,
+        :active
+      ) {
+      background-image: linear-gradient(var(--material-light), var(--material-shade));
+      box-shadow: var(--material-lip);
+    }
+  }
   :root
     .app
     .segmented-control
@@ -250,6 +275,14 @@
     background-image: var(--material-shine);
     box-shadow: var(--material-action);
   }
+  @media (hover: none) {
+    :root
+      .app
+      :is(.sbo, .cta:not(.o), .btn-primary, .btn-danger, .dz:where(:not(.add)) .go):not(:disabled, :active):not(.o) {
+      background-image: var(--material-shine);
+      box-shadow: var(--material-action);
+    }
+  }
   :root .app :is(.sbo, .cta:not(.o), .btn-primary, .btn-danger):active:not(:disabled) {
     box-shadow: inset 0 2px 4px rgb(0 0 0 / 0.2);
   }
@@ -257,6 +290,12 @@
   .processing-cancel-btn:not(:disabled, :hover, :active) {
     background-image: var(--material-skin);
     box-shadow: var(--material-lip);
+  }
+  @media (hover: none) {
+    .processing-cancel-btn:not(:disabled, :active) {
+      background-image: var(--material-skin);
+      box-shadow: var(--material-lip);
+    }
   }
   /* Opaque foundations keep text legible even without backdrop support. */
   :root :is(.dlg, .viewer-pill, .viewer-search-bar, .viewer-selection-menu) {

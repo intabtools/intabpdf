@@ -98,8 +98,10 @@
   background: var(--accent-soft);
 }
 
-.vtb .vtb-edit-btn:hover {
-  background: color-mix(in srgb, var(--accent) 18%, transparent);
+@media (hover: hover) {
+  .vtb .vtb-edit-btn:hover {
+    background: color-mix(in srgb, var(--accent) 18%, transparent);
+  }
 }
 
 .vtb-more-menu {
@@ -147,8 +149,10 @@
   cursor: pointer;
 }
 
-.vtb-more-menu button:hover {
-  background: var(--surface-2);
+@media (hover: hover) {
+  .vtb-more-menu button:hover {
+    background: var(--surface-2);
+  }
 }
 
 .vtb-switch {
@@ -242,10 +246,12 @@
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.04);
 }
 
-.vtb .vtb-page-badge:hover {
-  background-color: var(--surface);
-  border-color: color-mix(in srgb, var(--accent) 48%, var(--border));
-  color: var(--accent);
+@media (hover: hover) {
+  .vtb .vtb-page-badge:hover {
+    background-color: var(--surface);
+    border-color: color-mix(in srgb, var(--accent) 48%, var(--border));
+    color: var(--accent);
+  }
 }
 
 .vtb .vtb-page-badge:active {
@@ -309,9 +315,11 @@
   transition: background-color 0.12s, border-color 0.12s;
 }
 
-.vtb .zoom-badge:hover {
-  background-color: var(--surface-2);
-  border-color: var(--border);
+@media (hover: hover) {
+  .vtb .zoom-badge:hover {
+    background-color: var(--surface-2);
+    border-color: var(--border);
+  }
 }
 
 .vtb .zoom-badge.is-fit {
@@ -334,10 +342,12 @@
   transition: background-color 0.12s, border-color 0.12s;
 }
 
-.vtb .vtb-open-btn:hover {
-  background: var(--accent-soft);
-  border-color: var(--accent);
-  color: var(--accent);
+@media (hover: hover) {
+  .vtb .vtb-open-btn:hover {
+    background: var(--accent-soft);
+    border-color: var(--accent);
+    color: var(--accent);
+  }
 }
 
 .vtb .vtb-status-msg {
@@ -434,8 +444,10 @@
   transition: transform 0.1s;
 }
 
-.tn:hover {
-  transform: translateY(-1px);
+@media (hover: hover) {
+  .tn:hover {
+    transform: translateY(-1px);
+  }
 }
 
 .tn .pg-thumb {
@@ -844,8 +856,10 @@
   transition: background-color 0.12s;
 }
 
-.viewer-state-box .cta:hover {
-  opacity: 0.92;
+@media (hover: hover) {
+  .viewer-state-box .cta:hover {
+    opacity: 0.92;
+  }
 }
 
 .viewer-error-actions {
@@ -872,8 +886,10 @@
   transition: background-color 0.12s, border-color 0.12s;
 }
 
-.viewer-error-actions .vtb-btn:hover {
-  background: var(--surface-active, var(--border));
+@media (hover: hover) {
+  .viewer-error-actions .vtb-btn:hover {
+    background: var(--surface-active, var(--border));
+  }
 }
 
 .vtb-spinner {
@@ -1063,13 +1079,17 @@
     border-color: rgba(255, 255, 255, 0.12);
     box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.04);
   }
-  .vtb .vtb-page-badge:hover {
-    background: transparent;
-    border-color: transparent;
+  @media (hover: hover) {
+    .vtb .vtb-page-badge:hover {
+      background: transparent;
+      border-color: transparent;
+    }
   }
-  .vtb .vtb-page-badge:hover::before {
-    background: var(--surface);
-    border-color: var(--accent);
+  @media (hover: hover) {
+    .vtb .vtb-page-badge:hover::before {
+      background: var(--surface);
+      border-color: var(--accent);
+    }
   }
   .vtb .vtb-page-badge:active {
     background: transparent;
@@ -1104,18 +1124,22 @@
     border-color: transparent;
     font-size: 11px;
   }
-  .vtb .zoom-badge:hover {
-    background: transparent;
-    border-color: transparent;
+  @media (hover: hover) {
+    .vtb .zoom-badge:hover {
+      background: transparent;
+      border-color: transparent;
+    }
   }
-  .vtb .zoom-badge:hover::before {
-    content: '';
-    position: absolute;
-    inset: 8px 2px;
-    border-radius: var(--radius-sm);
-    background: var(--surface-2);
-    border: 1px solid var(--border);
-    z-index: -1;
+  @media (hover: hover) {
+    .vtb .zoom-badge:hover::before {
+      content: '';
+      position: absolute;
+      inset: 8px 2px;
+      border-radius: var(--radius-sm);
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      z-index: -1;
+    }
   }
   .zoom-label-full {
     display: none !important;
@@ -1395,8 +1419,10 @@ html[data-platform="android"] .mobile-thm-list::-webkit-scrollbar {
   padding: 0 9px;
 }
 
-.viewer-pill-btn:hover:not(:disabled) {
-  background: var(--surface-2);
+@media (hover: hover) {
+  .viewer-pill-btn:hover:not(:disabled) {
+    background: var(--surface-2);
+  }
 }
 
 .viewer-pill-btn:disabled {
@@ -1437,9 +1463,11 @@ html[data-platform="android"] .mobile-thm-list::-webkit-scrollbar {
   transition: background-color 0.14s, border-color 0.14s, color 0.14s, transform 0.12s;
 }
 
-.viewer-pill-badge:hover {
-  border-color: color-mix(in srgb, var(--accent) 48%, var(--border));
-  color: var(--accent);
+@media (hover: hover) {
+  .viewer-pill-badge:hover {
+    border-color: color-mix(in srgb, var(--accent) 48%, var(--border));
+    color: var(--accent);
+  }
 }
 
 .viewer-pill-badge:active {
@@ -1577,9 +1605,11 @@ html[data-platform="android"] .mobile-thm-list::-webkit-scrollbar {
   transition: background-color 0.12s, color 0.12s;
 }
 
-.viewer-selection-btn:hover {
-  background: var(--surface-2);
-  color: var(--accent);
+@media (hover: hover) {
+  .viewer-selection-btn:hover {
+    background: var(--surface-2);
+    color: var(--accent);
+  }
 }
 
 .viewer-selection-btn:active {

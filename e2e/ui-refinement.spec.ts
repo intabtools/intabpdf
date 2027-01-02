@@ -662,3 +662,21 @@ test('Android sends the current surface colors and icon mode together on theme c
   await page.setViewportSize({ width: 844, height: 390 });
   await checkBars(true);
 });
+
+test('leaving a dropdown option clears hover without changing the keyboard choice', async ({ page }) => {
+  await page.goto('/tool/text-to-pdf?platform=electron');
+  await page.locator('.tool-advanced > summary').first().click();
+  const trigger = page.getByRole('combobox', { name: 'Spacing' });
+  await trigger.click();
+  const option = page.getByRole('option', { name: /Double/ });
+  await expect(option).toHaveAttribute('aria-selected', 'false');
+  const rest = await option.evaluate(el => getComputedStyle(el).backgroundColor);
+  await option.hover();
+  await expect(option).not.toHaveCSS('background-color', rest);
+  await page.mouse.move(1, 1);
+  await expect(option).toHaveCSS('background-color', rest);
+  await expect(trigger).toHaveAttribute('data-value', '1.3');
+  await trigger.press('ArrowDown');
+  await trigger.press('Enter');
+  await expect(trigger).toHaveAttribute('data-value', '1.5');
+});

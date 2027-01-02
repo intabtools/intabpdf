@@ -407,9 +407,6 @@ export default function SelectField<T extends string | number = string>({
                   className={`select-field-option${isSelected ? ' selected' : ''}${
                     isHighlighted ? ' highlighted' : ''
                   }`}
-                  onMouseEnter={() => {
-                    if (!opt.disabled) setActiveIndex(index);
-                  }}
                   onClick={() => commitSelection(index)}
                 >
                   <span className="select-field-option-label">{opt.label}</span>

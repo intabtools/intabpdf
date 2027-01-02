@@ -282,10 +282,16 @@ textarea,
   transition-property: background-color;
 }
 
-.ib:hover:not(:disabled) {
-  background: var(--surface-2);
+@media (hover: hover) {
+  .ib:hover:not(:disabled) {
+    background: var(--surface-2);
+  }
 }
 
+/* Press feedback follows native activation, including pointer cancellation. */
+:where(.crop-action, .cp-link, .ed-icon-btn, .ed-panel-close, .modal-close-btn,
+  .vtb-more-menu button, .ed-more-menu button, .select-field-option, .si, .ri, .pi,
+  .crop-resets button, .crop-presets button, .desk-source):active:not(:disabled, [aria-pressed="true"]),
 .ib:active:not(:disabled) {
   background: var(--accent-soft);
 }
@@ -369,8 +375,10 @@ textarea,
   cursor: pointer;
 }
 
-.hs:hover {
-  border-color: var(--border);
+@media (hover: hover) {
+  .hs:hover {
+    border-color: var(--border);
+  }
 }
 
 .hs span {
@@ -535,11 +543,13 @@ textarea,
   transition: background-color 0.15s, color 0.15s;
 }
 
-.ri:hover {
-  background: var(--surface-2);
+@media (hover: hover) {
+  .ri:hover {
+    background: var(--surface-2);
+  }
 }
 
-.ri.on, .ri.on:hover {
+.ri.on {
   background: var(--accent-soft);
   color: var(--accent);
   font-weight: 600;
@@ -559,8 +569,10 @@ textarea,
   transition: filter 0.15s;
 }
 
-.sq:hover {
-  filter: brightness(1.1);
+@media (hover: hover) {
+  .sq:hover {
+    filter: brightness(1.1);
+  }
 }
 
 /* Desktop Sidebar (inline) & Mobile/Tablet Drawer (sliding) */
@@ -645,9 +657,11 @@ textarea,
   color: var(--text-muted);
 }
 
-.sbc:hover {
-  color: var(--text);
-  background: var(--surface-2);
+@media (hover: hover) {
+  .sbc:hover {
+    color: var(--text);
+    background: var(--surface-2);
+  }
 }
 
 .sbl b {
@@ -681,8 +695,10 @@ textarea,
   cursor: pointer;
 }
 
-.sbo:hover {
-  filter: brightness(1.1);
+@media (hover: hover) {
+  .sbo:hover {
+    filter: brightness(1.1);
+  }
 }
 
 .sbo svg {
@@ -710,8 +726,10 @@ textarea,
   transition: background-color 0.15s, color 0.15s;
 }
 
-.si:hover {
-  background: var(--surface-2);
+@media (hover: hover) {
+  .si:hover {
+    background: var(--surface-2);
+  }
 }
 
 .si.on {
@@ -819,10 +837,21 @@ textarea,
 .dz:not(:hover, .drag) {
   transition: none;
 }
+@media (hover: none) {
+  .dz:not(.drag) {
+    transition: none;
+  }
+}
 
-.dz:hover, .dz.drag {
+.dz.drag {
   border-color: var(--accent);
   background: var(--accent-soft);
+}
+@media (hover: hover) {
+  .dz:hover {
+    border-color: var(--accent);
+    background: var(--accent-soft);
+  }
 }
 
 .dz .di {
@@ -1344,9 +1373,11 @@ html[data-platform="android"] .cell svg {
   z-index: 3;
 }
 
-.lightbox-nav-btn:hover:not(:disabled) {
-  background: rgba(40, 40, 50, 0.9);
-  transform: translateY(-50%) scale(1.06);
+@media (hover: hover) {
+  .lightbox-nav-btn:hover:not(:disabled) {
+    background: rgba(40, 40, 50, 0.9);
+    transform: translateY(-50%) scale(1.06);
+  }
 }
 
 .lightbox-nav-btn:disabled {
@@ -1443,9 +1474,11 @@ html[data-platform="android"] .cell svg {
   transition: color 0.15s, border-color 0.15s;
 }
 
-.add:hover {
-  color: var(--accent);
-  border-color: var(--accent);
+@media (hover: hover) {
+  .add:hover {
+    color: var(--accent);
+    border-color: var(--accent);
+  }
 }
 
 .opts {
@@ -1571,14 +1604,18 @@ html[data-platform="android"] .cell svg {
   line-height: 1.3;
 }
 
-.cta:hover:not(:disabled):not(.o) {
-  background: color-mix(in srgb, var(--button) 90%, #ffffff);
-  transform: translateY(-1px);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.28), 0 4px 10px color-mix(in srgb, var(--button) 28%, transparent), 0 10px 22px color-mix(in srgb, var(--button) 20%, transparent);
+@media (hover: hover) {
+  .cta:hover:not(:disabled):not(.o) {
+    background: color-mix(in srgb, var(--button) 90%, #ffffff);
+    transform: translateY(-1px);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.28), 0 4px 10px color-mix(in srgb, var(--button) 28%, transparent), 0 10px 22px color-mix(in srgb, var(--button) 20%, transparent);
+  }
 }
 
-:root[data-theme="dark"] .cta:hover:not(:disabled):not(.o) {
-  background: color-mix(in srgb, var(--button) 88%, #ffffff);
+@media (hover: hover) {
+  :root[data-theme="dark"] .cta:hover:not(:disabled):not(.o) {
+    background: color-mix(in srgb, var(--button) 88%, #ffffff);
+  }
 }
 
 .cta:active:not(:disabled):not(.o) {
@@ -1599,9 +1636,11 @@ html[data-platform="android"] .cell svg {
   margin-top: 8px;
 }
 
-.cta.o:hover:not(:disabled) {
-  background: var(--surface-2);
-  border-color: color-mix(in srgb, var(--accent) 32%, var(--border));
+@media (hover: hover) {
+  .cta.o:hover:not(:disabled) {
+    background: var(--surface-2);
+    border-color: color-mix(in srgb, var(--accent) 32%, var(--border));
+  }
 }
 
 .cta.o:active:not(:disabled) {
@@ -1655,11 +1694,13 @@ html[data-platform="android"] .cell svg {
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.2), 0 1px 3px rgba(10, 15, 40, 0.12), 0 4px 10px color-mix(in srgb, var(--button) 22%, transparent);
 }
 
-.btn-primary:hover:not(:disabled) {
-  background: color-mix(in srgb, var(--button) 90%, #ffffff);
-  border-color: color-mix(in srgb, var(--button) 90%, #ffffff);
-  transform: translateY(-1px);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.26), 0 3px 8px rgba(10, 15, 40, 0.14), 0 8px 18px color-mix(in srgb, var(--button) 24%, transparent);
+@media (hover: hover) {
+  .btn-primary:hover:not(:disabled) {
+    background: color-mix(in srgb, var(--button) 90%, #ffffff);
+    border-color: color-mix(in srgb, var(--button) 90%, #ffffff);
+    transform: translateY(-1px);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.26), 0 3px 8px rgba(10, 15, 40, 0.14), 0 8px 18px color-mix(in srgb, var(--button) 24%, transparent);
+  }
 }
 
 .btn-primary:active:not(:disabled) {
@@ -1674,10 +1715,12 @@ html[data-platform="android"] .cell svg {
   border-color: var(--border);
 }
 
-.btn-secondary:hover:not(:disabled) {
-  background: var(--surface-hover);
-  border-color: color-mix(in srgb, var(--accent) 24%, var(--border));
-  color: var(--text);
+@media (hover: hover) {
+  .btn-secondary:hover:not(:disabled) {
+    background: var(--surface-hover);
+    border-color: color-mix(in srgb, var(--accent) 24%, var(--border));
+    color: var(--text);
+  }
 }
 
 .btn-secondary:active:not(:disabled) {
@@ -1701,11 +1744,13 @@ html[data-platform="android"] .cell svg {
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.2), 0 2px 6px color-mix(in srgb, var(--danger) 24%, transparent);
 }
 
-.btn-danger:hover:not(:disabled) {
-  background: color-mix(in srgb, var(--danger) 90%, #ffffff);
-  border-color: color-mix(in srgb, var(--danger) 90%, #ffffff);
-  transform: translateY(-1px);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.26), 0 4px 12px color-mix(in srgb, var(--danger) 30%, transparent);
+@media (hover: hover) {
+  .btn-danger:hover:not(:disabled) {
+    background: color-mix(in srgb, var(--danger) 90%, #ffffff);
+    border-color: color-mix(in srgb, var(--danger) 90%, #ffffff);
+    transform: translateY(-1px);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.26), 0 4px 12px color-mix(in srgb, var(--danger) 30%, transparent);
+  }
 }
 
 /* Danger soft / outline variant */
@@ -1715,8 +1760,10 @@ html[data-platform="android"] .cell svg {
   border-color: var(--danger);
 }
 
-.btn-danger-soft:hover:not(:disabled) {
-  filter: brightness(0.95);
+@media (hover: hover) {
+  .btn-danger-soft:hover:not(:disabled) {
+    filter: brightness(0.95);
+  }
 }
 
 /* Reorder page item controls (Move Earlier & Move Later) */
@@ -1738,10 +1785,12 @@ html[data-platform="android"] .cell svg {
   box-sizing: border-box;
 }
 
-.reorder-move-btn:hover:not(:disabled) {
-  background: var(--surface-hover);
-  border-color: var(--accent);
-  color: var(--accent);
+@media (hover: hover) {
+  .reorder-move-btn:hover:not(:disabled) {
+    background: var(--surface-hover);
+    border-color: var(--accent);
+    color: var(--accent);
+  }
 }
 
 .reorder-move-btn:active:not(:disabled) {
@@ -1777,8 +1826,10 @@ html[data-platform="android"] .cell svg {
   transition: color 0.15s;
 }
 
-.password-toggle-btn:hover:not(:disabled) {
-  color: var(--text);
+@media (hover: hover) {
+  .password-toggle-btn:hover:not(:disabled) {
+    color: var(--text);
+  }
 }
 
 .password-toggle-btn:active:not(:disabled) {
@@ -1881,9 +1932,11 @@ html[data-platform="android"] .cell svg {
   transition: color 0.15s, background-color 0.15s;
 }
 
-.notice-banner-dismiss:hover:not(:disabled) {
-  color: var(--text);
-  background: color-mix(in srgb, var(--text) 8%, transparent);
+@media (hover: hover) {
+  .notice-banner-dismiss:hover:not(:disabled) {
+    color: var(--text);
+    background: color-mix(in srgb, var(--text) 8%, transparent);
+  }
 }
 
 /* SegmentedControl component */
@@ -1955,9 +2008,11 @@ html[data-platform="android"] .cell svg {
   flex-shrink: 0;
 }
 
-.segmented-control-item:hover:not(:disabled):not(.active):not([aria-checked="true"]):not([aria-selected="true"]) {
-  color: var(--text);
-  background: color-mix(in srgb, var(--surface-hover) 55%, transparent);
+@media (hover: hover) {
+  .segmented-control-item:hover:not(:disabled):not(.active):not([aria-checked="true"]):not([aria-selected="true"]) {
+    color: var(--text);
+    background: color-mix(in srgb, var(--surface-hover) 55%, transparent);
+  }
 }
 
 .segmented-control-item.active,
@@ -2092,10 +2147,12 @@ html[data-platform="android"] .cell svg {
   font-weight: 500;
 }
 
-.segmented-control.segmented-cards .segmented-control-item:hover:not(:disabled):not(.active):not([aria-checked="true"]):not([aria-selected="true"]),
-.compress-mode-card:hover:not(:disabled):not([aria-selected="true"]) {
-  border-color: color-mix(in srgb, var(--accent) 34%, var(--border));
-  background: color-mix(in srgb, var(--settings-selected) 34%, var(--settings-card));
+@media (hover: hover) {
+  .segmented-control.segmented-cards .segmented-control-item:hover:not(:disabled):not(.active):not([aria-checked="true"]):not([aria-selected="true"]),
+  .compress-mode-card:hover:not(:disabled):not([aria-selected="true"]) {
+    border-color: color-mix(in srgb, var(--accent) 34%, var(--border));
+    background: color-mix(in srgb, var(--settings-selected) 34%, var(--settings-card));
+  }
 }
 
 .segmented-control.segmented-cards .segmented-control-item[aria-checked="true"],
@@ -2203,9 +2260,11 @@ html[data-platform="android"] .cell svg {
   transition: background-color 0.15s, border-color 0.15s, color 0.15s;
 }
 
-.preset-chip:hover:not([aria-pressed="true"]) {
-  background: var(--surface-hover);
-  border-color: color-mix(in srgb, var(--accent) 30%, var(--border));
+@media (hover: hover) {
+  .preset-chip:hover:not([aria-pressed="true"]) {
+    background: var(--surface-hover);
+    border-color: color-mix(in srgb, var(--accent) 30%, var(--border));
+  }
 }
 
 .preset-chip[aria-pressed="true"] {
@@ -2655,8 +2714,13 @@ html[data-platform="android"] .stb {
   font-size: 12px;
 }
 
-.pi.on, .pi:hover {
+.pi.on {
   background: var(--accent-soft);
+}
+@media (hover: hover) {
+  .pi:hover {
+    background: var(--accent-soft);
+  }
 }
 
 .pn {
@@ -3974,13 +4038,20 @@ svg[data-tool-tone] {
   box-shadow: var(--dz-shadow);
 }
 
-.dz.tool-file-picker:is(:hover, .drag) {
+.dz.tool-file-picker.drag {
   transition: background-color 0.16s ease, border-color 0.16s ease, box-shadow 0.16s ease;
 }
+@media (hover: hover) {
+  .dz.tool-file-picker:hover {
+    transition: background-color 0.16s ease, border-color 0.16s ease, box-shadow 0.16s ease;
+  }
+}
 
-.dz.tool-file-picker:hover:not(.drag) {
-  --dz-bg: color-mix(in srgb, var(--tool-surface) 48%, var(--surface));
-  --dz-border-color: color-mix(in srgb, var(--tool-ink) 48%, var(--border));
+@media (hover: hover) {
+  .dz.tool-file-picker:hover:not(.drag) {
+    --dz-bg: color-mix(in srgb, var(--tool-surface) 48%, var(--surface));
+    --dz-border-color: color-mix(in srgb, var(--tool-ink) 48%, var(--border));
+  }
 }
 
 .dz.tool-file-picker:focus-visible {
@@ -4278,8 +4349,10 @@ html:not([data-platform="android"]) .app:not(.web) .dz.tool-file-picker.drag,
   accent-color: var(--button);
 }
 
-.tp :is(select, textarea, input[type="text"], input[type="number"], input[type="password"]):hover:not(:disabled) {
-  border-color: color-mix(in srgb, var(--accent) 42%, var(--border));
+@media (hover: hover) {
+  .tp :is(select, textarea, input[type="text"], input[type="number"], input[type="password"]):hover:not(:disabled) {
+    border-color: color-mix(in srgb, var(--accent) 42%, var(--border));
+  }
 }
 
 .tp :is(select, textarea, input):focus-visible {
@@ -4325,8 +4398,10 @@ html:not([data-platform="android"]) .app:not(.web) .cnt:has(> .tool-file-picker)
   color: var(--text);
 }
 
-.tp .quality-preset:hover:not([aria-checked="true"]) {
-  background: var(--surface-hover);
+@media (hover: hover) {
+  .tp .quality-preset:hover:not([aria-checked="true"]) {
+    background: var(--surface-hover);
+  }
 }
 
 .segmented-control-item:active:not(:disabled),
@@ -4391,12 +4466,16 @@ html:not([data-platform="android"]) .app:not(.web) .cnt:has(> .tool-file-picker)
   content: none;
 }
 
-.tool-advanced > summary:hover {
-  background: color-mix(in srgb, var(--settings-selected) 72%, var(--surface));
+@media (hover: hover) {
+  .tool-advanced > summary:hover {
+    background: color-mix(in srgb, var(--settings-selected) 72%, var(--surface));
+  }
 }
 
-.tool-advanced[open] > summary:hover {
-  background: color-mix(in srgb, var(--settings-selected) 34%, var(--settings-card));
+@media (hover: hover) {
+  .tool-advanced[open] > summary:hover {
+    background: color-mix(in srgb, var(--settings-selected) 34%, var(--settings-card));
+  }
 }
 
 .tool-advanced-icon,
@@ -4504,8 +4583,10 @@ html:not([data-platform="android"]) .app:not(.web) .cnt:has(> .tool-file-picker)
   font-weight: 600;
 }
 
-.select-field-trigger:hover:not(:disabled) {
-  border-color: color-mix(in srgb, var(--accent) 42%, var(--border));
+@media (hover: hover) {
+  .select-field-trigger:hover:not(:disabled) {
+    border-color: color-mix(in srgb, var(--accent) 42%, var(--border));
+  }
 }
 
 .select-field-trigger.open {
@@ -4607,9 +4688,13 @@ html:not([data-platform="android"]) .app:not(.web) .cnt:has(> .tool-file-picker)
   gap: 10px;
 }
 
-.select-field-option.highlighted:not(.selected):not(:disabled),
-.select-field-option:hover:not(.selected):not(:disabled) {
+.select-field-option.highlighted:not(.selected):not(:disabled) {
   background: var(--surface-hover);
+}
+@media (hover: hover) {
+  .select-field-option:hover:not(.selected):not(:disabled) {
+    background: var(--surface-hover);
+  }
 }
 
 .select-field-option.selected {
@@ -4726,16 +4811,20 @@ html:not([data-platform="android"]) .app:not(.web) .cnt:has(> .tool-file-picker)
     transition: background-color 0.01ms, border-color 0.01ms, color 0.01ms !important;
   }
 
-  .cell:hover svg,
   .cell:active svg,
-  .cta:hover:not(:disabled):not(.o),
   .cta:active:not(:disabled):not(.o),
-  .btn-primary:hover:not(:disabled),
   .btn-primary:active:not(:disabled),
-  .btn-danger:hover:not(:disabled),
   .select-field-trigger:active:not(:disabled),
   .segmented-control-item:active:not(:disabled) {
     transform: none !important;
+  }
+  @media (hover: hover) {
+    .cell:hover svg,
+    .cta:hover:not(:disabled):not(.o),
+    .btn-primary:hover:not(:disabled),
+    .btn-danger:hover:not(:disabled) {
+      transform: none !important;
+    }
   }
 }
 
