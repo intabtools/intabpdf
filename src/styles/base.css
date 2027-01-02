@@ -231,6 +231,15 @@ textarea,
   max-width: none;
 }
 
+/* Dedicated workspaces replace the app header, so never round their outer sheet corners over --header. */
+.app.is-workspace .body {
+  background: var(--background);
+}
+
+.app.is-workspace .main {
+  border-radius: 0;
+}
+
 /* Allow natural scroll chaining on non-scrollable children */
 .app * {
   overscroll-behavior: auto;
