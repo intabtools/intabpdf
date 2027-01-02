@@ -28,6 +28,18 @@ On Windows run `Get-FileHash .\intabpdf-X.Y.Z-windows-x64-setup.exe -Algorithm S
 
 All platforms share the PDF tools. The web app opens PDFs in a browser tab using a [local Blob URL](../src/platform/webPdf.ts). If the browser blocks the tab, download the PDF. The app tracks viewing URLs for cleanup after ten minutes or on unload. Web and desktop saves start downloads through the browser or Electron. Starting a download cannot confirm that the file reached disk. The [sharing helper](../src/platform/share.ts) checks browser support for sharing files through Web Share.
 
+### Combine Pages
+
+Open one PDF, then use **Crop** and **Add content** to arrange the sheets. The toolbar keeps the title **Combine Pages**. Open **More actions** to read the full source name or edit **Output file name**. **Preview** shows the generated PDF. **Back to editing** returns to the arrangement. Use **Save PDF** from either view. Cropping changes what is visible and does not securely remove underlying content.
+
+On Windows and Linux, the native window title shows the source basename while editing and the output name on the result screen. An asterisk marks edits or a pending result. Completing the download displays the saved basename, including a rename in the save dialog. Cancelling leaves the result available for retry. The source remains unchanged. Returning to the empty tool shows **Combine Pages — InTabPDF** and returning Home shows **InTabPDF**.
+
+Review any compatibility warning before exporting. If an arrangement would remove accessibility tags, reading order and alternative descriptions can be lost. Review the consequences and explicitly allow the listed changes, or keep the original pages. Excluding attachments on omitted pages requires a separate choice. Changing the arrangement resets consent. Shared attachments can remain elsewhere in the document. The worker checks the plan again and refuses unsafe changes.
+
+Android sends the full PDF unchanged to the system print service. Choose paper size and page range in Android and check the preview before printing. The system print service and printer determine scaling and printable margins.
+
+### Viewer, Editor and Android storage
+
 Desktop and Android include a PDF.js Viewer with search, thumbnails, text selection where allowed, zoom from 25% to 400% and distraction-free reading. On desktop you can also use trackpad zoom, window fullscreen and multiple independent windows. Opening a PDF through a desktop file association or command line has a 200 MiB limit. Android external opens have a 100 MiB limit. Tools can impose lower limits.
 
 All platforms include the **PDF Editor** (`/editor`, and directly from the Viewer on desktop and Android) for overlay editing of PDFs up to 16 MiB and 50 pages: text boxes with optional outlines, 11 offline fonts (3 Standard 14 + 8 embedded open-source families; complex-script shaping is not yet supported), shapes, arrows, 9 vector symbols, freehand drawings, signatures, direct printing and reversibly cropped images (visual only, not secure redaction). Existing embedded PDF text is not rewritten.
@@ -42,6 +54,6 @@ See [development commands](contributing.md) for setup. Each asset build writes t
 
 - [Platform detection](../src/platform/index.ts) checks the testing override (`?platform=web|electron|android`), Capacitor, then Electron and defaults to web. The override cannot provide native APIs. [ShellContainer](../src/components/ShellContainer.tsx) sets `data-platform` and `data-shell` on the HTML element for [platform styles](../src/styles/base.css).
 - Cloudflare Pages publishes `dist/` from `main` after `npm run build`. Only this build generates public HTML and route titles. See [website routing](website-seo.md) and [security headers](../public/_headers).
-- Electron keeps the window title **InTabPDF** across routes. Electron Builder writes packages to `release/installers/` with ASAR, maximum compression, en-US resources, the license and third-party notices. Vite bundles frontend dependencies. See [Electron IPC](architecture.md#4-electron-ipc-bridge-architecture).
+- Electron uses native window decorations and validates per-window document titles for Viewer, Editor and Combine Pages. Only basenames enter document titles. Electron Builder writes packages to `release/installers/` with ASAR, maximum compression, en-US resources, the license and third-party notices. Vite bundles frontend dependencies. See [Electron IPC](architecture.md#4-electron-ipc-bridge-architecture).
 - Android uses Capacitor, Java 21, AGP 8.13.0, Kotlin 2.2.10 and SDK 36 (minimum API 24). CameraX 1.5.0, OpenCV 4.12.0 and Android PdfDocument power the scanner. See [native storage and permissions](privacy.md#android-capacitor--native-kotlinjava).
 - [Gradle](../android/app/build.gradle) checks for synced web assets before building and checks signing credentials for release tasks. The output version code is ten times the base code plus 0 for universal, 1 for armeabi-v7a or 2 for arm64-v8a. Gradle produces `app-universal-release.apk`, `app-armeabi-v7a-release.apk` and `app-arm64-v8a-release.apk` before release renaming.
