@@ -182,3 +182,14 @@ it('maps explicit bookmark points and whole pages, refusing ambiguous or shared 
   doc.catalog.set(n('OpenAction'), action);
   await expect(run(doc, [sheet('s')])).rejects.toThrow(/reference/);
 });
+
+it('only maps explicit zero-width border styles and simple mail addresses', async () => {
+  const doc = await PDFDocument.create();
+  doc.addPage([300, 600]);
+  const action = doc.context.obj({ S: 'URI', URI: PDFString.of('mailto:info@example.org') });
+  const link = fixtureLink(doc, { A: action, BS: { S: 'S' } });
+  await expect(run(doc, [sheet('out')])).rejects.toThrow(/border style/);
+  link.set(n('BS'), doc.context.obj({ W: 0 }));
+  action.set(n('URI'), PDFString.of('mailto:info%0d%0a@example.org'));
+  await expect(run(doc, [sheet('out')])).rejects.toThrow(/mailto/);
+});
