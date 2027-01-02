@@ -477,7 +477,10 @@ test('authorized unlock, interrupted save and retry keep the same output and rel
     };
   });
   await btn(p, 'Save PDF').click();
-  await expect(p.getByText('Save interrupted')).toBeVisible();
+  await expect(
+    p.getByText('Could not save the PDF. Check folder access and free space, then try again.', { exact: true }),
+  ).toBeVisible();
+  await expect(p.getByText('Save interrupted', { exact: true })).toHaveCount(0);
   const attempt = await p.evaluate(async () => {
     const blob = (window as Window & { attempt?: Blob }).attempt;
     if (!blob) throw new Error('Missing interrupted save data');
@@ -845,7 +848,12 @@ test('omitting an association warns about shared files and preserves the documen
   execFileSync('pdfdetach', ['-save', '1', '-o', attachment, path]);
   expect(await readFile(attachment, 'utf8')).toBe('shared bytes');
   await btn(p, 'Change settings').click();
+  await expect(p.locator('.cp-desk')).toBeVisible();
   await expect(p.getByText(/shared files may remain/i)).toBeVisible();
+  await expect(btn(p, 'Save PDF')).toBeDisabled();
+  await expect(consent).toHaveAttribute('aria-checked', 'false');
+  await btn(p, 'More actions').click();
+  await btn(p, 'Page settings').click();
   await expect(action(p)).toBeDisabled();
 });
 

@@ -87,7 +87,8 @@ export function ProcessingProvider({ children }: { children: ReactNode }) {
   );
 
   const activeDescriptor = operationDescriptor ?? importDescriptor;
-  const feedback = useLoadingStage(activeDescriptor !== null);
+  const delayed = useLoadingStage(activeDescriptor !== null && !activeDescriptor.immediate);
+  const feedback = activeDescriptor?.immediate ? 'full' : delayed;
   const activeProgress = operationDescriptor ? progress : null;
 
   const value = useMemo<ProcessingContextType>(() => ({

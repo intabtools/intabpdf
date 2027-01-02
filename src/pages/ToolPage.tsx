@@ -82,7 +82,7 @@ export default function ToolPage(): ReactNode {
   const [customFileName, setCustomFileName] = useState('');
   const [previewIndex, setPreviewIndex] = useState<number | null>(null);
   const [hasDraft, setHasDraft] = useState(false);
-  const [isImporting, setIsImporting] = useState(false);
+  const [importStage, setImportStage] = useState<'selection' | 'preparation' | null>(null);
   const [readFailure, setReadFailure] = useState<ReadFailure | null>(null);
   const [isSharing, setIsSharing] = useState(false);
   const [viewerRequested, setViewerRequested] = useState(false);
@@ -94,7 +94,7 @@ export default function ToolPage(): ReactNode {
     if (target?.isConnected && !departing.current) target.focus();
   }, [status, errorMessage]);
 
-  const busy = status === 'busy' || isImporting;
+  const busy = status === 'busy' || importStage !== null;
   const unsavedResult = outputBytes !== null && !isSaved;
   const shouldConfirm = busy || unsavedResult || stagedFiles.length > 0 || hasDraft ||
     (isDirectInputTool && customFileName.trim().length > 0);
@@ -159,6 +159,20 @@ export default function ToolPage(): ReactNode {
   const resolvedBaseName = customFileName.trim() ? customFileName : defaultBaseName;
   const finalFileName = sanitizeOutputFileName(resolvedBaseName, defaultBaseName, outputExtension);
 
+  // Keep the same import request through Combine inspection and PDF.js preparation.
+  // Unlocking, retrying and reopening a result can also start preparation without a file read.
+  const handlePreparationChange = useCallback((preparing: boolean) => {
+    if (departing.current) return;
+    if (preparing) {
+      if (activeImportReqRef.current !== null) return;
+      activeImportReqRef.current = startProcessing({ ...getImportLoadingDescriptor(false, 1), immediate: true });
+    } else if (activeImportReqRef.current !== null) {
+      stopProcessing(activeImportReqRef.current);
+      activeImportReqRef.current = null;
+    }
+    setImportStage(preparing ? 'preparation' : null);
+  }, [startProcessing, stopProcessing]);
+
   const handleExtraStateChange = useCallback((key: string, value: unknown) => {
     setExtraState((prev) => ({ ...prev, [key]: value }));
   }, []);
@@ -177,17 +191,20 @@ export default function ToolPage(): ReactNode {
   const handleFilesSelectedStart = (files: FileList | File[]) => {
     if (activeOperation.current || activeImportReqRef.current !== null || departing.current) return false as const;
     const isImageTool = tool?.id === 'images-to-pdf' || tool?.fileType === 'img';
-    const id = startProcessing(getImportLoadingDescriptor(isImageTool, files.length));
+    const id = startProcessing({
+      ...getImportLoadingDescriptor(isImageTool, files.length),
+      immediate: tool.id === 'combine-pages',
+    });
     activeImportReqRef.current = id;
-    setIsImporting(true);
+    setImportStage('selection');
     return id;
   };
 
   const handleFilesAdded = (files: OpenedFile[], id?: number, failure?: ReadFailure) => {
     if (id === undefined || id !== activeImportReqRef.current || departing.current) return;
-    stopProcessing(id);
-    activeImportReqRef.current = null;
-    setIsImporting(false);
+    if (tool.id !== 'combine-pages' || failure || files.length !== 1 || activeOperation.current) {
+      handlePreparationChange(false);
+    }
     if (failure) {
       setReadFailure(failure);
       if (files.length === 0 || isSingleFileTool || activeOperation.current) return;
@@ -280,6 +297,7 @@ export default function ToolPage(): ReactNode {
   const handleDownload = async (data = outputBytes) => {
     if (!data || isSavingRef.current) return;
     isSavingRef.current = true;
+    const retryMessage = 'Could not save the PDF. Check folder access and free space, then try again.';
     try {
       const mimeType = isZipOutput
         ? 'application/zip'
@@ -300,7 +318,10 @@ export default function ToolPage(): ReactNode {
         if (res.outcome === 'failed_recovery_available' && res.recovery) {
           saveRecovery?.attachRetrySave?.(() => handleDownload(data));
         } else if (res.outcome === 'failed_original_intact') {
-          showToast(res.message || 'Replacement did not finish; original file remains intact.', 4000, 'warning');
+          const message = res.originalIntact
+            ? 'Save failed. The original file is unchanged. Check folder access and try again.'
+            : retryMessage;
+          showToast(combine ? message : res.message || 'Replacement did not finish; original file remains intact.', 4000, 'warning');
         }
         return;
       }
@@ -313,7 +334,7 @@ export default function ToolPage(): ReactNode {
     } catch (err) {
       console.error('Failed to save file.');
       const message = err instanceof Error && err.message.trim() ? err.message : 'Failed to save file';
-      showToast(message, undefined, 'error');
+      showToast(combine ? retryMessage : message, undefined, 'error');
     } finally {
       isSavingRef.current = false;
     }
@@ -428,6 +449,8 @@ export default function ToolPage(): ReactNode {
     handleExtraStateChange('imageEdits', updated);
   };
 
+  const combine = tool.id === 'combine-pages';
+  const showPicker = !stagedFiles.length || (combine && importStage === 'selection');
   const mainToolContent = (
     <>
       <ModalDialog
@@ -550,7 +573,7 @@ export default function ToolPage(): ReactNode {
         />
       )}
 
-      {status === 'idle' && stagedFiles.length === 0 && !isDirectInputTool && (
+      {status === 'idle' && showPicker && !isDirectInputTool && (
         <DropZone
           className="tool-file-picker"
           artwork={<ToolIcon name={tool.icon} size={56} />}
@@ -573,7 +596,7 @@ export default function ToolPage(): ReactNode {
 
       {status !== 'done' && (stagedFiles.length > 0 || isDirectInputTool) && (
         <div className="tp">
-          {stagedFiles.length > 0 && !isDirectInputTool && (
+          {stagedFiles.length > 0 && !isDirectInputTool && !(combine && importStage) && (
             <div className="tp-staged">
               <StagedFileList
                 toolId={tool.id}
@@ -614,7 +637,7 @@ export default function ToolPage(): ReactNode {
             </div>
           )}
 
-          <Suspense fallback={<div className="card opts"><div className="spin" /></div>}>
+          <Suspense fallback={combine ? null : <div className="card opts"><div className="spin" /></div>}>
             <ToolOptions
               tool={tool}
               stagedFiles={stagedFiles}
@@ -622,6 +645,7 @@ export default function ToolPage(): ReactNode {
               optionsState={optionsState}
               onOptionsChange={setOptionsState}
               onExecute={handleExecuteRunner}
+              onPreparationChange={combine ? handlePreparationChange : undefined}
               onDraftChange={setHasDraft}
               isProcessing={status === 'busy'}
               extraState={extraState}

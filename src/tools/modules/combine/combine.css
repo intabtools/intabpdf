@@ -103,10 +103,12 @@
   padding: 4px;
   border-radius: var(--radius-sm);
 }
-.cp-link:enabled:hover,
-.cp-sources button:hover,
-.cp-selection button:hover {
-  background: var(--accent-soft);
+@media (hover: hover) {
+  .cp-link:enabled:hover,
+  .cp-sources button:hover,
+  .cp-selection button:hover {
+    background: var(--accent-soft);
+  }
 }
 .cp-sources,
 .cp-range {
@@ -270,9 +272,11 @@
 .cp-toggle span {
   color: var(--text-muted);
 }
-.cp-details summary:hover,
-.cp-options .cp-toggle:hover {
-  color: var(--accent);
+@media (hover: hover) {
+  .cp-details summary:hover,
+  .cp-options .cp-toggle:hover {
+    color: var(--accent);
+  }
 }
 .cp-work .cp-mobile,
 .cp-options .cp-mobile {
@@ -377,15 +381,64 @@
   padding: 6px 0;
   font-size: 13px;
 }
-.cp-removals .cp-details {
-  flex: 1;
-  min-width: 0;
+.notice-banner.cp-notice {
+  align-items: center;
+  gap: 8px;
+  padding: 3px 12px;
+  font-size: 12.5px;
+  line-height: 1.4;
 }
-.cp-removals summary svg {
-  flex: none;
+.cp-notice .notice-banner-icon {
+  margin-top: 0;
 }
-.cp-consequences small {
-  margin-top: 6px;
+.cp-notice-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 44px;
+}
+.cp-notice-copy {
+  position: relative;
+  min-height: 44px;
+  align-content: center;
+}
+.cp-notice-row strong {
+  display: block;
+}
+.cp-review {
+  margin-left: 6px;
+  border: none;
+  padding: 0;
+  color: var(--accent);
+  background: none;
+  font: inherit;
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+/* The link ends the last line. Expand its touch area upward within the notice only. */
+.cp-review::before {
+  content: '';
+  position: absolute;
+  bottom: 0;
+  width: 7em;
+  height: 44px;
+}
+.cp-consequences {
+  display: grid;
+  gap: 12px;
+  font-size: 13px;
+  line-height: 1.5;
+}
+.cp-consequences p {
+  margin: 0;
+}
+.cp-consequences strong {
+  display: block;
+  margin-bottom: 2px;
 }
 .cp-count {
   font-size: 13px;

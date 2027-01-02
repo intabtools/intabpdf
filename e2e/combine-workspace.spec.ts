@@ -231,7 +231,10 @@ test('full pages require a fit decision and a failed save retries identical byte
     };
   });
   await button(p, 'Save PDF').click();
-  await expect(p.getByText('Interrupted save')).toBeVisible();
+  await expect(
+    p.getByText('Could not save the PDF. Check folder access and free space, then try again.', { exact: true }),
+  ).toBeVisible();
+  await expect(p.getByText('Interrupted save', { exact: true })).toHaveCount(0);
   const before = await p.evaluate(async () => {
     const blob = (window as Window & { failedSave?: Blob }).failedSave;
     if (!blob) throw new Error('Missing interrupted download');
@@ -434,6 +437,164 @@ test.describe('small landscape phone', () => {
   });
 });
 
+for (const platform of ['android', 'electron']) {
+  test(`first paint stays behind one loader on fresh and restored ${platform} imports`, async ({
+    page: p,
+  }) => {
+    await p.setViewportSize(
+      platform === 'android' ? { width: 392, height: 835 } : { width: 1280, height: 800 },
+    );
+    await p.goto('/tool/combine-pages?platform=' + platform);
+    await p.locator('.dz input').first().waitFor({ state: 'attached' });
+    const doc = await PDFDocument.create();
+    doc.addPage([300, 600]).drawText('First');
+    doc.addPage([300, 600]).drawText('Second');
+    const file = { name: 'two.pdf', mimeType: 'application/pdf', buffer: Buffer.from(await doc.save()) };
+    async function inspectTransition(restore: boolean) {
+      await p.evaluate((restoring) => {
+        const root = document.documentElement;
+        const frames: string[] = [];
+        let first: Element | null = null;
+        const check = () => {
+          const visible = (s: string) =>
+            Array.from(document.querySelectorAll(s)).some((el) => el.getClientRects().length);
+          const overlay = document.querySelector('.processing-full-loading-screen');
+          const state = visible('.tp-staged, .tp .spin, .tp .card.opts, .cp-work')
+            ? 'staged'
+            : overlay
+              ? (first ??= overlay) === overlay
+                ? 'loading'
+                : 'second loader'
+              : visible('.desk-stage canvas')
+                ? 'ready'
+                : 'gap';
+          if (frames.at(-1) !== state) frames.push(state);
+          root.dataset.entryFrames = frames.join(',');
+          if (state !== 'ready') requestAnimationFrame(check);
+        };
+        const trigger = document.querySelector(restoring ? '.done' : '.dz input')!;
+        trigger.addEventListener(restoring ? 'click' : 'change', () => requestAnimationFrame(check), {
+          once: true,
+          capture: true,
+        });
+        delete root.dataset.entryFrames;
+      }, restore);
+      if (restore) await button(p, 'Change settings').click();
+      else await p.locator('.dz input').first().setInputFiles(file);
+      await expect(p.locator('.desk-stage canvas')).toBeVisible();
+      await expect(p.locator('html')).toHaveAttribute('data-entry-frames', 'loading,ready');
+      await expect(p.locator('.tp-staged')).toBeHidden();
+    }
+    await inspectTransition(false);
+    if (platform === 'android') await button(p, 'Sources').click();
+    await button(p, 'Select pages').click();
+    await expect(p.locator('.tp-staged')).toBeHidden();
+    await button(p, 'Select all').click();
+    await button(p, 'Create PDF').click();
+    await button(p, 'Change settings').waitFor();
+    await inspectTransition(true);
+    await expect(count(p)).toHaveCount(1);
+    await expect(p.locator('[data-region][aria-pressed]')).toHaveCount(2);
+    await button(p, 'Undo').click();
+    await expect(p.getByRole('region', { name: 'Choose PDF content' })).toBeVisible();
+  });
+
+  test(`single PDF enters the canvas directly on ${platform} with one continuous import`, async ({
+    page: p,
+  }) => {
+    await p.setViewportSize(
+      platform === 'android' ? { width: 392, height: 835 } : { width: 1280, height: 800 },
+    );
+    await p.route('**/src/viewer/renderPage.ts*', async (route) => {
+      if (route.request().url().includes('real-source')) return route.continue();
+      await route.fulfill({
+        contentType: 'text/javascript',
+        body: `
+          export * from '/src/viewer/renderPage.ts?real-source';
+          import { loadPdf as load } from '/src/viewer/renderPage.ts?real-source';
+          export async function loadPdf(...args) {
+            await new Promise(resolve => setTimeout(resolve, 350));
+            return load(...args);
+          }
+        `,
+      });
+    });
+    await p.goto('/tool/combine-pages?platform=' + platform);
+    await p.locator('.dz input').first().waitFor({ state: 'attached' });
+    const initialHistory = await p.evaluate(() => {
+      const root = document.documentElement;
+      let last: Element | null = null;
+      let loaders = 0;
+      function frame() {
+        const overlay = document.querySelector('.processing-full-loading-screen');
+        if (overlay && overlay !== last) root.dataset.imports = String(++loaders);
+        last = overlay;
+        for (const sel of ['.tp-staged', '.tp .spin', '.tp .card.opts', '.cp-work']) {
+          if (document.querySelector(sel)?.getClientRects().length) root.dataset.intermediate = sel;
+        }
+        if (!document.querySelector('.cp-desk')) requestAnimationFrame(frame);
+      }
+      frame();
+      return history.length;
+    });
+    const doc = await PDFDocument.create();
+    doc.addPage([300, 600]);
+    doc.addPage([300, 600]);
+    const file = { name: 'first.pdf', mimeType: 'application/pdf', buffer: Buffer.from(await doc.save()) };
+    await p.locator('.dz input').first().setInputFiles(file);
+    await expect(p.locator('.cp-desk .cp-paper canvas')).toBeVisible();
+    await expect(p.locator('html')).not.toHaveAttribute('data-intermediate', /.+/);
+    await expect(p.locator('html')).toHaveAttribute('data-imports', '1');
+    expect(await p.evaluate(() => history.length)).toBe(initialHistory);
+    await button(p, 'More actions').click();
+    await button(p, 'Page settings').click();
+    await expect(button(p, 'Page layout')).toBeVisible();
+    await button(p, 'Back to workspace').click();
+    await button(p, 'Remove first.pdf').click();
+    await button(p, 'Close PDF').click();
+    await p
+      .locator('.dz input')
+      .first()
+      .setInputFiles({ ...file, name: 'second.pdf' });
+    await expect(button(p, 'Remove second.pdf')).toBeVisible();
+    await expect(button(p, 'Crop')).toBeVisible();
+    await expect(p.locator('.cp-work')).toHaveCount(0);
+  });
+}
+
+test('inspection and preparation failures release the loader for removal and retry', async ({ page: p }) => {
+  await p.route('**/src/viewer/renderPage.ts*', async (route) => {
+    if (route.request().url().includes('real-prepare')) return route.continue();
+    await route.fulfill({
+      contentType: 'text/javascript',
+      body: `
+        export * from '/src/viewer/renderPage.ts?real-prepare';
+        import { loadPdf as load } from '/src/viewer/renderPage.ts?real-prepare';
+        let fail = true;
+        export async function loadPdf(...args) {
+          if (!fail) return load(...args);
+          fail = false;
+          await new Promise(resolve => setTimeout(resolve, 320));
+          throw new Error('simulated failure');
+        }
+      `,
+    });
+  });
+  await p.goto('/tool/combine-pages?platform=android');
+  const input = p.locator('.dz input').first();
+  await input.setInputFiles({ name: 'bad.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-bad') });
+  await expect(p.getByRole('alert')).toBeVisible();
+  await button(p, 'Remove bad.pdf').click();
+  await input.setInputFiles('e2e/fixtures/sample.pdf');
+  await expect(p.locator('.processing-full-loading-screen')).toBeVisible();
+  await expect(button(p, 'Retry preview')).toBeVisible();
+  await expect(p.locator('.processing-full-loading-screen')).toHaveCount(0);
+  await button(p, 'Retry preview').click();
+  await expect(p.locator('.cp-desk .cp-paper canvas')).toBeVisible();
+  await expect(button(p, 'Remove sample.pdf')).toBeVisible();
+  await expect(p.locator('.cp-work')).toHaveCount(0);
+});
+
 test.describe('Android document workspace', () => {
   test.use({ hasTouch: true, viewport: { width: 392, height: 835 } });
   test('one finger pans over a zoomed selection without moving it or changing history', async ({
@@ -516,7 +677,11 @@ test.describe('Android document workspace', () => {
     await first(p);
     await add(p);
     await p.setViewportSize({ width: 568, height: 320 });
+    const notice = p.locator('.desk-notices');
+    await expect(notice.locator('.notice-banner')).toHaveCount(1);
+    await expect(notice.locator('.notice-banner').getByRole('switch')).toHaveCount(1);
     await expect(p.getByText('Output will be unencrypted')).toBeInViewport();
+    await expect(button(p, 'Review details')).toBeInViewport({ ratio: 1 });
     await expect(p.getByRole('switch', { name: /Allow removing/ })).toBeInViewport();
     await expect(button(p, 'Save PDF')).toBeDisabled();
     await expect(button(p, 'Fit page')).toBeInViewport({ ratio: 1 });
@@ -545,14 +710,6 @@ test.describe('Android document workspace', () => {
     await add(p);
     const consent = p.getByRole('switch', { name: 'Allow removing affected document structures' });
     await expect(consent).toHaveAttribute('aria-checked', 'false');
-    const note = p.locator('#cp-structure-note');
-    for (const label of [
-      /accessibility/i,
-      /page-level metadata/i,
-      /editing metadata/i,
-      /default print range/i,
-    ])
-      await expect(note).toContainText(label);
     for (const [width, height] of [
       [392, 835],
       [835, 364],
@@ -563,11 +720,30 @@ test.describe('Android document workspace', () => {
         .toBeGreaterThan(height > width ? 460 : 130);
       await expect(consent).toBeInViewport({ ratio: 1 });
       await expect(button(p, 'Save PDF')).toBeDisabled();
-      const details = p.locator('.cp-desk details summary');
-      await details.tap();
+      const details = button(p, 'Review details');
+      const stage = p.locator('.desk-stage');
+      const heightBefore = await stage.evaluate((s) => s.clientHeight);
+      await expect(p.getByText(/Screen-reader navigation/i)).toHaveCount(0);
+      await expect(details).toBeInViewport({ ratio: 1 });
+      if (height > width) await details.tap();
+      else {
+        await details.focus();
+        await details.press('Enter');
+      }
+      const note = p.getByRole('dialog', { name: 'Review details' });
+      await expect(note).toBeVisible();
+      for (const label of [
+        /accessibility/i,
+        /page-level metadata/i,
+        /editing metadata/i,
+        /default print range/i,
+      ])
+        await expect(note).toContainText(label);
       await expect(p.getByText(/Screen-reader navigation/i)).toBeVisible();
+      expect(await stage.evaluate((s) => s.clientHeight)).toBe(heightBefore);
+      await p.keyboard.press('Escape');
+      if (width > height) await expect(details).toBeFocused();
       await expect(button(p, 'Preview')).toBeDisabled();
-      await details.press('Enter');
       await expect(p.getByText(/Screen-reader navigation/i)).toBeHidden();
       await expect(consent).toHaveAttribute('aria-checked', 'false');
     }
@@ -722,4 +898,92 @@ test('a preview page-count mismatch releases its PDF.js task exactly once before
   await expect(p.locator('[aria-label="Generated PDF"] canvas')).toBeVisible();
   await button(p, 'Back to editing').click();
   await expect(p.locator('html')).toHaveAttribute('data-disposals', '1');
+});
+
+test('desktop gives the sheet the available window and keeps batch preview beside sources', async ({
+  page: p,
+}) => {
+  await p.goto('/tool/combine-pages?platform=electron');
+  await p.locator('.dz input').first().setInputFiles('e2e/fixtures/sample.pdf');
+  await expect(p.locator('.desk-stage canvas')).toBeVisible();
+  for (const [width, height] of [
+    [1280, 800],
+    [1024, 680],
+  ]) {
+    await p.setViewportSize({ width, height });
+    await expect(p.locator('.app > .hdr')).toBeHidden();
+    await expect(p.locator('.desk-rail')).toBeVisible();
+    await expect
+      .poll(() =>
+        p
+          .locator('.desk-stage')
+          .evaluate(
+            (el) =>
+              innerWidth - el.clientWidth < 200 &&
+              innerHeight - el.clientHeight < 180 &&
+              el.scrollWidth <= el.clientWidth + 1,
+          ),
+      )
+      .toBe(true);
+  }
+  await button(p, 'Select pages').click();
+  await expect(p.locator('.cp-result')).toBeInViewport();
+  const left = await p.locator('.cp-choosing').boundingBox();
+  const right = await p.locator('.cp-result').boundingBox();
+  expect(right!.x).toBeGreaterThan(left!.x + left!.width);
+  expect(Math.abs(left!.y - right!.y)).toBeLessThan(4);
+  await button(p, 'Remove sample.pdf').click();
+  await button(p, 'Cancel').click();
+  await button(p, 'Back to workspace').click();
+  await button(p, 'Remove sample.pdf').click();
+  await button(p, 'Close PDF').click();
+  await expect(p.locator('.app > .hdr')).toBeVisible();
+});
+
+test('desktop pointer release and keyboard focus keep their own feedback', async ({ page: p }) => {
+  await p.goto('/tool/combine-pages?platform=electron');
+  await p.locator('.dz input').first().setInputFiles('e2e/fixtures/sample.pdf');
+  const back = button(p, 'Remove sample.pdf');
+  await back.hover();
+  await expect(back).not.toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+  await p.mouse.down();
+  await p.mouse.move(530, 450);
+  await p.mouse.up();
+  await expect(back).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+  await back.focus();
+  await p.keyboard.press('Tab');
+  await p.keyboard.press('Shift+Tab');
+  await expect(back).toBeFocused();
+  await expect(back).not.toHaveCSS('outline-style', 'none');
+  await p.keyboard.press('Enter');
+  await p.keyboard.press('Escape');
+  await expect(back).toBeFocused();
+});
+
+test('failed Combine writes keep generated bytes for retry and hide provider diagnostics', async ({ page: p }) => {
+  await open(p, 3, true);
+  await first(p);
+  await p.evaluate(async () => {
+    const modulePath = '/src/platform/index.ts';
+    const { platform } = await import(modulePath);
+    const attempts: Uint8Array[] = [];
+    platform.saveFile = async (bytes: Uint8Array) => {
+      attempts.push(bytes);
+      document.documentElement.dataset.retained = String(bytes === attempts[0]);
+      const message = 'java.io.IOException: content://private-provider/secret';
+      if (attempts.length === 1) throw new Error(message);
+      if (attempts.length === 2) return { saved: false, outcome: 'failed_original_intact', originalIntact: true, message };
+      return { saved: true, outcome: 'saved', fileName: 'notes.pdf' };
+    };
+  });
+  await button(p, 'Save PDF').click();
+  await expect(button(p, 'Change settings')).toBeVisible();
+  await expect(p.getByText(/Could not save the PDF/)).toBeVisible();
+  await expect(p.getByText(/private-provider/)).toHaveCount(0);
+  await button(p, 'Save PDF').click();
+  await expect(p.getByText(/original file is unchanged/)).toBeVisible();
+  await expect(p.getByText(/private-provider/)).toHaveCount(0);
+  await button(p, 'Save PDF').click();
+  await expect(button(p, 'Download again')).toBeVisible();
+  await expect(p.locator('html')).toHaveAttribute('data-retained', 'true');
 });

@@ -16,13 +16,13 @@ import {
   RotateCcw,
 } from 'lucide-react';
 
-import NoticeBanner from '../../components/NoticeBanner';
+import { CompatibilityNotice } from './combine/CompatibilityNotice';
 import { useShell } from '../../hooks/useShell';
 import { useToast } from '../../hooks/useToast';
 import { getPlatformType } from '../../platform';
 import type { CompositionPlan } from '../../core/composition/plan';
-import { preflight, exportIssue, REMOVAL_DETAILS } from './combine/compatibility';
-import { Desk } from './combine/Desk';
+import { preflight, exportIssue } from './combine/compatibility';
+import { CloseDocument, Desk } from './combine/Desk';
 import { identify, placeOne } from './combine/placement';
 import { Arrangement } from './combine/Arrangement';
 import OutputFilenameInput from '../../components/OutputFilenameInput';
@@ -68,19 +68,19 @@ type Restore = {
   index: number;
   history: History;
   active: number;
-  tab: Tab;
   sequence: number;
 };
 
 function Workspace({
   stagedFiles,
   onFilesChange,
+  onPreparationChange,
   pages,
   features,
   pdf,
   fileId,
   bytes,
-  controls,
+  protectedFiles,
   isProcessing,
   onExecute,
   onExtraStateChange,
@@ -92,7 +92,7 @@ function Workspace({
   const { showToast } = useToast();
   const { shell, setActiveWorkspace } = useShell();
   useLayoutEffect(() => {
-    if (shell !== 'app' || getPlatformType() !== 'android') return;
+    if (shell !== 'app' || getPlatformType() === 'web') return;
     setActiveWorkspace?.('combine-pages');
     return () => setActiveWorkspace?.('none');
   }, [shell, setActiveWorkspace]);
@@ -116,7 +116,7 @@ function Workspace({
   const [picker, browseSources] = useState({ start: 0, library: false });
   const [selected, select] = useState<Piece[]>([]);
   const [options, configure] = useState<PlacementOptions>({});
-  const [tab, show] = useState<Tab>(saved?.tab ?? 'Canvas');
+  const [tab, show] = useState<Tab>('Canvas');
   const [draft, setDraft] = useState<Layout>();
   const [editor, edit] = useState<Editor>();
   const [reset, ask] = useState<'empty' | 'originals' | 'remove'>();
@@ -327,7 +327,6 @@ function Workspace({
         history: proposal ? { past: [...history.past.slice(-49), snapshot], future: [] } : history,
         active,
         sequence: sequence.current,
-        tab: tab === 'Canvas' ? 'Canvas' : 'Sheet',
       } satisfies Restore);
     void onExecute(
       (signal) =>
@@ -365,6 +364,10 @@ function Workspace({
         : destination,
     );
   }
+  function closeDocument() {
+    onExtraStateChange?.('combine', undefined);
+    onFilesChange?.([]);
+  }
   if (editor)
     return (
       <RegionEditor
@@ -396,69 +399,25 @@ function Workspace({
     !options.only &&
     unchanged;
   const notices = (
-    <>
-      {problem && (
-        <NoticeBanner variant="warning" role="alert">
-          {problem}
-          {keep && proposal?.action === 'replace' && (
-            <button
-              className="cp-link"
-              onClick={() => {
-                configure({ ...options, action: 'insert', position: undefined });
-                look(undefined);
-              }}
-            >
-              Keep originals
-            </button>
-          )}
-        </NoticeBanner>
-      )}
-      {!problem && !!removals.length && (
-        <div className="sw cp-removals">
-          <details className="cp-details" key={removals.join(',')}>
-            <summary>
-              <span>
-                Allow removal from the output
-                <small id="cp-structure-note">
-                  {removals.map((r) => REMOVAL_DETAILS[r].label).join(' · ')}
-                  {removals.includes('tags') && ' — Screen readers may lose reading order.'}
-                </small>
-              </span>
-              <ChevronDown size={16} aria-hidden="true" />
-            </summary>
-            <div className="cp-consequences">
-              {removals.map((r) => (
-                <small key={r}>{REMOVAL_DETAILS[r].consequence}</small>
-              ))}
-            </div>
-          </details>
-          <button
-            role="switch"
-            aria-label="Allow removing affected document structures"
-            aria-describedby="cp-structure-note"
-            aria-checked={structureConsent === consentKey}
-            className={structureConsent === consentKey ? 'tg on' : 'tg'}
-            onClick={() => confirmStructure(structureConsent === consentKey ? undefined : consentKey)}
-          />
-        </div>
-      )}
-      {!problem && !!omitted.length && (
-        <div className="sw">
-          <span>
-            Exclude attached files from {omitted.length} omitted {omitted.length === 1 ? 'page' : 'pages'}
-            <small id="cp-attachment-note">Shared files may remain attached elsewhere in the PDF.</small>
-          </span>
-          <button
-            role="switch"
-            aria-label="Exclude attached files"
-            aria-describedby="cp-attachment-note"
-            aria-checked={consent === consentKey}
-            className={consent === consentKey ? 'tg on' : 'tg'}
-            onClick={() => confirmOmission(consent === consentKey ? undefined : consentKey)}
-          />
-        </div>
-      )}
-    </>
+    <CompatibilityNotice
+      key={consentKey}
+      protectedFiles={protectedFiles}
+      problem={problem}
+      keepOriginals={
+        keep && proposal?.action === 'replace'
+          ? () => {
+              configure({ ...options, action: 'insert', position: undefined });
+              look(undefined);
+            }
+          : undefined
+      }
+      removals={removals}
+      omitted={omitted}
+      allowRemoval={structureConsent === consentKey}
+      toggleRemoval={() => confirmStructure(structureConsent === consentKey ? undefined : consentKey)}
+      excludeFiles={consent === consentKey}
+      toggleFiles={() => confirmOmission(consent === consentKey ? undefined : consentKey)}
+    />
   );
   const exportControls = (
     <>
@@ -483,14 +442,11 @@ function Workspace({
   if (tab === 'Canvas' && sheet && !proposal)
     return (
       <Desk
+        onPreparationChange={onPreparationChange}
         pages={pages}
         pdf={pdf}
-        controls={controls}
         name={stagedFiles[0].name}
-        close={() => {
-          onExtraStateChange?.('combine', undefined);
-          onFilesChange?.([]);
-        }}
+        close={closeDocument}
         book={book}
         current={current}
         sheets={sheets}
@@ -523,6 +479,7 @@ function Workspace({
       aria-label="PDF preview"
     >
       <div className="cp-title crop-row cp-between">
+        <CloseDocument name={stagedFiles[0].name} close={closeDocument} />
         <strong>{proposal || !unchanged ? 'PDF preview' : 'Original PDF'}</strong>
         <span role="status">
           {pages.length} {pages.length === 1 ? 'page' : 'pages'}
@@ -607,7 +564,7 @@ function Workspace({
       className={'card crop-settings cp-options' + (choosing ? ' tp-work cp-choosing' : ' opts')}
       aria-label={choosing ? 'Choose PDF content' : 'Edit output PDF'}
     >
-      {controls}
+      {!proposal && (choosing || unchanged) && notices}
       {sheet && !proposal && (
         <button
           className="cp-link"

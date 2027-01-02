@@ -1,4 +1,4 @@
-import { useEffect, useState, type ComponentType, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useState, type ComponentType, type ReactNode } from 'react';
 import NoticeBanner from '../../components/NoticeBanner';
 import { compositionFeatures, type CompositionFeatures } from '../../core/composition/fidelity';
 import { loadEditablePdf } from '../../core/editablePdf';
@@ -9,21 +9,27 @@ import type { ToolComponentProps } from '../types';
 import { useEditablePdfs } from './useEditablePdfs';
 type DocumentState = { pdf: PdfDocument; pages: PageGeometry[]; features?: CompositionFeatures };
 export type WorkspaceProps = ToolComponentProps &
-  DocumentState & { bytes: Uint8Array; fileId: string; controls: ReactNode };
+  DocumentState & { bytes: Uint8Array; fileId: string; controls: ReactNode; protectedFiles: boolean };
 type Props = ToolComponentProps & { workspace: ComponentType<WorkspaceProps> };
 export function CompositionSource(props: Props) {
-  const { ready, controls, files, protectedFiles } = useEditablePdfs(props.stagedFiles);
+  const { ready, checking, controls, files, protectedFiles } = useEditablePdfs(props.stagedFiles);
+  const { onPreparationChange } = props;
+  useLayoutEffect(() => {
+    // A password prompt or inspection failure needs the normal file and recovery controls.
+    if (!ready) onPreparationChange?.(checking);
+  }, [checking, ready, onPreparationChange]);
+  if (!ready) return checking && onPreparationChange ? null : <div className="card opts">{controls}</div>;
   const file = files[0];
-  if (!ready) return <div className="card opts">{controls}</div>;
-  const notice =
-    protectedFiles && props.tool.id === 'combine-pages' ? (
-      <NoticeBanner variant="warning" role="status">
-        <strong>Output will be unencrypted</strong> — Anyone can open the copy without a password.
-      </NoticeBanner>
-    ) : (
-      controls
-    );
-  return <OpenDocument key={file.id} fileId={file.id} bytes={file.bytes} controls={notice} {...props} />;
+  return (
+    <OpenDocument
+      key={file.id}
+      fileId={file.id}
+      bytes={file.bytes}
+      controls={controls}
+      protectedFiles={protectedFiles}
+      {...props}
+    />
+  );
 }
 
 function OpenDocument({
@@ -32,10 +38,15 @@ function OpenDocument({
   bytes,
   controls,
   ...props
-}: Props & { fileId: string; bytes: Uint8Array; controls: ReactNode }) {
+}: Props & { fileId: string; bytes: Uint8Array; controls: ReactNode; protectedFiles: boolean }) {
   const [source, setSource] = useState<DocumentState>();
   const [error, setError] = useState('');
   const [attempt, setAttempt] = useState(0);
+  const { onPreparationChange } = props;
+  useLayoutEffect(() => {
+    // The main paper releases the same loader after its first paint or render error.
+    if (!source) onPreparationChange?.(!error);
+  }, [source, error, onPreparationChange]);
   useEffect(() => {
     let active = true;
     let pdf: PdfDocument | undefined;
@@ -92,6 +103,7 @@ function OpenDocument({
         </button>
       </div>
     );
+  if (!source && onPreparationChange) return null;
   if (!source)
     return (
       <div className="card opts" role="status">

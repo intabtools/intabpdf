@@ -15,6 +15,7 @@ export interface NormalizedLoadingProgress {
 }
 
 export interface LoadingOperationDescriptor {
+  immediate?: boolean;
   id?: string;
   message: string;
   description?: string;
@@ -143,6 +144,7 @@ export function normalizeLoadingDescriptor(
   }
   return {
     id: input.id,
+    immediate: input.immediate,
     message: input.message || 'Processing PDF…',
     description: input.description,
   };

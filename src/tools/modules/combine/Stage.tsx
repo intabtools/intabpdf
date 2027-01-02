@@ -48,12 +48,13 @@ function middle(a: Point, b?: Point) {
 }
 export function Stage({
   sheet: s,
+  onPreparationChange,
   pages,
   pdf,
   edit,
   previewPage,
   children,
-}: Pick<WorkspaceProps, 'pdf' | 'pages'> & {
+}: Pick<WorkspaceProps, 'pdf' | 'pages' | 'onPreparationChange'> & {
   sheet: Output;
   edit?: Edit;
   previewPage?: number;
@@ -270,7 +271,13 @@ export function Stage({
               }
             }}
           >
-            <PaperCanvas pdf={pdf} pages={pages} sheet={s} previewPage={previewPage} />
+            <PaperCanvas
+              onPreparationChange={onPreparationChange}
+              pdf={pdf}
+              pages={pages}
+              sheet={s}
+              previewPage={previewPage}
+            />
             {draft && item && (
               <>
                 <div className="desk-cover" style={frame(item, s)} />

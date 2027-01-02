@@ -12,9 +12,10 @@ export function PaperCanvas({
   pdf,
   pages,
   sheet,
+  onPreparationChange,
   thumb = false,
   previewPage,
-}: Source & { sheet: Output; thumb?: boolean; previewPage?: number }) {
+}: Source & Pick<WorkspaceProps, 'onPreparationChange'> & { sheet: Output; thumb?: boolean; previewPage?: number }) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const [failed, fail] = useState(false);
   const [attempt, retry] = useState(0);
@@ -88,6 +89,7 @@ export function PaperCanvas({
           })
           .finally(() => {
             temp.width = temp.height = 0;
+            if (!stopped) onPreparationChange?.(false);
           }),
       35,
     );
@@ -97,7 +99,7 @@ export function PaperCanvas({
       job?.cancel();
       node.width = node.height = 0;
     };
-  }, [pdf, pages, sheet, thumb, attempt, previewPage]);
+  }, [pdf, pages, sheet, thumb, attempt, previewPage, onPreparationChange]);
   return (
     <>
       <canvas ref={canvas} aria-label={thumb ? 'Source preview' : 'Output preview'} />

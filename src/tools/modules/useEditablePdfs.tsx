@@ -80,5 +80,5 @@ export function useEditablePdfs(staged: StagedFile[]) {
       })}
     </div>
   );
-  return { files, ready, pageCount, pageCounts, controls, protectedFiles };
+  return { files, ready, checking: !!next, pageCount, pageCounts, controls, protectedFiles };
 }

@@ -49,6 +49,7 @@ export interface ToolComponentProps {
     onFailure?: (error: unknown) => void,
     result?: 'save' | ((bytes: Uint8Array) => void),
   ) => Promise<void>;
+  onPreparationChange?: (preparing: boolean) => void;
   onDraftChange?: (hasDraft: boolean) => void;
   isProcessing: boolean;
   extraState?: Record<string, unknown>;

@@ -64,7 +64,7 @@ import './desk.css';
 
 type Props = Pick<
   WorkspaceProps,
-  'pages' | 'pdf' | 'controls' | 'outputBaseName' | 'onOutputBaseNameChange' | 'defaultBaseName'
+  'pages' | 'pdf' | 'onPreparationChange' | 'outputBaseName' | 'onOutputBaseNameChange' | 'defaultBaseName'
 > & {
   book: Book;
   sheets: Output[];
@@ -85,7 +85,34 @@ type Props = Pick<
   generated?: Uint8Array;
   back: () => void;
 };
-type Dialog = 'add' | 'crop' | 'insert' | 'move' | 'layout' | 'more' | 'restore' | 'leave' | 'swap' | 'page';
+export function CloseDocument({ name, close }: Pick<Props, 'name' | 'close'>) {
+  const [open, show] = useState(false);
+  return (
+    <>
+      <Action label={'Remove ' + name} run={() => show(true)}>
+        <ArrowLeft size={17} />
+      </Action>
+      <ModalDialog
+        isOpen={open}
+        title="Close this PDF?"
+        onClose={() => show(false)}
+        className="desk-modal desk-leave"
+      >
+        <div className="crop-group">
+          <p>Closing discards your edits and saved crops. The original PDF stays unchanged.</p>
+          <button className="btn btn-danger" onClick={close}>
+            Close PDF
+          </button>
+          <button className="btn btn-secondary" onClick={() => show(false)}>
+            Cancel
+          </button>
+        </div>
+      </ModalDialog>
+    </>
+  );
+}
+
+type Dialog = 'add' | 'crop' | 'insert' | 'move' | 'layout' | 'more' | 'restore' | 'swap' | 'page';
 type Overflow = {
   items: Piece[];
   piece: Piece;
@@ -105,7 +132,6 @@ export function Desk({
   close,
   pages,
   pdf,
-  controls,
   select,
   navigate,
   commit,
@@ -118,6 +144,7 @@ export function Desk({
   run,
   generated,
   back,
+  onPreparationChange,
   outputBaseName,
   onOutputBaseNameChange,
   defaultBaseName,
@@ -167,6 +194,7 @@ export function Desk({
       const height = dedicated
         ? scroller.clientHeight
         : Math.floor(scroller.getBoundingClientRect().bottom - node.getBoundingClientRect().top - 6);
+      if (height <= 0) return;
       node.style.setProperty('--desk-height', height + 'px');
     };
     resize();
@@ -401,15 +429,13 @@ export function Desk({
           ? 'Move to page'
           : dialog === 'swap'
             ? 'Swap with'
-            : dialog === 'leave'
-              ? 'Close this PDF?'
-              : dialog === 'layout'
-                ? 'Page layout'
-                : dialog === 'move'
-                  ? 'Move & resize'
-                  : dialog === 'restore'
-                    ? 'Restore original Page ' + (restore + 1) + '?'
-                    : 'Add to output Page ' + (current + 1);
+            : dialog === 'layout'
+              ? 'Page layout'
+              : dialog === 'move'
+                ? 'Move & resize'
+                : dialog === 'restore'
+                  ? 'Restore original Page ' + (restore + 1) + '?'
+                  : 'Add to output Page ' + (current + 1);
   return (
     <section className="cp-desk" aria-label="Combine Pages" ref={root}>
       <div className="desk-bar desk-head">
@@ -420,9 +446,7 @@ export function Desk({
           </button>
         ) : (
           <>
-            <Action label={'Remove ' + name} run={() => open('leave')}>
-              <ArrowLeft size={17} />
-            </Action>
+            <CloseDocument name={name} close={close} />
             <strong>Combine Pages</strong>
             <span className="desk-file desk-wide">{name}</span>
           </>
@@ -448,10 +472,7 @@ export function Desk({
           Save PDF
         </button>
       </div>
-      <div className="desk-notices">
-        {controls}
-        {notices}
-      </div>
+      <div className="desk-notices">{notices}</div>
       <div className="desk-body">
         {!generated && !collapsed && (
           <aside className="desk-rail">
@@ -528,6 +549,7 @@ export function Desk({
                 </Action>
               </div>
               <Stage
+                onPreparationChange={onPreparationChange}
                 key={s.uid}
                 sheet={s}
                 pdf={pdf}
@@ -683,17 +705,6 @@ export function Desk({
               }
             >
               Restore original · {count + 1} pages
-            </button>
-          </div>
-        )}
-        {dialog === 'leave' && (
-          <div className="crop-group">
-            <p>Closing discards your edits and saved crops. The original PDF stays unchanged.</p>
-            <button className="btn btn-danger" onClick={close}>
-              Close PDF
-            </button>
-            <button className="btn btn-secondary" onClick={dismiss}>
-              Cancel
             </button>
           </div>
         )}

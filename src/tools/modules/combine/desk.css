@@ -13,8 +13,11 @@
   display: block;
   max-width: none;
 }
-.tp:has(> .cp-desk) > .tp-staged {
+.tp:has(> .cp-desk, > .cp-work, > .cp-crop) > .tp-staged {
   display: none;
+}
+html[data-platform='electron'] .app .tp:has(> .cp-desk) {
+  max-width: none;
 }
 .main:has(.cp-desk) {
   padding: 0 !important;
@@ -195,10 +198,15 @@
 .desk-thumb .cp-thumb canvas {
   width: auto;
 }
-.desk-source:hover,
 .desk-library [aria-pressed='true'] {
   color: var(--accent);
   background: var(--accent-soft);
+}
+@media (hover: hover) {
+  .desk-source:hover {
+    color: var(--accent);
+    background: var(--accent-soft);
+  }
 }
 .desk-source[aria-pressed='true'] {
   border-color: var(--accent);
@@ -436,13 +444,6 @@ html[data-platform='android'] :is(.desk-menu .cp-link, .desk-menu input, .desk-m
   overflow: auto;
   overscroll-behavior: contain;
 }
-.desk-notices > .sw {
-  padding: 8px 16px;
-}
-.desk-notices .cp-removals:has(details[open]) .tg {
-  align-self: flex-start;
-  margin-top: 9px;
-}
 @media (max-width: 760px) {
   .desk-rail,
   .cp-desk .desk-wide {
@@ -629,12 +630,6 @@ html[data-platform='android'] :is(.desk-menu .cp-link, .desk-menu input, .desk-m
   }
 }
 @media (max-height: 500px) and (orientation: landscape) {
-  .desk-notices > .notice-banner {
-    padding-block: 4px;
-  }
-  .desk-notices > .sw {
-    padding-block: 4px;
-  }
   .cp-desk {
     min-height: 270px;
   }
